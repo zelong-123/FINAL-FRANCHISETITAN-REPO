@@ -270,9 +270,12 @@ function ShareForm({ onClose }) {
   return (
     <Modal title="Share the inquiry form" onClose={onClose} footer={<Button variant="outline" onClick={onClose}>Close</Button>}>
       <div className="flex flex-col gap-3">
-        <label className="flex flex-col gap-[6px] text-[12.5px] font-semibold text-muted">Where will it be posted? (tags each inquiry automatically)
-          <div className="flex gap-2 flex-wrap">{['SM Southwoods booth', 'Facebook', 'Franchise expo', 'Flyer'].map((t) => <button key={t} type="button" onClick={() => setTag(t)} className={`min-h-[34px] px-3 rounded-full border text-[12.5px] font-bold cursor-pointer ${tag === t ? 'border-[#6366f1] bg-surface-strong text-text' : 'border-line text-muted bg-transparent'}`}>{t}</button>)}</div>
-          <input value={tag} onChange={(e) => setTag(e.target.value)} placeholder="Or type a source" className="min-h-[40px] px-3 rounded-[10px] border border-input-line bg-input-bg text-text text-[14px]" />
+        <label className="flex flex-col gap-[6px] text-[12.5px] font-semibold text-muted">Where will you send or post it? (each inquiry from this link is tagged with it)
+          <div className="flex gap-2 flex-wrap">{['Facebook', 'Viber', 'Email', 'Referral', 'Website'].map((t) => <button key={t} type="button" onClick={() => setTag(t)} className={`min-h-[34px] px-3 rounded-full border text-[12.5px] font-bold cursor-pointer ${tag === t ? 'border-[#6366f1] bg-surface-strong text-text' : 'border-line text-muted bg-transparent'}`}>{t}</button>)}</div>
+          <span className="text-[11.5px] font-medium">Others:</span>
+          <div className="flex gap-2 flex-wrap">{['Instagram', 'Telegram', 'SMS / call'].map((t) => <button key={t} type="button" onClick={() => setTag(t)} className={`min-h-[34px] px-3 rounded-full border text-[12.5px] font-bold cursor-pointer ${tag === t ? 'border-[#6366f1] bg-surface-strong text-text' : 'border-line text-muted bg-transparent'}`}>{t}</button>)}</div>
+          <input value={tag} onChange={(e) => setTag(e.target.value)} placeholder="Or type another source" className="min-h-[40px] px-3 rounded-[10px] border border-input-line bg-input-bg text-text text-[14px]" />
+          <span className="text-[11.5px] font-medium">In a chat (Messenger, Viber, Telegram) send the link; print the QR for posters and walk-in counters.</span>
         </label>
         <div className="flex gap-2 items-center"><code className="flex-1 break-all text-[12.5px] text-text p-2 rounded-[8px] bg-surface-subtle">{url}</code><Button variant="primary" onClick={() => navigator.clipboard?.writeText(url)}>Copy link</Button></div>
         {qr ? (<div className="flex flex-col items-center gap-2"><img src={qr} alt="QR code of the inquiry form link" className="w-[220px] h-[220px] bg-white p-2 rounded-[12px]" />
