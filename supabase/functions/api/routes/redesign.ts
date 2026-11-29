@@ -75,7 +75,8 @@ redesignRoutes.get('/pipeline/applicants', staff, async (c) => {
   const thresholds = await followUpSettings(db);
   const all = [];
   for (const a of rows) all.push(await summary(db, a, thresholds));
-  const counts: Row = { all: all.length };
+  // Active franchisees live in the Franchisees view; "All" is everyone still in the pipeline.
+  const counts: Row = { all: all.filter((r) => r.stage !== 'active').length };
   for (const s of STAGES) counts[s] = all.filter((r) => r.stage === s).length;
   const me = roleName(c) === 'admin' ? 'Admin' : 'Sales';
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila' }).format(new Date());
@@ -85,7 +86,7 @@ redesignRoutes.get('/pipeline/applicants', staff, async (c) => {
     roleName(c) === 'sales' ? [today, c.get('user').id] : [today],
   );
   let list = all;
-  if (q.stage && q.stage !== 'all') list = list.filter((r) => r.stage === q.stage);
+  list = q.stage && q.stage !== 'all' ? list.filter((r) => r.stage === q.stage) : list.filter((r) => r.stage !== 'active');
   if (q.waiting) list = list.filter((r) => (r.waiting_on ?? '').toLowerCase() === String(q.waiting).toLowerCase());
   if (q.flag) list = list.filter((r) => (r.flag ?? '').toLowerCase() === String(q.flag).toLowerCase());
   if (q.queue === 'me') list = list.filter((r) => r.waiting_on === me);
