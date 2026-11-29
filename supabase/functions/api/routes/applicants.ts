@@ -39,6 +39,7 @@ import { canSeeRequirementFiles, requirementsPayload } from './requirements.ts';
 import { accountAuditValues, cleanOptionalPhone } from '../services/credentials.ts';
 import { inviteAccount, inviteDelivery } from '../services/accounts.ts';
 import { activateFromInvite } from './redesign.ts';
+import { STAGE_INFO, type Stage } from '../services/redesign/stages.ts';
 
 export const applicantRoutes = new Hono<AppEnv>();
 
@@ -314,13 +315,13 @@ applicantRoutes.get('/applicants/application-detail', viewers, async (c) => {
     const rejection = a.status === 'rejected' ? a.rejection : null;
     data.push({
       id: a.id, applicant_code: a.applicant_code, lead: a.inquiry_id && a.lead_code ? { id: a.inquiry_id, lead_code: a.lead_code } : null,
-      full_name: a.full_name, email: a.email, phone: a.phone, status: a.status, status_label: stageLabel(a.status),
+      full_name: a.full_name, email: a.email, phone: a.phone, status: a.status, status_label: a.stage ? STAGE_INFO[a.stage as Stage]?.label ?? stageLabel(a.status) : stageLabel(a.status),
       assigned_sales: a.assigned_sales ?? null,
       ...applicantMonitor(a),
       follow_up: followUpView(a),
       rejected_on: a.rejected_at ? iso(a.rejected_at) : null,
       business_name: business, location: a.location_name, brand: a.brand_name, application_date: a.application_date,
-      approved_at: iso(a.approved_at), updated_at: iso(a.updated_at), step: stepIndex < 0 ? null : stepIndex + 1, step_total: steps.length,
+      approved_at: iso(a.approved_at), updated_at: iso(a.updated_at), step: a.stage ? (STAGE_INFO[a.stage as Stage]?.number ?? 7) : stepIndex < 0 ? null : stepIndex + 1, step_total: a.stage ? 7 : steps.length,
       ...(await (async () => { const p = await paymentProgress(db, a.id); return { payments_verified: p.verified, payments_required: p.required }; })()),
       rejected_at: iso(a.rejected_at) ?? iso(rejection?.created_at),
       rejected_by: rejection?.by ?? null,
