@@ -1111,7 +1111,7 @@ export default function Activities() {
                 <tbody>
                   {pagedGroups.map((group) => {
                     const activity = group.current;
-                    const overdue = activity?.is_missed;
+                    const overdue = activity?.status === 'no_show';
                     const accomplished = activity?.status === 'completed';
                     const finishedAll = allMilestonesDone(group);
                     const setAgainType = nextActivityTypeFor(group);
@@ -1120,7 +1120,7 @@ export default function Activities() {
                     // Full text for hover + screen readers even when the fixed-size
                     // badge clips its label or date.
                     const chipText = activity
-                      ? `${activityLabel(activity)}${overdue ? ' · Overdue: applicant did not attend' : ''} · ${formatDate(activity.starts_at, true)} · ${formatDuration(activity.duration_minutes)}`
+                      ? `${activityLabel(activity)}${overdue ? ' · Did Not Attend' : ''} · ${formatDate(activity.starts_at, true)} · ${formatDuration(activity.duration_minutes)}`
                       : '';
                     return (
                       <tr
@@ -1177,7 +1177,7 @@ export default function Activities() {
                                       onClick={() => setAgain(group, setAgainType)}
                                       title={`Schedule the next step: ${titleCase(setAgainType)}`}
                                     >
-                                      <FaRotateRight aria-hidden="true" /> Set again – {titleCase(setAgainType)}
+                                      <FaRotateRight aria-hidden="true" /> Schedule {titleCase(setAgainType)}
                                     </button>
                                   ) : finishedAll ? (
                                     // Orientation/Tasting and Training are both done:
@@ -1186,12 +1186,12 @@ export default function Activities() {
                                       <FaArrowLeft aria-hidden="true" /> Back to Status
                                     </button>
                                   ) : (
-                                    <span className="muted-note text-muted text-[8px] leading-[1.6]">Waiting for Admin to save Attended</span>
+                                    <span className="muted-note text-muted text-[8px] leading-[1.6]">Waiting for Admin to verify attendance</span>
                                   )
                                 ) : (
                                   <>
                                     <button type="button" className="inline-flex items-center gap-[6px] h-[32px] px-[12px] rounded-[10px] border border-[#394259] [background:transparent] text-[#d5dbec] text-[12px] font-[600] whitespace-nowrap cursor-pointer hover:border-[#7b88ff] hover:text-[#fff]" onClick={() => openEdit(activity)}><FaPen aria-hidden="true" /> Adjust</button>
-                                    {canComplete && !activity.is_missed && activity.approval_status !== 'pending_admin' && activity.approval_status !== 'rejected' && !['cancelled', 'no_show'].includes(activity.status) && (
+                                    {/* Attendance is logged in Pipeline sessions now (no photo). */ false && canComplete && !activity.is_missed && activity.approval_status !== 'pending_admin' && activity.approval_status !== 'rejected' && !['cancelled', 'no_show'].includes(activity.status) && (
                                       <button
                                         type="button"
                                         disabled={nowMs < new Date(activity.starts_at).getTime()}
@@ -1436,7 +1436,7 @@ export default function Activities() {
                 )}
               </>
             ) : (
-              <Field label="No Show reason" full required hint="At least 5 characters. Use Set Again afterwards to reschedule this activity.">
+              <Field label="Reason for not attending" full required hint="At least 5 characters. Reschedule it afterwards.">
                 <textarea required minLength="5" value={completeForm.no_show_reason} onChange={(e) => setCompleteForm({ ...completeForm, no_show_reason: e.target.value })} placeholder="Why the applicant did not attend." />
               </Field>
             )}
@@ -1575,7 +1575,7 @@ export default function Activities() {
                     <li key={activity.id}>
                       <div className="[.activities-page_&]:flex [.activities-page_&]:items-center [.activities-page_&]:justify-between [.activities-page_&]:gap-2">
                         <strong>{activityLabel(activity)}</strong>
-                        {activity.approval_status !== 'rejected' && (activity.is_missed || activity.status === 'no_show') ? (
+                        {activity.approval_status !== 'rejected' && activity.status === 'no_show' ? (
                           // Red, so a missed session is never mistaken for a second live schedule.
                           <span className="min-h-[24px] inline-flex items-center gap-[6px] p-[4px_9px] border border-[rgba(239,_68,_68,_.5)] rounded-[999px] [background:rgba(239,_68,_68,_.12)] text-[#f87171] text-[10px] font-[800] whitespace-nowrap">
                             <span className="w-[6px] h-[6px] rounded-[50%] [background:currentColor]" aria-hidden="true" />

@@ -1308,7 +1308,9 @@ export async function activateAcceptedFranchisee(c: Context<AppEnv>, tx: Db, use
   const [a] = await tx.query(`select * from applicants where user_id = $1 for update`, [user.id]);
   if (!a) return;
   // Redesigned flow: Branch Account & Activation -> Active franchisee, branch made from the approved site.
-  if (a.stage === 'activation') {
+  // (Only an invite sent from the redesigned stage 7 — franchisees.invite_sent_at — takes this path.)
+  const [v2Invite] = a.stage === 'activation' ? await tx.query(`select 1 from franchisees where applicant_id = $1 and invite_sent_at is not null limit 1`, [a.id]) : [];
+  if (v2Invite) {
     const [f] = await tx.query(`select * from franchisees where applicant_id = $1 limit 1`, [a.id]);
     const row = f ? await updateRow(tx, 'franchisees', f.id, { user_id: user.id, franchise_status: 'active' })
       : await insertRow(tx, 'franchisees', { applicant_id: a.id, business_name: a.full_name, approval_date: manilaToday(), user_id: user.id, franchise_status: 'active' });
