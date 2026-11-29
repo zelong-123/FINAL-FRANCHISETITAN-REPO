@@ -64,8 +64,7 @@ export default function InquiriesBoard() {
       {toast && <div role="status" className="fixed bottom-5 right-5 z-50 px-4 py-3 rounded-[12px] bg-[#16a34a] text-white text-[14px] font-semibold shadow-xl">{toast}</div>}
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="flex flex-col gap-1">
-          <span className="text-[12px] text-muted tracking-[.08em] uppercase font-semibold">Pipeline / Inquiries</span>
-          <h1 className="m-0 text-[26px] font-extrabold text-text">Inquiries</h1>
+          <h1 className="m-0 text-[26px] font-extrabold text-text uppercase tracking-[.02em]">Inquiries</h1>
         </div>
         <div className="flex gap-2 flex-wrap items-center">
           <label className="flex items-center gap-2 min-h-[40px] px-3 border border-input-line rounded-[10px] bg-input-bg text-muted text-[12.5px]">From
@@ -273,7 +272,7 @@ function ShareForm({ onClose }) {
     <Modal title="Share the inquiry form" onClose={onClose} footer={<Button variant="outline" onClick={onClose}>Close</Button>}>
       <div className="flex flex-col gap-3">
         <label className="flex flex-col gap-[6px] text-[12.5px] font-semibold text-muted">Where will you send or post it? (each inquiry from this link is tagged with it)
-          <div className="flex gap-2 flex-wrap">{['Facebook', 'Viber', 'Email', 'Referral', 'Website', 'Walk-in'].map((t) => <button key={t} type="button" onClick={() => setTag(t)} className={`min-h-[34px] px-3 rounded-full border text-[12.5px] font-bold cursor-pointer ${tag === t ? 'border-[#6366f1] bg-surface-strong text-text' : 'border-line text-muted bg-transparent'}`}>{t}</button>)}</div>
+          <div className="flex gap-2 flex-wrap">{['Facebook', 'Viber', 'Email', 'Referral', 'Walk-in'].map((t) => <button key={t} type="button" onClick={() => setTag(t)} className={`min-h-[34px] px-3 rounded-full border text-[12.5px] font-bold cursor-pointer ${tag === t ? 'border-[#6366f1] bg-surface-strong text-text' : 'border-line text-muted bg-transparent'}`}>{t}</button>)}</div>
           <span className="text-[11.5px] font-medium">Others:</span>
           <div className="flex gap-2 flex-wrap">{['Instagram', 'Telegram', 'SMS / call'].map((t) => <button key={t} type="button" onClick={() => setTag(t)} className={`min-h-[34px] px-3 rounded-full border text-[12.5px] font-bold cursor-pointer ${tag === t ? 'border-[#6366f1] bg-surface-strong text-text' : 'border-line text-muted bg-transparent'}`}>{t}</button>)}</div>
           <input value={tag} onChange={(e) => setTag(e.target.value)} placeholder="Or type another source" className="min-h-[40px] px-3 rounded-[10px] border border-input-line bg-input-bg text-text text-[14px]" />

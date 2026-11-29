@@ -40,7 +40,7 @@ test('public form: validated, duplicate-safe, confirmation emailed', async () =>
   assert.equal(bad.status, 422);
   const body = {
     first_name: 'Zaldy', last_name: 'Ferrer', email: 'zaldy.ferrer@example.com', mobile: '09175550161', viber: true, brand_id: brand.id,
-    location, budget_range: '₱500k – ₱1M', orientation_preference: 'office', message: 'Is 6 sqm enough?', consent: true, source_tag: 'SM Southwoods booth', origin: 'http://localhost:5173',
+    location, budget_range: '₱500k – ₱1M', orientation_preference: 'office', message: 'Is 6 sqm enough?', consent: true, source_tag: 'Facebook', origin: 'http://localhost:5173',
   };
   const noConsent = await pub('POST', '/public/inquiries', { ...body, consent: false });
   assert.equal(noConsent.status, 422);
@@ -49,6 +49,7 @@ test('public form: validated, duplicate-safe, confirmation emailed', async () =>
   const [row] = await q(`select * from franchise_inquiries where email = $1`, [body.email]);
   inquiryId = Number(row.id);
   assert.equal(row.submitted_via, 'form');
+  assert.equal(row.source, 'facebook', 'a Facebook form link counts as Facebook');
   assert.equal(row.preferred_location.barangay, 'Canlalay');
   const mail = await lastEmail(body.email);
   const token = /inquire\/confirm\/([A-Za-z0-9_-]+)/.exec(mail.body)![1];

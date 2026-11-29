@@ -46,19 +46,21 @@ export async function seedRedesignDemo(pg: PGlite, api: Api, { password }: { pas
     });
     return (await q(`select id from franchise_inquiries where email = $1`, [email]))[0].id as number;
   };
-  await form('Ramon', 'Dizon', null, 'Calamba City', 'Real', 'Website', '09171230001');
+  await form('Ramon', 'Dizon', null, 'Calamba City', 'Real', 'Email', '09171230001');
   await form('Mika', 'Santos', 'Kkopi', null, '', 'Facebook', '09171230002');
-  const joy = await form('Joy', 'Navarro', 'La Pasta', 'Santa Rosa City', 'Balibago', 'SM Southwoods booth', '09171230003');
+  const joy = await form('Joy', 'Navarro', 'La Pasta', 'Santa Rosa City', 'Balibago', 'Viber', '09171230003');
   await call('POST', `/inquiries/${joy}/follow-ups`, marketing, { channel: 'viber', outcome: 'reached', notes: 'Interested; asked about the orientation schedule.', contacted_at: new Date(Date.now() - 86_400_000).toISOString() });
   const paolo = await form('Paolo', 'Reyes', 'Daily Dash', 'Imus City', 'Anabu', 'Facebook', '09171230004');
   await call('POST', `/inquiries/${paolo}/follow-ups`, marketing, { channel: 'call', outcome: 'no_answer', notes: 'No answer; will try Viber tomorrow.', contacted_at: new Date(Date.now() - 3 * 3600_000).toISOString() });
-  const ana = await form('Ana', 'Lim', 'Kkopi', 'Dasmariñas City', 'Salitran', 'Franchise expo', '09171230005');
+  const ana = await form('Ana', 'Lim', 'Kkopi', 'Dasmariñas City', 'Salitran', 'Referral', '09171230005');
   await call('POST', `/inquiries/${ana}/follow-ups`, marketing, { channel: 'viber', outcome: 'reached', notes: 'Ready to attend; endorsing to Sales.', contacted_at: new Date(Date.now() - 2 * 86_400_000).toISOString() });
   await call('POST', `/inquiries/${ana}/endorse`, marketing, { flow: 'redesign', endorsed_to_user_id: salesUser.id });
 
   // Applicants, each walked to its stage through the API.
+  const channels = ['Facebook', 'Viber', 'Referral', 'Walk-in', 'Email'];
+  let next = 0;
   const applicant = async (first: string, last: string, brandName: string, city: string, barangay: string, mobile: string) => {
-    const id = await form(first, last, brandName, city, barangay, 'Website', mobile);
+    const id = await form(first, last, brandName, city, barangay, channels[next++ % channels.length], mobile);
     await call('POST', `/inquiries/${id}/follow-ups`, marketing, { channel: 'call', outcome: 'reached', notes: 'Talked about the franchise packages.', contacted_at: new Date(Date.now() - 10 * 86_400_000).toISOString() });
     await call('POST', `/inquiries/${id}/endorse`, marketing, { flow: 'redesign', endorsed_to_user_id: salesUser.id });
     const made = await call('POST', `/inquiries/${id}/convert`, admin, { flow: 'redesign', assigned_sales_user_id: salesUser.id });

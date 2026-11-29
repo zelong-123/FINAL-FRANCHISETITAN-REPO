@@ -46,11 +46,14 @@ const dayOnly = (value: unknown) => String(value).slice(0, 10);
 
 /** Admin and Marketing type the source by hand, so every spelling of a channel collapses into one key. */
 function normalizeSource(source: unknown): string {
-  const value = String(source ?? '').trim().toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  // Older form inquiries were saved as "Form · <channel>" or "Website form": they count under the channel.
+  const value = String(source ?? '').trim().toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
+    .replace(/^form (?=\S)/, '').replace(/^website form$/, 'other');
   const aliases: Record<string, string> = {
     '': 'other', other: 'other', others: 'other', unknown: 'other', 'walk in': 'walk in', walkin: 'walk in', 'walk ins': 'walk in', walkins: 'walk in', 'walk in customer': 'walk in',
     fb: 'facebook', facebook: 'facebook', 'facebook page': 'facebook', viber: 'viber', 'viber account': 'viber', gmail: 'gmail', email: 'gmail', 'e mail': 'gmail',
     referral: 'referral', referrals: 'referral', referred: 'referral', referal: 'referral',
+    call: 'call', sms: 'call', 'sms call': 'call', ig: 'instagram', instagram: 'instagram', telegram: 'telegram', website: 'other',
   };
   return aliases[value] ?? value;
 }

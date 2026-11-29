@@ -80,6 +80,9 @@ publicRoutes.post('/public/inquiries', async (c) => {
   const [dupApplicant] = dup ? [] : await db.query(`select id from applicants where archived_at is null and (phone = $1 or lower(email) = $2) limit 1`, [mobile, email]);
   const { token, hash } = await newToken();
   const tag = clean(input.source_tag, 60) || null;
+  // The form's link carries the channel Marketing shared it on: the inquiry gets that channel as its
+  // source, the same key a hand-typed inquiry uses (so Facebook and a Facebook form link count as one).
+  const source = sourceFromTag(tag);
   const [privacy] = await db.query(`select version from document_templates where kind = 'privacy' and is_active order by version desc limit 1`);
   const [row] = await db.query(
     `insert into franchise_inquiries (lead_name, first_name, last_name, email, phone, viber_number, source, preferred_brand_id, status, inquiry_date,
@@ -87,7 +90,7 @@ publicRoutes.post('/public/inquiries', async (c) => {
        orientation_preference, message, remarks, consent_at, consent_version, email_confirm_hash, duplicate_of_inquiry_id, submitter_fingerprint)
      values ($1, $2, $3, $4, $5, $6, $7, $8, 'new', (now() at time zone 'Asia/Manila')::date, $9, $10, $11, $12, $13, 'form', $14, $15, $16, $17, $17, now(), $18, $19, $20, $21)
      returning id, lead_code`,
-    [`${first} ${last}`, first, last, email, mobile, ['1', 'true', 'yes'].includes(String(input.viber)) ? mobile : null, tag ? `Form · ${tag}` : 'Website form',
+    [`${first} ${last}`, first, last, email, mobile, ['1', 'true', 'yes'].includes(String(input.viber)) ? mobile : null, source,
       brandId, preferred ? JSON.stringify(preferred) : null, noLocation, formatLocation(preferred), residence ? JSON.stringify(residence) : null, residence?.city ?? null,
       tag, budget, orientation, clean(input.message, 1000) || null, `privacy-v${privacy?.version ?? 1}`, hash, dup?.id ?? null, fingerprint],
   );
@@ -338,3 +341,14 @@ publicRoutes.post('/public/links/:token/application/sign', async (c) => {
 
 export const publicPaths = ['/public/*'];
 export type { Db };
+
+const TAG_SOURCES: Record<string, string> = {
+  facebook: 'facebook', fb: 'facebook', viber: 'viber', email: 'gmail', gmail: 'gmail', 'e mail': 'gmail', referral: 'referral',
+  'walk in': 'walk_in', walkin: 'walk_in', call: 'call', sms: 'call', 'sms call': 'call', 'contact sms': 'call', instagram: 'instagram', ig: 'instagram', telegram: 'telegram',
+};
+/** The source key for a form link's tag; a link shared without a channel counts as Other. */
+export function sourceFromTag(tag: string | null): string {
+  const key = String(tag ?? '').trim().toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  if (!key) return 'other';
+  return TAG_SOURCES[key] ?? key.slice(0, 40);
+}

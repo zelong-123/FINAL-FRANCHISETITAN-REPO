@@ -17,7 +17,8 @@ const pg = await createTestPg();
 const db = pgliteDb(pg);
 const auth = fakeAuth(db);
 await linkSeedUsers(db, auth, password);
-const api = createApp({ db, auth, files: memoryFiles(), costingEnabled: false });
+const localFiles = memoryFiles();
+const api = createApp({ db, auth, files: localFiles, costingEnabled: false });
 
 // npm run dev:api:demo: the supply workflow demo (local only; it refuses anything but this
 // in-memory PGlite database). See supabase/seed/supplyDemo.ts and docs/defense-demo.md.
@@ -27,7 +28,15 @@ if (process.argv.includes('--supply-demo')) {
   console.log('Supply demo ready:', made);
 }
 
-// Sample applicants and inquiries for the redesigned flow, so every new screen has data (skip with --empty).
+// The whole system's sample data (skip with --empty): the Products catalogue, the branches and their
+// supply, sales and forecasting history, the older-process applicants (supabase/seed/localFull.ts),
+// then the redesigned flow's inquiries and applicants. Takes about two minutes; --quick skips the first part.
+if (!process.argv.includes('--empty') && !process.argv.includes('--quick') && !process.argv.includes('--supply-demo')) {
+  const { seedLocalFull } = await import('../supabase/seed/localFull.ts');
+  console.log('Loading the full sample data (about two minutes)…');
+  try { await seedLocalFull(pg, db, localFiles, () => linkSeedUsers(db, auth, password), (s) => console.log(`  ${s}`)); }
+  catch (error) { console.error('Full sample data failed:', error.message); }
+}
 if (!process.argv.includes('--empty')) {
   const { seedRedesignDemo } = await import('../supabase/seed/redesignDemo.ts');
   try { console.log('Redesign sample data ready:', await seedRedesignDemo(pg, api, { password })); }

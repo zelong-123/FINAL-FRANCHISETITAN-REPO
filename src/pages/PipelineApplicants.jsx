@@ -50,11 +50,9 @@ export default function PipelineApplicants() {
 
   return (
     <div className="page-container w-full max-w-[1680px] mx-auto box-border px-[clamp(6px,0.7vw,12px)] pt-[4px] pb-[24px] flex flex-col gap-[18px]">
-      <div className="flex flex-wrap items-end justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-col gap-1">
-          <span className="text-[12px] text-muted tracking-[.08em] uppercase font-semibold">Pipeline / Applicants</span>
-          <h1 className="m-0 text-[26px] font-extrabold text-text">{board ? 'Stage board' : 'Applicant monitoring'}</h1>
-          <span className="text-[13px] text-muted">{board ? 'Every applicant at a glance, by stage. Cards move only when the stage is verified — no dragging.' : 'One row per applicant: the stage, the next action, who it waits on and for how long.'}</span>
+          <h1 className="m-0 text-[26px] font-extrabold text-text uppercase tracking-[.02em]">{board ? 'Stage board' : 'Applicant monitoring'}</h1>
         </div>
         <div className="inline-flex p-[3px] rounded-[11px] border border-line bg-panel" role="group" aria-label="Layout">
           {[['list', 'List'], ['board', 'Board']].map(([k, l]) => {
