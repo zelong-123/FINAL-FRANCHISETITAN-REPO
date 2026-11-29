@@ -1,8 +1,9 @@
 // Applicant monitoring (redesign): queue cards, stage tabs, one row per applicant with its stage,
 // next action, who it waits on and how long; a side panel with the tracker and the current stage.
 // Canvas: "Applicants — list + side panel". Older records stay readable at /applicants/older.
-import React, { useMemo, useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import SectionTabs from '../components/redesign/SectionTabs';
 import { api } from '../lib/api';
 import useRemote from '../lib/useRemote';
 import { useAuth } from '../context/AuthContext';
@@ -15,7 +16,14 @@ export default function PipelineApplicants() {
   const { role } = useAuth();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
+  const location = useLocation();
   const stage = params.get('stage') || 'all';
+  // Older links (bell, dashboards): ?tab=franchisees|archived|detail open those views; an applicant opens its record.
+  useEffect(() => {
+    const tab = params.get('tab');
+    if (['franchisees', 'archived', 'detail'].includes(tab)) navigate(`/applicants/older?tab=${tab}`, { replace: true, state: location.state });
+    else if (location.state?.focusApplicantId) navigate(`/applicants/${location.state.focusApplicantId}`, { replace: true });
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const [query, setQuery] = useState('');
   const [brand, setBrand] = useState('');
   const [waiting, setWaiting] = useState('');
@@ -43,8 +51,8 @@ export default function PipelineApplicants() {
           <span className="text-[12px] text-muted tracking-[.08em] uppercase font-semibold">Pipeline / Applicants</span>
           <h1 className="m-0 text-[26px] font-extrabold text-text">Applicant monitoring</h1>
         </div>
-        <Link to="/applicants/older" className="text-[13px] font-semibold text-accent">Older records (previous process)</Link>
       </div>
+      <SectionTabs set="applicants" />
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         {queues.map((x) => (

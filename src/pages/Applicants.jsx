@@ -3586,6 +3586,8 @@ export default function Applicants() {
   const activeStatuses = tab === 'pipeline' ? statuses : [];
 
   const switchTab = (next) => {
+    // The redesigned Applicant monitoring is the Pipeline now; this page keeps the other views.
+    if (next === 'pipeline') { navigate('/applicants'); return; }
     setTab(next);
     setPage(1);
     setStatus('');

@@ -11,6 +11,7 @@ import { useAuth } from '../context/AuthContext';
 import { LoadingState, Notice } from '../components/ApiUi';
 import { Button, Card, Chip, Dot, FileRule, PsgcAddress, SectionTitle, WaitingChip, fmtDate, fmtDateTime } from '../components/redesign/ui';
 import ContactLog, { CHANNEL_LABEL, OUTCOME_LABEL } from '../components/redesign/ContactLog';
+import SectionTabs from '../components/redesign/SectionTabs';
 
 const refCache = { ref: null, brgy: new Map() };
 const staffLocations = () => (refCache.ref ??= api.get('/ph-locations').then((r) => r.data));
@@ -50,6 +51,7 @@ export default function ApplicantRecord() {
 
   return (
     <div className="flex flex-col gap-[18px]">
+      <SectionTabs set="applicants" />
       <Link to="/applicants" className="text-[13px] font-semibold text-accent w-max">← Back to Applicants</Link>
       {toast && <div role="status" className="fixed bottom-5 right-5 z-50 px-4 py-3 rounded-[12px] bg-[#16a34a] text-white text-[14px] font-semibold shadow-xl">{toast}</div>}
 

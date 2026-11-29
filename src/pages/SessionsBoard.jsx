@@ -4,6 +4,7 @@
 // Canvas: "Activities & Schedule — Pipeline". Booking and the Master schedule stay on the older page.
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import SectionTabs from '../components/redesign/SectionTabs';
 import { api, firstValidationMessage } from '../lib/api';
 import useRemote from '../lib/useRemote';
 import { useAuth } from '../context/AuthContext';
@@ -27,6 +28,8 @@ export default function SessionsBoard() {
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const focusApplicant = Number(params.get('applicant')) || null;
+  // Older links (/schedule, the bell): ?view=master-schedule&session=… opens the Master schedule.
+  useEffect(() => { if (params.get('view')) navigate(`/activities/older?${params.toString()}`, { replace: true }); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const [type, setType] = useState('all');
   const [queue, setQueue] = useState('');
   const [picked, setPicked] = useState(null);
@@ -73,11 +76,10 @@ export default function SessionsBoard() {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="flex flex-col gap-1"><span className="text-[12px] text-muted tracking-[.08em] uppercase font-semibold">Activities &amp; Schedule</span><h1 className="m-0 text-[26px] font-extrabold text-text">Pipeline sessions</h1></div>
         <div className="flex gap-2 flex-wrap items-center">
-          <Link to="/activities/older" className="min-h-[40px] inline-flex items-center px-4 rounded-[10px] border border-line text-muted text-[13px] font-semibold">Master schedule and booking</Link>
-          <span className="min-h-[40px] inline-flex items-center gap-2 px-4 rounded-[10px] border border-[#6366f1] bg-surface-strong text-text text-[13px] font-semibold">Pipeline{dot > 0 && <span aria-label={`${dot} sessions need a log`} className="min-w-[20px] h-[20px] px-[6px] rounded-full bg-[#ef4444] text-white text-[11px] font-extrabold inline-grid place-items-center">{dot}</span>}</span>
           <Button variant="primary" onClick={() => navigate('/activities/older')}>Book a session</Button>
         </div>
       </div>
+      <SectionTabs set="activities" extra={{ 'Pipeline sessions': dot }} />
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         {queues.map((x) => (
