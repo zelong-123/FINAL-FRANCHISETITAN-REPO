@@ -189,3 +189,60 @@ test('list: queues, waiting-on and stage counts', async () => {
   assert.equal(row.waiting_on, 'Sales');
   assert.ok(list.json.data.counts.application >= 1);
 });
+
+test('sessions: live statuses, no automatic Did Not Attend; Sales logs after the start only', async () => {
+  const mk = async (startHours: number, endHours: number) => (await q(
+    `insert into activity_schedules (applicant_id, activity_type, title, starts_at, ends_at, status, scheduled_by_user_id, assigned_to_user_id)
+     values ($1, 'training', 'Crew training', now() + ($2 || ' hours')::interval, now() + ($3 || ' hours')::interval, 'confirmed', $4, $4) returning id`,
+    [applicantId, String(startHours), String(endHours), salesUser.id]))[0].id;
+  const future = await mk(24, 27);
+  const live = await mk(-1, 2);
+  const ended = await mk(-5, -3);
+  const overdue = await mk(-50, -48);
+  const list = await call('GET', '/pipeline/sessions', { token: sales });
+  assert.equal(list.status, 200, JSON.stringify(list.json));
+  const status = (id: number) => list.json.data.rows.find((r: any) => r.id === id)?.live_status;
+  assert.deepEqual([status(future), status(live), status(ended), status(overdue)], ['Scheduled', 'In session', 'Needs log', 'Log overdue']);
+  const early = await call('POST', `/activities/${future}/log`, { token: sales, body: { attended: 'yes' } });
+  assert.equal(early.status, 422);
+  const noReason = await call('POST', `/activities/${ended}/log`, { token: sales, body: { attended: 'no' } });
+  assert.equal(noReason.status, 422);
+  const dna = await call('POST', `/activities/${ended}/log`, { token: sales, body: { attended: 'no', reason: 'Called twice, no answer.' } });
+  assert.equal(dna.status, 200, JSON.stringify(dna.json));
+  const summary = await call('GET', '/pipeline/sessions/summary', { token: sales });
+  assert.equal(summary.json.data.needs_log, 1);
+  await q(`delete from activity_schedules where id = any($1::bigint[])`, [`{${[future, live, ended, overdue].join(',')}}`]);
+});
+
+test('stage 7: Admin creates the branch and sends the invite; accepting makes an Active franchisee with the site as the branch', async () => {
+  await q(`update applicants set stage = 'activation', status = 'approved' where id = $1`, [applicantId]);
+  const bySales = await call('POST', `/pipeline/applicants/${applicantId}/activate`, { token: sales });
+  assert.equal(bySales.status, 403);
+  const sent = await call('POST', `/pipeline/applicants/${applicantId}/activate`, { token: admin, body: { redirect_to: 'http://localhost:5173/reset-password' } });
+  assert.equal(sent.status, 200, JSON.stringify(sent.json));
+  const [f] = await q(`select invite_sent_at, user_id from franchisees where applicant_id = $1`, [applicantId]);
+  assert.ok(f.invite_sent_at && f.user_id);
+  const { activateFromInvite } = await import('../../supabase/functions/api/routes/redesign.ts');
+  const { provisionBranch } = await import('../../supabase/functions/api/services/branchAccess.ts');
+  const { pgliteDb } = await import('../support/testDb.ts');
+  const db = pgliteDb(pg);
+  assert.equal(await activateFromInvite(db, applicantId, null), true);
+  const [fr] = await q(`select id from franchisees where applicant_id = $1`, [applicantId]);
+  const branch = await provisionBranch(db, fr.id);
+  assert.match(branch!.name, /^GoDo – Canlalay, /);
+  const [a] = await q(`select stage, status from applicants where id = $1`, [applicantId]);
+  assert.deepEqual([a.stage, a.status], ['active', 'active_franchisee']);
+});
+
+test('settings: Admin publishes a new LOI version; documents already signed keep theirs', async () => {
+  const before = await q(`select template_id from signed_documents where applicant_id = $1 and kind = 'loi'`, [applicantId]);
+  const bySales = await call('POST', '/pipeline/settings/templates/loi', { token: sales, body: { body: 'x'.repeat(60) } });
+  assert.equal(bySales.status, 403);
+  const made = await call('POST', '/pipeline/settings/templates/loi', { token: admin, body: { body: 'To: Franchise Titan\n\nI, {applicant_name}, intend to apply for {brand} at {site_address}. Signed: {signature}' } });
+  assert.equal(made.status, 200, JSON.stringify(made.json));
+  assert.equal(made.json.data.version, 2);
+  const after = await q(`select template_id from signed_documents where applicant_id = $1 and kind = 'loi'`, [applicantId]);
+  assert.deepEqual(after, before);
+  const rules = await call('PUT', '/pipeline/settings/rules', { token: admin, body: { link_expiry_days: 5, otp_minutes: 10, otp_max_tries: 5, brands: [{ id: brand.id, min_floor_area_sqm: 4 }] } });
+  assert.equal(rules.status, 200, JSON.stringify(rules.json));
+});

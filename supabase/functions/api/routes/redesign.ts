@@ -352,6 +352,55 @@ redesignRoutes.post('/pipeline/applicants/:applicant/activate', admin, async (c)
   return ok(c, { credentials: inviteDelivery(String(a.email)) }, `Invite sent to ${a.email}. The branch opens when the franchisee accepts it.`);
 });
 
+// ---- Activities & Schedule · Pipeline: sessions with live statuses (no automatic Did Not Attend) ----
+const SESSION_STATUS = (r: Row, now = Date.now()) => {
+  const start = new Date(r.starts_at).getTime();
+  const end = new Date(r.ends_at).getTime();
+  if (r.status === 'no_show') return 'Did Not Attend';
+  if (r.status === 'completed') return r.review_status === 'approved' ? 'Verified' : 'Waiting for Admin';
+  if (now < start) return 'Scheduled';
+  if (now < end) return 'In session';
+  return now - end > 24 * 3600_000 ? 'Log overdue' : 'Needs log';
+};
+
+async function sessionRows(c: Context<AppEnv>): Promise<Row[]> {
+  const { db } = c.get('deps');
+  const params: unknown[] = [];
+  let mine = '';
+  if (roleName(c) === 'sales') { params.push(c.get('user').id); mine = `and a.assigned_sales_user_id = $1`; }
+  const rows = await db.query(
+    `select s.id, s.applicant_id, s.activity_type, s.starts_at, s.ends_at, s.status, s.review_status, s.venue, s.no_show_reason, s.session_key,
+       s.completed_at, a.full_name, a.applicant_code, a.stage, a.preferred_brand_id,
+       (select name from brands b where b.id = coalesce(s.selected_brand_id, a.preferred_brand_id)) as brand,
+       (select full_name from users u where u.id = coalesce(s.assigned_to_user_id, a.assigned_sales_user_id)) as handler
+     from activity_schedules s join applicants a on a.id = s.applicant_id
+     where s.activity_type in ('orientation', 'training') and s.status <> 'cancelled' and s.approval_status <> 'rejected'
+       and a.archived_at is null and coalesce(a.status, '') <> 'rejected' ${mine}
+       and (s.starts_at > now() - interval '21 days' or (s.status in ('pending', 'confirmed') and s.starts_at < now()))
+     order by s.starts_at, s.id`, params,
+  );
+  return rows.map((r) => ({ ...r, live_status: SESSION_STATUS(r), type_label: r.activity_type === 'orientation' ? 'Orientation & Tasting' : 'Crew training' }));
+}
+
+redesignRoutes.get('/pipeline/sessions', staff, async (c) => {
+  const rows = await sessionRows(c);
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila' }).format(new Date());
+  const dayOf = (d: string) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila' }).format(new Date(d));
+  const counts = {
+    needs_log: rows.filter((r) => r.live_status === 'Needs log').length,
+    overdue: rows.filter((r) => r.live_status === 'Log overdue').length,
+    today: rows.filter((r) => dayOf(r.starts_at) === today).length,
+    waiting_admin: rows.filter((r) => r.live_status === 'Waiting for Admin').length,
+    did_not_attend: rows.filter((r) => r.live_status === 'Did Not Attend' && Date.now() - new Date(r.starts_at).getTime() < 7 * 86_400_000).length,
+  };
+  return ok(c, { rows, counts, server_time: new Date().toISOString() });
+});
+
+redesignRoutes.get('/pipeline/sessions/summary', staff, async (c) => {
+  const rows = await sessionRows(c);
+  return ok(c, { needs_log: rows.filter((r) => ['Needs log', 'Log overdue'].includes(r.live_status)).length });
+});
+
 /** Active Sales users, for Marketing's Endorse picker and Admin's Create applicant. */
 redesignRoutes.get('/pipeline/sales-users', role('admin', 'marketing'), async (c) => ok(c, await c.get('deps').db.query(
   `select u.id, u.full_name, (select count(*)::int from applicants a where a.assigned_sales_user_id = u.id and a.archived_at is null and coalesce(a.stage, '') <> 'active') as open_applicants

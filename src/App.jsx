@@ -21,6 +21,7 @@ import InquiriesBoard from './pages/InquiriesBoard';
 import InquireForm, { InquireConfirm } from './pages/public/InquireForm';
 import ApplicantLink from './pages/public/ApplicantLink';
 import Activities from './pages/Activities';
+import SessionsBoard from './pages/SessionsBoard';
 import Users from './pages/Users';
 import Inventory from './pages/Inventory';
 import Products from './pages/Products';
@@ -135,7 +136,7 @@ export default function App() {
                   <Route element={<RouteGuard path="/franchisee-dashboard" />}><Route path="/franchisee-dashboard" element={<Dashboard />} /></Route>
                   <Route element={<RouteGuard path="/inquiries" />}><Route path="/inquiries" element={<InquiriesBoard />} /><Route path="/inquiries/older" element={<Inquiries />} /><Route path="/marketing-inquiries" element={<Navigate to="/inquiries" replace />} /></Route>
                   <Route element={<RouteGuard path="/applicants" />}><Route path="/applicants" element={<PipelineApplicants />} /><Route path="/applicants/older" element={<Applicants />} /><Route path="/applicants/:id" element={<ApplicantRecord />} /></Route>
-                  <Route element={<RouteGuard path="/activities" />}><Route path="/activities" element={<Activities />} /></Route>
+                  <Route element={<RouteGuard path="/activities" />}><Route path="/activities" element={<SessionsBoard />} /><Route path="/activities/older" element={<Activities />} /></Route>
                   <Route element={<RouteGuard path="/schedule" />}><Route path="/schedule" element={<ScheduleRedirect />} /></Route>
                   <Route element={<RouteGuard path="/branches" />}><Route path="/branches" element={<Branches />} /></Route>
                   <Route element={<RouteGuard path="/inventory" />}><Route path="/inventory" element={<Inventory />} /></Route>

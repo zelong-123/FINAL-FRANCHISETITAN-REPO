@@ -42,11 +42,20 @@ export default function AppShell() {
       } catch {
         // Keep the last known dots when the poll fails.
       }
+      if (['admin', 'sales'].includes(role)) {
+        // Red count on Activities: sessions that ended without a Sales log (Needs log + Log overdue).
+        try {
+          const s = await api.get('/pipeline/sessions/summary');
+          setCountByPath((m) => ({ ...m, '/activities': Number(s.data?.needs_log || 0) }));
+        } catch {
+          // Keep the last known badge.
+        }
+      }
       if (['admin', 'logistics'].includes(role)) {
         try {
           const alerts = await api.get('/branches/stock-alerts');
           const fresh = alerts.data?.new_counts || {};
-          setCountByPath({ '/branches': Number(fresh.low || 0) + Number(fresh.critical || 0) });
+          setCountByPath((m) => ({ ...m, '/branches': Number(fresh.low || 0) + Number(fresh.critical || 0) }));
         } catch {
           // Keep the last known badge.
         }
