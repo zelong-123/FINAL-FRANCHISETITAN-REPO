@@ -58,7 +58,7 @@ export default function InquiriesBoard() {
   if (role === 'admin') queues[0] = { key: 'endorsed', label: 'Endorsed, to create', count: count('endorsed'), hint: 'Create the applicant', color: '#6366f1' };
 
   return (
-    <div className="page-container w-full max-w-[1680px] mx-auto box-border px-[clamp(16px,2vw,32px)] pt-[clamp(12px,1.4vw,20px)] pb-[32px] flex flex-col gap-[18px]">
+    <div className="page-container w-full max-w-[1680px] mx-auto box-border px-[clamp(6px,0.7vw,12px)] pt-[4px] pb-[24px] flex flex-col gap-[18px]">
       {toast && <div role="status" className="fixed bottom-5 right-5 z-50 px-4 py-3 rounded-[12px] bg-[#16a34a] text-white text-[14px] font-semibold shadow-xl">{toast}</div>}
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="flex flex-col gap-1">

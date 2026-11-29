@@ -50,7 +50,7 @@ export default function ApplicantRecord() {
   const canEdit = isSales && current && sub?.state !== 'submitted' && !data.closed;
 
   return (
-    <div className="page-container w-full max-w-[1680px] mx-auto box-border px-[clamp(16px,2vw,32px)] pt-[clamp(12px,1.4vw,20px)] pb-[32px] flex flex-col gap-[18px]">
+    <div className="page-container w-full max-w-[1680px] mx-auto box-border px-[clamp(6px,0.7vw,12px)] pt-[4px] pb-[24px] flex flex-col gap-[18px]">
       <SectionTabs set="applicants" />
       <Link to="/applicants" className="text-[13px] font-semibold text-accent w-max">← Back to Applicants</Link>
       {toast && <div role="status" className="fixed bottom-5 right-5 z-50 px-4 py-3 rounded-[12px] bg-[#16a34a] text-white text-[14px] font-semibold shadow-xl">{toast}</div>}

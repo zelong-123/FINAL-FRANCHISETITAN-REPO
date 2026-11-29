@@ -45,7 +45,7 @@ export default function PipelineApplicants() {
   ] : [];
 
   return (
-    <div className="page-container w-full max-w-[1680px] mx-auto box-border px-[clamp(16px,2vw,32px)] pt-[clamp(12px,1.4vw,20px)] pb-[32px] flex flex-col gap-[18px]">
+    <div className="page-container w-full max-w-[1680px] mx-auto box-border px-[clamp(6px,0.7vw,12px)] pt-[4px] pb-[24px] flex flex-col gap-[18px]">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="flex flex-col gap-1">
           <span className="text-[12px] text-muted tracking-[.08em] uppercase font-semibold">Pipeline / Applicants</span>
