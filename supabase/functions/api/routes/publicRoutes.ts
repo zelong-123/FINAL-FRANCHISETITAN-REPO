@@ -84,7 +84,7 @@ publicRoutes.post('/public/inquiries', async (c) => {
   const [row] = await db.query(
     `insert into franchise_inquiries (lead_name, first_name, last_name, email, phone, viber_number, source, preferred_brand_id, status, inquiry_date,
        preferred_location, no_preferred_location, preferred_franchise_location, residence_location, current_city, submitted_via, source_tag, budget_range,
-       orientation_preference, message, remarks, consent_at, consent_version, email_confirm_token_hash, duplicate_of_inquiry_id, submitter_fingerprint)
+       orientation_preference, message, remarks, consent_at, consent_version, email_confirm_hash, duplicate_of_inquiry_id, submitter_fingerprint)
      values ($1, $2, $3, $4, $5, $6, $7, $8, 'new', (now() at time zone 'Asia/Manila')::date, $9, $10, $11, $12, $13, 'form', $14, $15, $16, $17, $17, now(), $18, $19, $20, $21)
      returning id, lead_code`,
     [`${first} ${last}`, first, last, email, mobile, ['1', 'true', 'yes'].includes(String(input.viber)) ? mobile : null, tag ? `Form · ${tag}` : 'Website form',
@@ -107,7 +107,7 @@ publicRoutes.post('/public/inquiries/confirm', async (c) => {
   const token = clean((await readInput(c)).token, 200);
   if (!token) fail('token', 'This confirmation link is incomplete.');
   const [row] = await db.query(
-    `update franchise_inquiries set email_confirmed_at = coalesce(email_confirmed_at, now()) where email_confirm_token_hash = $1 returning first_name, email`, [await sha256(token)],
+    `update franchise_inquiries set email_confirmed_at = coalesce(email_confirmed_at, now()) where email_confirm_hash = $1 returning first_name, email`, [await sha256(token)],
   );
   if (!row) abort(404, 'This confirmation link is not valid.');
   await db.query(`update applicants set updated_at = now() where lower(email) = lower($1)`, [row.email]);
@@ -117,7 +117,7 @@ publicRoutes.post('/public/inquiries/confirm', async (c) => {
 // ---- Applicant link ----
 async function linkOf(c: Context<AppEnv>): Promise<{ link: Row; applicant: Row }> {
   const { db } = c.get('deps');
-  const [link] = await db.query(`select * from applicant_links where token_hash = $1`, [await sha256(c.req.param('token') ?? '')]);
+  const [link] = await db.query(`select * from applicant_links where link_hash = $1`, [await sha256(c.req.param('token') ?? '')]);
   if (!link || link.revoked_at) abort(404, 'This link is no longer valid. Ask your Sales contact to send a new one.');
   if (new Date(link.expires_at).getTime() < Date.now()) abort(410, 'This link has expired. Ask your Sales contact to resend the link.');
   const [a] = await db.query(`select a.*, (select name from brands b where b.id = a.preferred_brand_id) as brand_name,

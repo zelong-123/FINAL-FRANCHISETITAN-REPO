@@ -268,7 +268,7 @@ redesignRoutes.post('/pipeline/applicants/:applicant/links', staff, async (c) =>
   await db.query(`update applicant_links set revoked_at = now() where applicant_id = $1 and stage = $2 and revoked_at is null`, [a.id, stage]);
   const { token, hash } = await newToken();
   const expires = new Date(Date.now() + days * 86_400_000);
-  await db.query(`insert into applicant_links (applicant_id, stage, token_hash, email, expires_at, created_by_user_id) values ($1, $2, $3, $4, $5, $6)`,
+  await db.query(`insert into applicant_links (applicant_id, stage, link_hash, email, expires_at, created_by_user_id) values ($1, $2, $3, $4, $5, $6)`,
     [a.id, stage, hash, a.email, expires, c.get('user').id]);
   const origin = String((await readInput(c)).origin ?? c.req.header('origin') ?? '').replace(/\/+$/, '');
   const url = `${origin}/link/${token}`;
