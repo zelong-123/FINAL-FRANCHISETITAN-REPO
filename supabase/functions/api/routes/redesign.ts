@@ -157,7 +157,7 @@ redesignRoutes.get('/pipeline/applicants/:applicant', staff, async (c) => {
       site_visited: a.site_visited, site_visited_on: a.site_visited_on,
     },
     inquiry: inquiry ?? null, stages, signed,
-    site: { ...(a.site ?? {}), text: site.text, complete: site.complete, missing: site.missing, min_area: site.min, slots: SITE_PHOTOS, types: SITE_TYPES,
+    site: { ...(a.site ?? {}), photo_ids: a.site?.photos ?? {}, text: site.text, complete: site.complete, missing: site.missing, min_area: site.min, slots: SITE_PHOTOS, types: SITE_TYPES,
       photos: site.photos.map((p) => ({ ...p, opened_by_me: seen.some((s) => Number(s.document_id) === Number(p.id)) })),
       nearby: await nearbyBranches(db, a) },
     links, application: form ? { data: form.data, submitted_at: form.submitted_at, updated_at: form.updated_at } : null, valid_id: validId ?? null,
@@ -351,6 +351,12 @@ redesignRoutes.post('/pipeline/applicants/:applicant/activate', admin, async (c)
   await audit(c, db, 'applicant.branch_invite_sent', { type: APPLICANT_MODEL, id: a.id }, null, { user_id: user.id, email: a.email });
   return ok(c, { credentials: inviteDelivery(String(a.email)) }, `Invite sent to ${a.email}. The branch opens when the franchisee accepts it.`);
 });
+
+/** Active Sales users, for Marketing's Endorse picker and Admin's Create applicant. */
+redesignRoutes.get('/pipeline/sales-users', role('admin', 'marketing'), async (c) => ok(c, await c.get('deps').db.query(
+  `select u.id, u.full_name, (select count(*)::int from applicants a where a.assigned_sales_user_id = u.id and a.archived_at is null and coalesce(a.stage, '') <> 'active') as open_applicants
+   from users u join roles r on r.id = u.role_id where r.name = 'sales' and u.account_status = 'active' order by u.full_name`,
+)));
 
 // ---- Admin Settings: document templates and rules ----
 redesignRoutes.get('/pipeline/settings', staff, async (c) => {

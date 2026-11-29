@@ -24,7 +24,7 @@ import { readLocation } from '../services/psgc.ts';
 
 export const inquiryRoutes = new Hono<AppEnv>();
 
-const SOURCES = ['facebook', 'viber', 'gmail', 'walk_in', 'referral'];
+const SOURCES = ['facebook', 'viber', 'gmail', 'walk_in', 'referral', 'call'];
 const marketingAdminSales = role('marketing', 'admin', 'sales');
 const marketingAdmin = role('marketing', 'admin');
 const adminOnly = role('admin');
@@ -77,6 +77,7 @@ inquiryRoutes.get('/inquiries', marketingAdminSales, async (c) => {
      from applicants ap where ap.inquiry_id = franchise_inquiries.id limit 1) as applicant,
     ${INQUIRY_DAYS_SQL('franchise_inquiries')} as days_in_status,
     (select count(*)::int from follow_ups fu where fu.followable_type = 'inquiry' and fu.followable_id = franchise_inquiries.id) as follow_up_count,
+    (select fu.outcome from follow_ups fu where fu.followable_type = 'inquiry' and fu.followable_id = franchise_inquiries.id order by fu.contacted_at desc, fu.id desc limit 1) as last_outcome,
     (select exists(select 1 from system_notifications sn where sn.user_id = ${Number(user.id)} and sn.read_at is null and sn.type like 'inquiry%' and (sn.data ->> 'inquiry_id')::bigint = franchise_inquiries.id)) as has_unread,
     (select max(fu.next_follow_up_at) from follow_ups fu where fu.followable_type = 'inquiry' and fu.followable_id = franchise_inquiries.id
        and fu.id = (select max(x.id) from follow_ups x where x.followable_type = 'inquiry' and x.followable_id = franchise_inquiries.id)) as next_follow_up_at`;

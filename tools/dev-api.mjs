@@ -27,6 +27,13 @@ if (process.argv.includes('--supply-demo')) {
   console.log('Supply demo ready:', made);
 }
 
+// Sample applicants and inquiries for the redesigned flow, so every new screen has data (skip with --empty).
+if (!process.argv.includes('--empty')) {
+  const { seedRedesignDemo } = await import('../supabase/seed/redesignDemo.ts');
+  try { console.log('Redesign sample data ready:', await seedRedesignDemo(pg, api, { password })); }
+  catch (error) { console.error('Redesign sample data failed:', error.message); }
+}
+
 const root = new Hono();
 root.use('/auth/*', cors({ origin: '*', allowHeaders: ['authorization', 'content-type', 'apikey', 'x-client-info', 'x-supabase-api-version'] }));
 
