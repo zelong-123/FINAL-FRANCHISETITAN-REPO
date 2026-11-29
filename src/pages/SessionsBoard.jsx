@@ -71,7 +71,7 @@ export default function SessionsBoard() {
   const dot = (c?.needs_log ?? 0) + (c?.overdue ?? 0);
 
   return (
-    <div className="flex flex-col gap-[18px]">
+    <div className="page-container w-full max-w-[1680px] mx-auto box-border px-[clamp(16px,2vw,32px)] pt-[clamp(12px,1.4vw,20px)] pb-[32px] flex flex-col gap-[18px]">
       {toast && <div role="status" className="fixed bottom-5 right-5 z-50 px-4 py-3 rounded-[12px] bg-[#16a34a] text-white text-[14px] font-semibold shadow-xl">{toast}</div>}
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="flex flex-col gap-1"><span className="text-[12px] text-muted tracking-[.08em] uppercase font-semibold">Activities &amp; Schedule</span><h1 className="m-0 text-[26px] font-extrabold text-text">Pipeline sessions</h1></div>
