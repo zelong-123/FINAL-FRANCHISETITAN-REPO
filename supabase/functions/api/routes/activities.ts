@@ -459,6 +459,61 @@ activityRoutes.post('/activities/:activity/complete', role('sales'), async (c) =
   return ok(c, { ...(await plain(db, activity.id)), proof_documents: await proofDocuments(db, activity.id, user.id) }, attended ? 'Activity completed — waiting for Admin to review the proof.' : 'Activity marked No Show. Use Set Again to reschedule it.');
 });
 
+/**
+ * Redesign: Sales logs attendance after the session starts — Attended (with the chosen brand for
+ * Orientation & Tasting) or Did Not Attend with a reason. No photo or sheet is uploaded; Admin
+ * verifies the log in the stage review. Nothing is marked Did Not Attend automatically.
+ */
+activityRoutes.post('/activities/:activity/log', role('sales', 'admin'), async (c) => {
+  const { db } = c.get('deps');
+  const user = c.get('user');
+  const loaded = await load(c);
+  const { applicant } = loaded;
+  const activity = stripRelation(loaded);
+  if (!applicant || applicant.archived_at) fail('applicant', 'An archived applicant cannot be updated.');
+  if (!['pending', 'confirmed', 'completed', 'no_show'].includes(activity.status) || activity.approval_status === 'rejected') fail('status', 'This session cannot be logged.');
+  if (activity.status === 'completed' && activity.review_status === 'approved') fail('status', 'Admin already verified this attendance.');
+  if (roleName(c) === 'sales') await assertAssignedSales(c, applicant);
+  const startsAt = new Date(activity.starts_at);
+  const now = new Date();
+  if (now.getTime() < startsAt.getTime()) fail('attended', `Attendance can be logged once the session starts (${rules.availableLabel(startsAt)}).`);
+  const v = await validate(db, await readInput(c), {
+    attended: ['required', 'in:yes,no,true,false,1,0'],
+    selected_brand_id: ['nullable', 'exists:brands,id'],
+    notes: ['nullable', 'string', 'max:2000'],
+    reason: ['nullable', 'string', 'max:2000'],
+  });
+  const attended = ['yes', 'true', '1'].includes(String(v.attended));
+  const type = activity.activity_type;
+  let changes: Row;
+  if (attended) {
+    if (type === 'orientation' && !v.selected_brand_id) fail('selected_brand_id', 'Choose the brand the applicant picked.');
+    changes = {
+      status: 'completed', attended: true, actual_started_at: startsAt, handler_name: String(user.full_name ?? ''),
+      result_notes: String(v.notes ?? '').trim() || 'Attended.', no_show_reason: null,
+      ...(type === 'orientation' ? { selected_brand_id: Number(v.selected_brand_id) } : {}),
+    };
+  } else {
+    changes = { status: 'no_show', attended: false, actual_started_at: null, handler_name: null, no_show_reason: requireReason(v.reason, 'reason', 'a reason for not attending') };
+  }
+  Object.assign(changes, {
+    completed_at: now, completion_submitted_at: now, completion_submitted_by_user_id: user.id,
+    review_status: attended ? 'submitted' : null, reviewed_by_user_id: null, reviewed_at: null, return_reason: null,
+  });
+  const saved = await db.tx(async (tx) => {
+    const row = await saveActivity(tx, activity, changes, user);
+    await tx.query(`update schedule_session_participants set logged_at = now(), logged_by_user_id = $1 where activity_schedule_id = $2`, [user.id, activity.id]);
+    if (attended && type === 'orientation') await tx.query(`update applicants set preferred_brand_id = $1 where id = $2 and brand_locked_at is null`, [changes.selected_brand_id, applicant.id]);
+    await logEvent(tx, applicant, attended ? 'activity_completed' : 'activity_no_show', user.id, { activity_id: activity.id, activity_type: type },
+      attended ? changes.result_notes : changes.no_show_reason, { step: type, new_values: { status: changes.status, attended, selected_brand_id: changes.selected_brand_id ?? null } });
+    return row;
+  });
+  await notifyRoles(db, ['admin'], 'applicant_activity_completed', attended ? 'Attendance logged' : 'Did Not Attend logged',
+    `${activityLabel(type)} for ${applicant.applicant_code}: ${attended ? 'Attended' : `Did Not Attend (${changes.no_show_reason})`}.`, { applicant_id: applicant.id, activity_id: activity.id }, user);
+  await audit(c, db, attended ? 'activity.logged_attended' : 'activity.logged_not_attended', { type: MODEL, id: activity.id }, activity, saved);
+  return ok(c, await plain(db, activity.id), attended ? 'Logged as Attended. Admin verifies it in the stage review.' : 'Logged as Did Not Attend. Reschedule or cancel it.');
+});
+
 /** Admin reviewed the proof and notes: Attended (the milestone is saved) — the second half of Done. */
 activityRoutes.post('/activities/:activity/attended', admin, async (c) => {
   const { db } = c.get('deps');

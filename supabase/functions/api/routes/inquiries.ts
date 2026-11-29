@@ -377,7 +377,13 @@ inquiryRoutes.post('/inquiries/:inquiry/endorse', marketingAdmin, async (c) => {
   const v = await validate(db, await readInput(c), {
     endorsed_to_user_id: ['nullable', 'exists:users,id'],
     remarks: ['nullable', 'string'],
+    flow: ['nullable', 'string'],
   });
+  if (v.flow === 'redesign') {
+    const [contact] = await db.query(`select 1 from follow_ups where followable_type = 'inquiry' and followable_id = $1 limit 1`, [id]);
+    if (!contact) fail('inquiry', 'Log a contact you made with this inquirer before endorsing.');
+    if (!v.endorsed_to_user_id) fail('endorsed_to_user_id', 'Choose the Sales user who will handle this inquiry.');
+  }
   const firstActive = async (name: string) => (await db.query(
     `select u.*, r.name as role_name from users u join roles r on r.id = u.role_id where u.account_status = 'active' and r.name = $1 order by u.id limit 1`, [name],
   ))[0];
@@ -411,17 +417,25 @@ inquiryRoutes.post('/inquiries/:inquiry/convert', adminOnly, async (c) => {
   if (existing) return ok(c, applicantJson(existing), 'Inquiry was already converted.');
 
   const v = await validate(db, await readInput(c), {
-    notes: ['nullable', 'string'], application_date: ['nullable', 'date'], assigned_sales_user_id: ['nullable', 'integer'],
+    notes: ['nullable', 'string'], application_date: ['nullable', 'date'], assigned_sales_user_id: ['nullable', 'integer'], flow: ['nullable', 'string'],
   });
+  // Redesigned flow: Admin creates the applicant only from an endorsed inquiry with a logged contact,
+  // and the applicant starts at Orientation & Tasting (ready to book), with no Set Schedule step.
+  const redesign = v.flow === 'redesign';
+  if (redesign) {
+    if (inquiry.status !== 'endorsed') fail('inquiry', 'Only an endorsed inquiry can become an applicant.');
+    const [contact] = await db.query(`select 1 from follow_ups where followable_type = 'inquiry' and followable_id = $1 limit 1`, [id]);
+    if (!contact) fail('inquiry', 'Log at least one contact with this inquirer first.');
+  }
   // Admin must choose the active Sales user who will handle the applicant.
   const salesUser = await activeSalesUser(db, v.assigned_sales_user_id, 'assigned_sales_user_id');
   const applicant = await db.tx(async (tx) => {
     const [row] = await tx.query(
       `insert into applicants (inquiry_id, preferred_brand_id, full_name, email, phone, address, status, application_date, notes, assigned_sales_user_id, assigned_sales_at, assigned_sales_by_user_id,
          residence_location, preferred_location, no_preferred_location)
-       values ($1, $2, $3, $4, $5, $6, 'converted', $7, $8, $9, now(), $10, $11, $12, $13) returning *`,
+       values ($1, $2, $3, $4, $5, $6, $14, $7, $8, $9, now(), $10, $11, $12, $13) returning *`,
       [id, inquiry.preferred_brand_id, inquiry.lead_name, inquiry.email, inquiry.phone, inquiry.address, v.application_date ?? manilaToday(), v.notes ?? inquiry.remarks, salesUser.id, user.id,
-        inquiry.residence_location ?? null, inquiry.preferred_location ?? null, Boolean(inquiry.no_preferred_location)],
+        inquiry.residence_location ?? null, inquiry.preferred_location ?? null, Boolean(inquiry.no_preferred_location), redesign ? 'scheduled' : 'converted'],
     );
     row.applicant_code = await assignPublicCode(tx, 'applicants', 'applicant_code', 'APL', row.id);
     await tx.query(

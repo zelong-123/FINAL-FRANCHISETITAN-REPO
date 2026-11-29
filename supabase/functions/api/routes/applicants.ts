@@ -38,6 +38,7 @@ import { locationText, readLocation } from '../services/psgc.ts';
 import { canSeeRequirementFiles, requirementsPayload } from './requirements.ts';
 import { accountAuditValues, cleanOptionalPhone } from '../services/credentials.ts';
 import { inviteAccount, inviteDelivery } from '../services/accounts.ts';
+import { activateFromInvite } from './redesign.ts';
 
 export const applicantRoutes = new Hono<AppEnv>();
 
@@ -1305,6 +1306,15 @@ applicantRoutes.post('/applicants/:applicant/portal-user', admin, async (c) => {
 export async function activateAcceptedFranchisee(c: Context<AppEnv>, tx: Db, user: Row): Promise<void> {
   const [a] = await tx.query(`select * from applicants where user_id = $1 for update`, [user.id]);
   if (!a) return;
+  // Redesigned flow: Branch Account & Activation -> Active franchisee, branch made from the approved site.
+  if (a.stage === 'activation') {
+    const [f] = await tx.query(`select * from franchisees where applicant_id = $1 limit 1`, [a.id]);
+    const row = f ? await updateRow(tx, 'franchisees', f.id, { user_id: user.id, franchise_status: 'active' })
+      : await insertRow(tx, 'franchisees', { applicant_id: a.id, business_name: a.full_name, approval_date: manilaToday(), user_id: user.id, franchise_status: 'active' });
+    await activateFromInvite(tx, a.id, user.invited_by_user_id ?? null);
+    await provisionBranch(tx, row!.id);
+    return;
+  }
   const [actor] = await tx.query(
     `select u.*, to_jsonb(r) as role from users u join roles r on r.id = u.role_id
      where (u.id = $1 or r.name = 'admin') and r.name = 'admin' and u.account_status = 'active' order by (u.id = $1) desc, u.id limit 1`,

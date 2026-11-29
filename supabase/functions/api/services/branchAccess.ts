@@ -1,7 +1,7 @@
 // App\Services\ProfitTrackBranchAccess + BranchProvisioner: resolve the one branch of an
 // active franchisee, creating it at first sign-in from the applicant's own preferences.
 import type { Db, Row } from '../lib/db.ts';
-import { formatLocation, suggestBranchName } from './psgc.ts';
+import { formatLocation, suggestBranchName, branchNameFromSite } from './psgc.ts';
 
 const LOCATION_NOT_SET = 'Location not set';
 const ACTIVE_FRANCHISEE = 'active_franchisee';
@@ -56,8 +56,10 @@ export async function provisionBranch(db: Db, franchiseeId: number, options: { n
       : [];
     const place = cleanPlace(inquiry?.preferred_franchise_location);
     const [site] = await tx.query(`select data from applicant_requirements where applicant_id = $1 and requirement_key = 'proposed_site' and status = 'accepted'`, [applicant.id]);
-    const siteLocation = site?.data?.location?.city_code ? site.data.location : null;
-    const name = cleanPlace(options.name) ?? suggestBranchName(brand.name, siteLocation) ?? `${brand.name} · ${place ?? LOCATION_NOT_SET}`;
+    // The redesigned LOI & Site stage keeps the approved site on the applicant itself.
+    const v2Site = applicant.site?.location?.city_code ? applicant.site.location : null;
+    const siteLocation = v2Site ?? (site?.data?.location?.city_code ? site.data.location : null);
+    const name = cleanPlace(options.name) ?? (v2Site ? branchNameFromSite(brand.name, v2Site) : suggestBranchName(brand.name, siteLocation)) ?? `${brand.name} · ${place ?? LOCATION_NOT_SET}`;
     const address = formatLocation(siteLocation) ?? place ?? LOCATION_NOT_SET;
 
     let code: string;
@@ -66,9 +68,9 @@ export async function provisionBranch(db: Db, franchiseeId: number, options: { n
     } while ((await tx.query(`select 1 from franchise_locations where branch_code = $1`, [code])).length);
 
     const [location] = await tx.query(
-      `insert into franchise_locations (franchisee_id, brand_id, preferred_branch_type, name, branch_code, type, address, city, province, contact_number, is_active)
-       values ($1, $2, $3, $4, $5, 'franchise', $6, $7, $8, $9, true) returning *`,
-      [franchiseeId, brand.id, brand.name, name, code, address, siteLocation?.city ?? place, siteLocation?.province ?? null, applicant.phone],
+      `insert into franchise_locations (franchisee_id, brand_id, preferred_branch_type, name, branch_code, type, address, city, province, contact_number, is_active, applicant_id, location)
+       values ($1, $2, $3, $4, $5, 'franchise', $6, $7, $8, $9, true, $10, $11) returning *`,
+      [franchiseeId, brand.id, brand.name, name, code, address, siteLocation?.city ?? place, siteLocation?.province ?? null, applicant.phone, applicant.id, siteLocation ? JSON.stringify(siteLocation) : null],
     );
     return location;
   });

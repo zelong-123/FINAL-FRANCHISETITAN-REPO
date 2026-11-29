@@ -1,0 +1,276 @@
+// The redesigned applicant flow: 7 stages, one checklist and one review per stage.
+// Stage 1 (Inquiry) lives on franchise_inquiries; an applicant starts at Orientation & Tasting.
+// Each stage: Sales fills it in (or the applicant, through the Applicant link), Sales submits it
+// once, Admin approves (next stage opens), returns it to Sales with remarks, or rejects it.
+import type { Db, Row } from '../../lib/db.ts';
+import { abort, fail } from '../../lib/http.ts';
+import { REASON_MIN } from '../accountability.ts';
+import { requiredPaymentsBlocker } from '../requiredPayments.ts';
+import { logEvent } from '../applicantStage.ts';
+import { formatLocation } from '../psgc.ts';
+
+export const STAGES = ['orientation', 'loi_site', 'application', 'payment', 'training', 'activation', 'active'] as const;
+export type Stage = typeof STAGES[number];
+export const REVIEWED_STAGES: Stage[] = ['orientation', 'loi_site', 'application', 'payment', 'training'];
+
+export const STAGE_INFO: Record<Stage, { number: number | null; label: string; short: string }> = {
+  orientation: { number: 2, label: 'Orientation & Tasting', short: 'Orientation' },
+  loi_site: { number: 3, label: 'LOI & Site Assessment', short: 'LOI & Site' },
+  application: { number: 4, label: 'Application & Contract', short: 'Application' },
+  payment: { number: 5, label: 'Payment', short: 'Payment' },
+  training: { number: 6, label: 'Setup & Training', short: 'Training' },
+  activation: { number: 7, label: 'Branch Account & Activation', short: 'Activation' },
+  active: { number: null, label: 'Active franchisee', short: 'Active' },
+};
+
+/** The old `status` other modules still read (scheduling, Payment Record, branch invite). */
+export const LEGACY_STATUS: Record<Stage, string> = {
+  orientation: 'scheduled', loi_site: 'loi_submitted', application: 'loi_submitted', payment: 'payment_submitted',
+  training: 'scheduled', activation: 'approved', active: 'active_franchisee',
+};
+
+export const SITE_PHOTOS = [
+  { key: 'front', label: 'Front view', tip: 'Whole space, from the walkway' },
+  { key: 'traffic', label: 'Foot traffic', tip: 'People passing, busy hour' },
+  { key: 'inside', label: 'Inside the space', tip: 'Floor, walls, outlets' },
+  { key: 'neighbours', label: 'Nearby stores', tip: 'Left and right neighbours' },
+];
+export const SITE_TYPES = ['Mall kiosk', 'Market stall', 'Inline store', 'Food cart', 'Other'];
+
+export const nextStage = (s: Stage): Stage | null => STAGES[STAGES.indexOf(s) + 1] ?? null;
+export const stageOf = (a: Row): Stage => (STAGES as readonly string[]).includes(a.stage) ? a.stage : 'orientation';
+
+export type Item = { key: string; label: string; done: boolean; detail: string; by: 'sales' | 'applicant' | 'admin' | 'system'; files?: Row[] };
+
+const fmt = new Intl.DateTimeFormat('en-PH', { timeZone: 'Asia/Manila', month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+const when = (d: unknown) => (d ? fmt.format(new Date(d as string)) : '');
+
+async function latestActivity(db: Db, applicantId: number, type: string): Promise<Row | null> {
+  const [row] = await db.query(
+    `select s.*, (select name from brands b where b.id = s.selected_brand_id) as selected_brand_name from activity_schedules s
+     where s.applicant_id = $1 and s.activity_type = $2 and s.approval_status <> 'rejected' and s.status <> 'cancelled' order by s.starts_at desc, s.id desc limit 1`,
+    [applicantId, type],
+  );
+  return row ?? null;
+}
+
+function sessionItem(row: Row | null, what: string): Item {
+  if (!row) return { key: 'session', label: `${what} booked`, done: false, detail: 'Not booked yet', by: 'sales' };
+  if (row.status === 'completed') return { key: 'session', label: `${what} attended`, done: true, detail: `Logged Attended · ${when(row.starts_at)}`, by: 'sales' };
+  if (row.status === 'no_show') return { key: 'session', label: `${what} attended`, done: false, detail: `Did Not Attend · ${row.no_show_reason ?? ''}. Reschedule it.`, by: 'sales' };
+  const started = new Date(row.starts_at).getTime() <= Date.now();
+  return { key: 'session', label: `${what} attended`, done: false, detail: started ? `Needs log · ${when(row.starts_at)}` : `Booked · ${when(row.starts_at)}`, by: 'sales' };
+}
+
+export async function latestSigned(db: Db, applicantId: number, kind: string): Promise<Row | null> {
+  const [row] = await db.query(
+    `select id, kind, version, signer_name, signed_at, method, document_id, reference, otp_contact, signer_device from signed_documents
+     where applicant_id = $1 and kind = $2 order by version desc limit 1`, [applicantId, kind],
+  );
+  return row ?? null;
+}
+
+export async function siteState(db: Db, a: Row): Promise<{ complete: boolean; missing: string[]; photos: Row[]; text: string | null; min: number | null }> {
+  const site = a.site ?? {};
+  const loc = site.location ?? null;
+  const missing: string[] = [];
+  if (!loc?.city_code || !loc?.barangay || !loc?.street) missing.push('the full address');
+  if (!site.site_type) missing.push('the site type');
+  const [brand] = a.preferred_brand_id ? await db.query(`select min_floor_area_sqm from brands where id = $1`, [a.preferred_brand_id]) : [];
+  const min = brand?.min_floor_area_sqm != null ? Number(brand.min_floor_area_sqm) : null;
+  const area = Number(site.floor_area_sqm);
+  if (!(area > 0)) missing.push('the floor area');
+  else if (min !== null && area < min) missing.push(`a floor area of at least ${min} sqm`);
+  const photoIds = SITE_PHOTOS.map((p) => Number(site.photos?.[p.key] ?? 0)).filter(Boolean);
+  const photos = photoIds.length ? await db.query(
+    `select id, original_name, mime_type, size_bytes, created_at, metadata from documents where id = any($1::bigint[]) and removed_at is null`, [`{${photoIds.join(',')}}`],
+  ) : [];
+  const missingPhotos = SITE_PHOTOS.filter((p) => !photos.some((d) => Number(d.id) === Number(site.photos?.[p.key])));
+  if (missingPhotos.length) missing.push(`${missingPhotos.length} site photo${missingPhotos.length > 1 ? 's' : ''}`);
+  return { complete: missing.length === 0, missing, photos, text: formatLocation(loc), min };
+}
+
+/** What the current stage needs, each item with who supplies it. */
+export async function checklist(db: Db, a: Row, stage: Stage = stageOf(a)): Promise<Item[]> {
+  switch (stage) {
+    case 'orientation': {
+      const session = await latestActivity(db, a.id, 'orientation');
+      const [brand] = a.preferred_brand_id ? await db.query(`select name from brands where id = $1`, [a.preferred_brand_id]) : [];
+      return [
+        sessionItem(session, 'Orientation & Tasting'),
+        { key: 'brand', label: 'Chosen brand', done: Boolean(brand && session?.status === 'completed'), detail: brand ? brand.name : 'Recorded when attendance is logged', by: 'sales' },
+      ];
+    }
+    case 'loi_site': {
+      const loi = await latestSigned(db, a.id, 'loi');
+      const [link] = await db.query(`select opened_at, expires_at, revoked_at from applicant_links where applicant_id = $1 and stage = 'loi_site' order by id desc limit 1`, [a.id]);
+      const site = await siteState(db, a);
+      return [
+        {
+          key: 'loi', label: 'Signed Letter of Intent', done: Boolean(loi), by: 'applicant',
+          detail: loi ? `${loi.method === 'esign' ? 'E-signed' : 'Paper copy uploaded'} · ${when(loi.signed_at)}` : link ? (link.opened_at ? 'Link opened · not signed yet' : 'Link sent · not opened yet') : 'Not sent yet',
+        },
+        { key: 'site', label: 'Proposed site', done: site.complete, detail: site.complete ? `${site.text} · 4 photos` : `Missing ${site.missing.join(', ')}`, by: 'sales' },
+      ];
+    }
+    case 'application': {
+      const [form] = await db.query(`select submitted_at, data from application_forms where applicant_id = $1`, [a.id]);
+      const [id] = await db.query(`select id_type, source, name_matches from applicant_ids where applicant_id = $1`, [a.id]);
+      const agreement = await latestSigned(db, a.id, 'agreement');
+      const sections = Object.keys(form?.data?.sections_done ?? {}).length;
+      return [
+        { key: 'form', label: 'Application form, e-signed', done: Boolean(form?.submitted_at), detail: form?.submitted_at ? `Signed ${when(form.submitted_at)}` : `${sections} of 9 sections`, by: 'applicant' },
+        { key: 'id', label: 'One valid ID', done: Boolean(id), detail: id ? `${id.id_type} · ${id.source === 'qr' ? 'read from the QR' : 'typed'}${id.name_matches === false ? ' · name does not match' : ''}` : 'Not uploaded yet', by: 'applicant' },
+        { key: 'agreement', label: 'Franchise agreement, e-signed', done: Boolean(agreement), detail: agreement ? `Signed ${when(agreement.signed_at)}` : 'After the form', by: 'applicant' },
+      ];
+    }
+    case 'payment': {
+      const blocker = await requiredPaymentsBlocker(db, a);
+      return [{ key: 'payments', label: 'Required payments verified', done: !blocker, detail: blocker ?? 'Every required payment is verified', by: 'admin' }];
+    }
+    case 'training': {
+      return [sessionItem(await latestActivity(db, a.id, 'training'), 'Crew training')];
+    }
+    case 'activation': {
+      const [f] = await db.query(`select invite_sent_at, invite_accepted_at from franchisees where applicant_id = $1 limit 1`, [a.id]);
+      return [
+        { key: 'branch', label: 'Branch created and invite sent', done: Boolean(f?.invite_sent_at || a.user_id), detail: f?.invite_sent_at ? `Sent ${when(f.invite_sent_at)}` : 'Admin creates the branch', by: 'admin' },
+        { key: 'accepted', label: 'Invite accepted', done: Boolean(f?.invite_accepted_at), detail: f?.invite_accepted_at ? `Accepted ${when(f.invite_accepted_at)}` : 'The franchisee sets a password', by: 'applicant' },
+      ];
+    }
+    default: return [];
+  }
+}
+
+export async function submissionOf(db: Db, applicantId: number, stage: Stage): Promise<Row | null> {
+  const [row] = await db.query(
+    `select s.*, (select full_name from users u where u.id = s.submitted_by_user_id) as submitted_by, (select full_name from users u where u.id = s.reviewed_by_user_id) as reviewed_by
+     from applicant_stage_submissions s where applicant_id = $1 and stage = $2`, [applicantId, stage],
+  );
+  return row ?? null;
+}
+
+/** Who acts next on this applicant: the chip shown on every row. */
+export async function waitingOn(db: Db, a: Row, items?: Item[]): Promise<{ who: 'Admin' | 'Sales' | 'Applicant' | null; next: string }> {
+  const stage = stageOf(a);
+  if (stage === 'active' || a.archived_at || a.status === 'rejected') return { who: null, next: stage === 'active' ? 'Active franchisee' : 'Closed' };
+  const list = items ?? await checklist(db, a, stage);
+  if (stage === 'activation') {
+    if (!list[0]?.done) return { who: 'Admin', next: 'Create the branch and send the invite' };
+    return { who: 'Applicant', next: 'Waiting for the franchisee to accept the invite' };
+  }
+  const sub = await submissionOf(db, a.id, stage);
+  if (sub?.state === 'submitted') return { who: 'Admin', next: `Review ${STAGE_INFO[stage].short}` };
+  const open = list.find((i) => !i.done);
+  if (!open) return { who: 'Sales', next: sub?.state === 'returned' ? 'Fix what Admin returned and resubmit' : 'Submit the stage for review' };
+  if (stage === 'payment') return { who: 'Admin', next: open.detail };
+  return { who: open.by === 'applicant' ? 'Applicant' : open.by === 'admin' ? 'Admin' : 'Sales', next: `${open.label}: ${open.detail}` };
+}
+
+/** Moves the applicant into a stage, keeping the old status in step for the modules that read it. */
+export async function enterStage(db: Db, a: Row, stage: Stage, userId: number | null, remarks: string | null) {
+  const from = stageOf(a);
+  await db.query(
+    `update applicants set stage = $1, stage_entered_at = now(), status = $2,
+       activated_at = case when $1 = 'active' then now() else activated_at end,
+       approved_at = case when $1 = 'activation' then coalesce(approved_at, now()) else approved_at end
+     where id = $3`,
+    [stage, LEGACY_STATUS[stage], a.id],
+  );
+  await db.query(
+    `insert into applicant_stage_histories (applicant_id, from_stage, to_stage, remarks, changed_by_user_id, changed_at, event, context)
+     values ($1, $2, $3, $4, $5, now(), 'stage_entered', $6)`,
+    [a.id, from, stage, remarks, userId, JSON.stringify({ from_label: STAGE_INFO[from].label, to_label: STAGE_INFO[stage].label })],
+  );
+}
+
+export async function assertComplete(db: Db, a: Row, stage: Stage) {
+  const items = await checklist(db, a, stage);
+  const missing = items.filter((i) => !i.done);
+  if (missing.length) fail('stage', `This stage is not complete yet: ${missing.map((i) => `${i.label} (${i.detail})`).join('; ')}.`);
+  return items;
+}
+
+/** The files Admin must open before approving a stage: uploads and signed documents. */
+export async function reviewFiles(db: Db, a: Row, stage: Stage): Promise<{ documents: number[]; signed: number[] }> {
+  if (stage === 'loi_site') {
+    const loi = await latestSigned(db, a.id, 'loi');
+    const photos = SITE_PHOTOS.map((p) => Number(a.site?.photos?.[p.key] ?? 0)).filter(Boolean);
+    return { documents: [...photos, ...(loi?.document_id ? [Number(loi.document_id)] : [])], signed: loi && loi.method === 'esign' ? [Number(loi.id)] : [] };
+  }
+  if (stage === 'application') {
+    const [id] = await db.query(`select document_id from applicant_ids where applicant_id = $1`, [a.id]);
+    const form = await latestSigned(db, a.id, 'application');
+    const agreement = await latestSigned(db, a.id, 'agreement');
+    return { documents: id?.document_id ? [Number(id.document_id)] : [], signed: [form, agreement].filter(Boolean).map((d) => Number(d!.id)) };
+  }
+  return { documents: [], signed: [] };
+}
+
+export async function unopened(db: Db, a: Row, stage: Stage, userId: number): Promise<number> {
+  const files = await reviewFiles(db, a, stage);
+  let count = 0;
+  if (files.documents.length) {
+    const seen = await db.query(`select document_id from activity_document_views where user_id = $1 and document_id = any($2::bigint[])`, [userId, `{${files.documents.join(',')}}`]);
+    count += files.documents.length - seen.length;
+  }
+  if (files.signed.length) {
+    const seen = await db.query(`select signed_document_id from signed_document_views where user_id = $1 and signed_document_id = any($2::bigint[])`, [userId, `{${files.signed.join(',')}}`]);
+    count += files.signed.length - seen.length;
+  }
+  return count;
+}
+
+async function upsertSubmission(db: Db, applicantId: number, stage: Stage, fields: Row) {
+  const cols = Object.keys(fields);
+  await db.query(
+    `insert into applicant_stage_submissions (applicant_id, stage, ${cols.join(', ')}) values ($1, $2, ${cols.map((_, i) => `$${i + 3}`).join(', ')})
+     on conflict (applicant_id, stage) do update set ${cols.map((k) => `${k} = excluded.${k}`).join(', ')}`,
+    [applicantId, stage, ...cols.map((k) => fields[k])],
+  );
+}
+
+export async function submitStage(db: Db, a: Row, user: Row) {
+  const stage = stageOf(a);
+  if (!REVIEWED_STAGES.includes(stage)) fail('stage', `${STAGE_INFO[stage].label} has no review to submit.`);
+  const sub = await submissionOf(db, a.id, stage);
+  if (sub?.state === 'submitted') fail('stage', 'This stage is already waiting for Admin review.');
+  await assertComplete(db, a, stage);
+  await upsertSubmission(db, a.id, stage, { state: 'submitted', submitted_by_user_id: user.id, submitted_at: new Date(), reviewed_by_user_id: null, reviewed_at: null, remarks: null });
+  await logEvent(db, a, 'stage_submitted', user.id, { stage }, `${STAGE_INFO[stage].label} submitted for review.`);
+}
+
+export async function reviewStage(db: Db, a: Row, user: Row, decision: 'approve' | 'return' | 'reject', remarks: string | null, extra: Row = {}) {
+  const stage = stageOf(a);
+  if (!REVIEWED_STAGES.includes(stage)) fail('stage', `${STAGE_INFO[stage].label} has no stage review.`);
+  const sub = await submissionOf(db, a.id, stage);
+  if (sub?.state !== 'submitted') fail('stage', 'Sales has not submitted this stage yet.');
+  if (Number(sub!.submitted_by_user_id) === Number(user.id)) abort(403, 'The person who submitted a stage cannot review it.');
+  const text = String(remarks ?? '').trim();
+  if (decision !== 'approve' && text.length < REASON_MIN) fail('remarks', `Write the remarks (at least ${REASON_MIN} characters): Sales sees them.`);
+  if (decision === 'approve') {
+    await assertComplete(db, a, stage);
+    const left = await unopened(db, a, stage, Number(user.id));
+    if (left) fail('files', `Open every file before approving: ${left} not opened yet.`);
+  }
+  const state = decision === 'approve' ? 'approved' : decision === 'return' ? 'returned' : 'rejected';
+  await upsertSubmission(db, a.id, stage, { state, reviewed_by_user_id: user.id, reviewed_at: new Date(), remarks: text || null });
+  if (decision === 'approve') {
+    if (stage === 'orientation') {
+      await db.query(`update applicants set brand_locked_at = now(), milestones = coalesce(milestones, '{}'::jsonb) || '{"orientation_attended": true}'::jsonb where id = $1`, [a.id]);
+      await db.query(`update activity_schedules set review_status = 'approved', reviewed_by_user_id = $2, reviewed_at = now() where applicant_id = $1 and activity_type = 'orientation' and status = 'completed'`, [a.id, user.id]);
+    }
+    if (stage === 'training') {
+      await db.query(`update applicants set milestones = coalesce(milestones, '{}'::jsonb) || '{"training_completed": true}'::jsonb where id = $1`, [a.id]);
+      await db.query(`update activity_schedules set review_status = 'approved', reviewed_by_user_id = $2, reviewed_at = now() where applicant_id = $1 and activity_type = 'training' and status = 'completed'`, [a.id, user.id]);
+    }
+    if (stage === 'loi_site' && (extra.site_visited !== undefined || extra.site_visited_on)) {
+      await db.query(`update applicants set site_visited = $2, site_visited_on = $3 where id = $1`, [a.id, extra.site_visited ?? null, extra.site_visited_on ?? null]);
+    }
+    await enterStage(db, a, nextStage(stage)!, user.id, text || `${STAGE_INFO[stage].label} approved.`);
+  } else if (decision === 'reject') {
+    await db.query(`update applicants set status = 'rejected', rejected_at = now() where id = $1`, [a.id]);
+  }
+  await logEvent(db, a, `stage_${state}`, user.id, { stage }, text || `${STAGE_INFO[stage].label} ${state}.`);
+  return state;
+}
