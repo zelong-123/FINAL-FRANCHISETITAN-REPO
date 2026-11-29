@@ -1,7 +1,8 @@
 // Activities & Schedule · Pipeline (redesign): sessions grouped by day, a live status for every
 // applicant (Scheduled → In session → Needs log → Log overdue → Waiting for Admin → Verified, or
 // Did Not Attend). Nothing is marked Did Not Attend by itself: Sales logs it after the session starts.
-// Canvas: "Activities & Schedule — Pipeline". Booking and the Master schedule stay on the older page.
+// Canvas: "Activities & Schedule — Pipeline". Booking opens in the Master schedule tab; Admin approves
+// Sales bookings here (Awaiting approval).
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import SectionTabs from '../components/redesign/SectionTabs';
@@ -17,8 +18,9 @@ const STATUS_STYLE = {
   'Needs log': 'bg-[rgba(251,191,36,.16)] text-[#d97706]', 'Log overdue': 'bg-[rgba(239,68,68,.18)] text-[#ef4444]',
   'Waiting for Admin': 'bg-[rgba(99,102,241,.18)] text-[#6366f1]', Verified: 'bg-[rgba(34,197,94,.15)] text-[#16a34a]',
   'Did Not Attend': 'bg-[rgba(248,113,113,.15)] text-[#ef4444]',
+  'Awaiting approval': 'bg-[rgba(168,85,247,.16)] text-[#a855f7]',
 };
-const RANK = ['Log overdue', 'Needs log', 'In session', 'Waiting for Admin', 'Scheduled', 'Did Not Attend', 'Verified'];
+const RANK = ['Log overdue', 'Needs log', 'In session', 'Waiting for Admin', 'Awaiting approval', 'Scheduled', 'Did Not Attend', 'Verified'];
 const dayKey = (d) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila' }).format(new Date(d));
 const dayLabel = (d) => new Intl.DateTimeFormat('en-PH', { timeZone: 'Asia/Manila', weekday: 'short', month: 'short', day: 'numeric' }).format(new Date(d));
 const time = (d) => new Intl.DateTimeFormat('en-PH', { timeZone: 'Asia/Manila', hour: 'numeric', minute: '2-digit' }).format(new Date(d));
@@ -67,6 +69,7 @@ export default function SessionsBoard() {
     { key: 'Log overdue', label: 'Log overdue', count: c.overdue, hint: '24 h+ since the end, no log', color: '#ef4444' },
     { key: 'today', label: 'Today', count: c.today, hint: 'Sessions today', color: '#0ea5e9' },
     { key: 'Waiting for Admin', label: 'Waiting for Admin', count: c.waiting_admin, hint: 'Logged, to verify', color: '#6366f1' },
+    { key: 'Awaiting approval', label: 'Awaiting approval', count: c.awaiting_approval ?? 0, hint: 'Booked by Sales, Admin approves', color: '#a855f7' },
   ] : [];
   const dot = (c?.needs_log ?? 0) + (c?.overdue ?? 0);
 
@@ -76,12 +79,12 @@ export default function SessionsBoard() {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="flex flex-col gap-1"><span className="text-[12px] text-muted tracking-[.08em] uppercase font-semibold">Activities &amp; Schedule</span><h1 className="m-0 text-[26px] font-extrabold text-text">Pipeline sessions</h1></div>
         <div className="flex gap-2 flex-wrap items-center">
-          <Button variant="primary" onClick={() => navigate('/activities/older')}>Book a session</Button>
+          <Button variant="primary" onClick={() => navigate('/activities/older?view=master-schedule&book=1')}>Book a session</Button>
         </div>
       </div>
-      <SectionTabs set="activities" extra={{ 'Pipeline sessions': dot }} />
+      <SectionTabs set="activities" extra={{ Pipeline: dot }} />
 
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
         {queues.map((x) => (
           <button key={x.key} type="button" onClick={() => setQueue(queue === x.key ? '' : x.key)}
             className={`text-left p-[14px_16px] rounded-[14px] border bg-panel cursor-pointer flex flex-col gap-1 ${queue === x.key ? 'border-[#6366f1] ring-2 ring-[#6366f1]/30' : 'border-line'}`}>
@@ -135,7 +138,7 @@ export default function SessionsBoard() {
         <b className="text-text">Session types</b>
         <span className="inline-flex items-center gap-[6px]"><span className="w-[10px] h-[10px] rounded-full" style={{ background: TYPE_COLOR.orientation }} />Orientation &amp; Tasting · stage 2 · up to 5 · office or online</span>
         <span className="inline-flex items-center gap-[6px]"><span className="w-[10px] h-[10px] rounded-full" style={{ background: TYPE_COLOR.training }} />Crew training · stage 6 · 1 · same brand</span>
-        <b className="text-text ml-2">Statuses</b><span>Scheduled → In session → Needs log → Log overdue (24 h) → Waiting for Admin → Verified · or Did Not Attend</span>
+        <b className="text-text ml-2">Statuses</b><span>Awaiting approval (Sales booking) → Scheduled → In session → Needs log → Log overdue (24 h) → Waiting for Admin → Verified · or Did Not Attend</span>
         <span>Mon–Fri 9–5, no past dates, 1-hour handler gap. Nothing is marked Did Not Attend automatically.</span>
       </div>
     </div>
@@ -162,6 +165,13 @@ function SessionPanel({ session, role, onDone }) {
       }
       onDone(`${ready.length} applicant${ready.length > 1 ? 's' : ''} logged.`);
       setMarks({});
+    } catch (e) { setError(firstValidationMessage(e)); } finally { setBusy(false); }
+  };
+  const decide = async (p, action) => {
+    setBusy(true); setError('');
+    try {
+      await api.post(`/activities/${p.id}/${action}`);
+      onDone(action === 'approve' ? `Schedule approved for ${p.full_name}.` : `Schedule rejected for ${p.full_name}.`);
     } catch (e) { setError(firstValidationMessage(e)); } finally { setBusy(false); }
   };
   const pill = (on, color) => `min-h-[32px] px-[10px] rounded-full border text-[12px] font-bold cursor-pointer ${on ? '' : 'border-line text-muted bg-transparent'}`
@@ -198,8 +208,14 @@ function SessionPanel({ session, role, onDone }) {
               )}
               {loggable && m.attended === 'no' && <input value={m.reason ?? ''} onChange={(e) => set(p.id, { reason: e.target.value })} placeholder="Reason (e.g. called, no answer)" className="min-h-[38px] px-2 rounded-[9px] border border-input-line bg-input-bg text-text text-[13px]" />}
               {p.live_status === 'Did Not Attend' && (role === 'sales' || role === 'admin') && (
-                <span className="flex gap-2"><Link to={`/activities/older?applicant=${p.applicant_id}`}><Button variant="primary" className="min-h-[34px]">Reschedule</Button></Link><Link to={`/activities/older?applicant=${p.applicant_id}`}><Button variant="reject" className="min-h-[34px]">Cancel schedule</Button></Link></span>
+                <span className="flex gap-2"><Link to={`/activities/older?view=master-schedule&applicant_id=${p.applicant_id}&activity_type=${session.type}`}><Button variant="primary" className="min-h-[34px]">Reschedule</Button></Link><Link to="/activities/older?view=master-schedule"><Button variant="outline" className="min-h-[34px]">Open in Master schedule</Button></Link></span>
               )}
+              {p.live_status === 'Awaiting approval' && (role === 'admin' ? (
+                <span className="flex gap-2">
+                  <Button variant="approve" className="min-h-[34px]" busy={busy} onClick={() => decide(p, 'approve')}>Approve schedule</Button>
+                  <Button variant="reject" className="min-h-[34px]" busy={busy} onClick={() => decide(p, 'reject')}>Reject</Button>
+                </span>
+              ) : <span className="text-[11.5px] text-muted">Waiting for Admin to approve this booking.</span>)}
               {p.live_status === 'Waiting for Admin' && role === 'admin' && <Link to={`/applicants/${p.applicant_id}`} className="w-max"><Button variant="approve" className="min-h-[34px]">Open to verify</Button></Link>}
             </div>
           );

@@ -162,7 +162,7 @@ function StageView({ data, stage, role, canEdit, onChanged, reload }) {
       </Card>
       {stage.state !== 'locked' && stage.key === 'orientation' && stage.state === 'current' && (
         <Card><SectionTitle>Session</SectionTitle><p className="m-0 text-[13px] text-muted">Book Orientation &amp; Tasting and log attendance in Activities.</p>
-          <span className="flex gap-2 flex-wrap"><Link to={`/activities?applicant=${data.id}`}><Button variant="primary">Log attendance</Button></Link><Link to="/activities/older"><Button variant="outline">Book in the Master schedule</Button></Link></span></Card>
+          <span className="flex gap-2 flex-wrap"><Link to={`/activities?applicant=${data.id}`}><Button variant="primary">Log attendance</Button></Link><Link to={`/activities/older?view=master-schedule&applicant_id=${data.id}&activity_type=orientation`}><Button variant="outline">Book in the Master schedule</Button></Link></span></Card>
       )}
       {stage.key === 'loi_site' && stage.state !== 'locked' && <LoiSite data={data} canEdit={canEdit} role={role} onChanged={onChanged} reload={reload} />}
       {stage.key === 'application' && stage.state !== 'locked' && <Application data={data} canEdit={canEdit} onChanged={onChanged} />}
@@ -172,7 +172,7 @@ function StageView({ data, stage, role, canEdit, onChanged, reload }) {
       )}
       {stage.key === 'training' && stage.state === 'current' && (
         <Card><SectionTitle>Crew training</SectionTitle><p className="m-0 text-[13px] text-muted">Book crew training (same brand) in Activities, then log attendance after it starts.</p>
-          <span className="flex gap-2 flex-wrap"><Link to={`/activities?applicant=${data.id}`}><Button variant="primary">Log attendance</Button></Link><Link to="/activities/older"><Button variant="outline">Book in the Master schedule</Button></Link></span></Card>
+          <span className="flex gap-2 flex-wrap"><Link to={`/activities?applicant=${data.id}`}><Button variant="primary">Log attendance</Button></Link><Link to={`/activities/older?view=master-schedule&applicant_id=${data.id}&activity_type=training`}><Button variant="outline">Book in the Master schedule</Button></Link></span></Card>
       )}
     </>
   );

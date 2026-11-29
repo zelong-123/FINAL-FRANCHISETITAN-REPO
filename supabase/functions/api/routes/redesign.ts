@@ -358,6 +358,8 @@ const SESSION_STATUS = (r: Row, now = Date.now()) => {
   const start = new Date(r.starts_at).getTime();
   const end = new Date(r.ends_at).getTime();
   if (r.status === 'no_show') return 'Did Not Attend';
+  // A session Sales booked waits for Admin's approval before it counts (Master schedule rules).
+  if (r.approval_status === 'pending_admin' && ['pending', 'confirmed'].includes(r.status) && now < start) return 'Awaiting approval';
   if (r.status === 'completed') return r.review_status === 'approved' ? 'Verified' : 'Waiting for Admin';
   if (now < start) return 'Scheduled';
   if (now < end) return 'In session';
@@ -370,7 +372,7 @@ async function sessionRows(c: Context<AppEnv>): Promise<Row[]> {
   let mine = '';
   if (roleName(c) === 'sales') { params.push(c.get('user').id); mine = `and a.assigned_sales_user_id = $1`; }
   const rows = await db.query(
-    `select s.id, s.applicant_id, s.activity_type, s.starts_at, s.ends_at, s.status, s.review_status, s.venue, s.no_show_reason, s.session_key,
+    `select s.id, s.applicant_id, s.activity_type, s.starts_at, s.ends_at, s.status, s.review_status, s.approval_status, s.venue, s.no_show_reason, s.session_key,
        s.completed_at, a.full_name, a.applicant_code, a.stage, a.preferred_brand_id,
        (select name from brands b where b.id = coalesce(s.selected_brand_id, a.preferred_brand_id)) as brand,
        (select full_name from users u where u.id = coalesce(s.assigned_to_user_id, a.assigned_sales_user_id)) as handler
@@ -392,6 +394,7 @@ redesignRoutes.get('/pipeline/sessions', staff, async (c) => {
     overdue: rows.filter((r) => r.live_status === 'Log overdue').length,
     today: rows.filter((r) => dayOf(r.starts_at) === today).length,
     waiting_admin: rows.filter((r) => r.live_status === 'Waiting for Admin').length,
+    awaiting_approval: rows.filter((r) => r.live_status === 'Awaiting approval').length,
     did_not_attend: rows.filter((r) => r.live_status === 'Did Not Attend' && Date.now() - new Date(r.starts_at).getTime() < 7 * 86_400_000).length,
   };
   return ok(c, { rows, counts, server_time: new Date().toISOString() });

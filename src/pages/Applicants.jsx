@@ -2729,6 +2729,12 @@ export default function Applicants() {
   const requestedTab = searchParams.get('tab');
   const tab = TABS.some((item) => item.key === requestedTab) ? requestedTab : 'pipeline';
   const setTab = (next) => setSearchParams(next === 'pipeline' ? {} : { tab: next });
+  // The old pipeline table is gone: only a record opened from Applicant monitoring (e.g. the
+  // Payment Record) lands here without a tab, and closing it goes back to that record.
+  const openedFrom = useRef(location.state?.focusApplicantId ?? null);
+  useEffect(() => {
+    if (!requestedTab && !openedFrom.current) navigate('/applicants', { replace: true });
+  }, [requestedTab]); // eslint-disable-line react-hooks/exhaustive-deps
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('');
@@ -2939,6 +2945,7 @@ export default function Applicants() {
   const hasChanges = Boolean(draft && baseline && JSON.stringify(draft) !== baseline);
 
   const closeEditor = () => {
+    if (openedFrom.current && !requestedTab) { navigate(`/applicants/${openedFrom.current}`); return; }
     setEditing(null);
     setDraft(null);
     setBaseline(null);
@@ -3952,7 +3959,7 @@ export default function Applicants() {
       <PageHeader title="Applicant pipeline" />
       <div className="flex flex-col gap-1 mb-3">
         <span className="text-[12px] text-muted tracking-[.08em] uppercase font-semibold">Pipeline / Applicants</span>
-        <h1 className="m-0 text-[26px] font-extrabold text-text">{{ franchisees: 'Franchisees', archived: 'Archive', detail: 'Application Detail' }[tab] ?? 'Older records (previous process)'}</h1>
+        <h1 className="m-0 text-[26px] font-extrabold text-text">{{ franchisees: 'Franchisees', archived: 'Archive', detail: 'Application Detail' }[tab] ?? 'Applicant record'}</h1>
       </div>
       <div className="mb-4"><SectionTabs set="applicants" /></div>
       <Notice type="success">{success}</Notice>

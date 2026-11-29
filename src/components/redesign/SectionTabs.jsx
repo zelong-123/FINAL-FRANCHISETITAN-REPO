@@ -2,28 +2,29 @@
 // were (Franchisees, Archive, Application Detail; the activities table and the Master schedule).
 import React from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
+import { useAuth } from '../../context/AuthContext';
 
 const SETS = {
   applicants: [
-    { to: '/applicants', label: 'Pipeline', match: (p) => p === '/applicants' || (/^\/applicants\/\d+/.test(p)) },
+    { to: '/applicants', label: 'Monitoring', match: (p) => p === '/applicants' || (/^\/applicants\/\d+/.test(p)) },
     { to: '/applicants/older?tab=franchisees', label: 'Franchisees', match: (p, s) => p === '/applicants/older' && s.get('tab') === 'franchisees' },
-    { to: '/applicants/older?tab=archived', label: 'Archive', match: (p, s) => p === '/applicants/older' && s.get('tab') === 'archived' },
+    { to: '/applicants/older?tab=archived', label: 'Archive', admin: true, match: (p, s) => p === '/applicants/older' && s.get('tab') === 'archived' },
     { to: '/applicants/older?tab=detail', label: 'Application Detail', match: (p, s) => p === '/applicants/older' && s.get('tab') === 'detail' },
-    { to: '/applicants/older', label: 'Older records', match: (p, s) => p === '/applicants/older' && !s.get('tab') },
   ],
   activities: [
-    { to: '/activities', label: 'Pipeline sessions', match: (p) => p === '/activities' },
-    { to: '/activities/older', label: 'Activities and booking', match: (p, s) => p === '/activities/older' && !s.get('view') },
-    { to: '/activities/older?view=master-schedule', label: 'Master schedule', match: (p, s) => p === '/activities/older' && s.get('view') === 'master-schedule' },
+    { to: '/activities', label: 'Pipeline', match: (p) => p === '/activities' },
+    { to: '/activities/older?view=master-schedule', label: 'Master schedule', match: (p) => p === '/activities/older' },
   ],
 };
 
 export default function SectionTabs({ set, extra }) {
   const { pathname, search } = useLocation();
+  const { role } = useAuth();
+  if (!['admin', 'sales'].includes(role)) return null;
   const params = new URLSearchParams(search);
   return (
     <nav aria-label={set === 'applicants' ? 'Applicant views' : 'Activity views'} className="flex flex-wrap items-center gap-1 border-b border-line">
-      {SETS[set].map((t) => {
+      {SETS[set].filter((t) => !t.admin || role === 'admin').map((t) => {
         const on = t.match(pathname, params);
         return (
           <NavLink key={t.to} to={t.to} end aria-current={on ? 'page' : undefined}

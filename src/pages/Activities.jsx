@@ -653,7 +653,7 @@ export default function Activities() {
     const activityType = params.get('activity_type');
     if (!applicantId) return;
     preselectHandled.current = true;
-    navigate('/activities', { replace: true });
+    setSearchParams((current) => { current.delete('applicant_id'); current.delete('activity_type'); return current; }, { replace: true });
     if (!canManage) return;
     const person = applicants.find((item) => String(item.id) === String(applicantId));
     setActionError('');
@@ -669,7 +669,19 @@ export default function Activities() {
     setLockedApplicantId(person ? String(person.id) : null);
     setShowCreate(true);
     setScheduleGlow(true);
-  }, [applicants, canManage, navigate]);
+  }, [applicants, canManage, navigate]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Activities & Schedule has two tabs now: Pipeline (/activities) and the Master schedule. Staff
+  // asking for the old table land on the Master schedule, where booking lives; ?book=1 opens it.
+  useEffect(() => {
+    if (!canMasterSchedule) return;
+    if (!searchParams.get('view')) setSearchParams((current) => { current.set('view', 'master-schedule'); return current; }, { replace: true });
+  }, [searchParams, canMasterSchedule]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (searchParams.get('book') !== '1') return;
+    setSearchParams((current) => { current.delete('book'); return current; }, { replace: true });
+    if (canManage) { setScheduleGlow(false); openCreate(null, null, searchParams.get('type') || ''); }
+  }, [searchParams]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /**
    * Opens the Schedule activity modal.
