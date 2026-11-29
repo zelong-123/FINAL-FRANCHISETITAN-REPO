@@ -1,6 +1,9 @@
 // Every email the redesigned flow sends (inquiry confirmation, Applicant link codes) is written to
-// outbound_emails first. When RESEND_API_KEY and MAIL_FROM are set (Supabase secrets), it is also sent
-// through Resend; otherwise the row is the only copy (local development, or a provider not set up yet).
+// outbound_emails first, then sent through a provider when one is set up as Supabase secrets:
+//   Brevo:  BREVO_API_KEY + MAIL_FROM   (free 300/day; a verified Gmail sender works, no domain needed)
+//   Resend: RESEND_API_KEY + MAIL_FROM  (needs a verified domain to send to anyone)
+// MAIL_FROM is "Franchise Titan <address@example.com>" or just the address. With no provider the row is
+// the only copy (local development): the dev API prints it as [outbox].
 import type { Db, Row } from '../../lib/db.ts';
 
 const env = (name: string): string | undefined => {
@@ -8,24 +11,44 @@ const env = (name: string): string | undefined => {
   return g.Deno?.env?.get?.(name) ?? g.process?.env?.[name];
 };
 
-export const mailConfigured = () => Boolean(env('RESEND_API_KEY') && env('MAIL_FROM'));
+/** Which provider sends mail: 'brevo', 'resend' or null (outbox only). Brevo wins when both are set. */
+export const mailProvider = (): 'brevo' | 'resend' | null => (!env('MAIL_FROM') ? null : env('BREVO_API_KEY') ? 'brevo' : env('RESEND_API_KEY') ? 'resend' : null);
+export const mailConfigured = () => mailProvider() !== null;
+
+/** "Franchise Titan <ft@gmail.com>" -> { name, email }. */
+export function parseFrom(from: string): { name: string; email: string } {
+  const m = /^\s*(.*?)\s*<\s*([^>]+?)\s*>\s*$/.exec(from);
+  return m ? { name: m[1].replace(/^"|"$/g, '') || 'Franchise Titan', email: m[2] } : { name: 'Franchise Titan', email: from.trim() };
+}
+
+async function deliver(provider: 'brevo' | 'resend', mail: { to: string; subject: string; body: string }) {
+  const from = env('MAIL_FROM')!;
+  const res = provider === 'brevo'
+    ? await fetch('https://api.brevo.com/v3/smtp/email', {
+      method: 'POST',
+      headers: { 'api-key': env('BREVO_API_KEY')!, accept: 'application/json', 'content-type': 'application/json' },
+      body: JSON.stringify({ sender: parseFrom(from), to: [{ email: mail.to }], subject: mail.subject, textContent: mail.body }),
+    })
+    : await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: { authorization: `Bearer ${env('RESEND_API_KEY')}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ from, to: [mail.to], subject: mail.subject, text: mail.body }),
+    });
+  if (!res.ok) throw new Error(`${provider} ${res.status}: ${(await res.text()).slice(0, 300)}`);
+}
 
 export async function sendEmail(db: Db, mail: { to: string; subject: string; body: string; kind: string; related_type?: string; related_id?: number }): Promise<Row> {
+  const provider = mailProvider();
   const [row] = await db.query(
     `insert into outbound_emails (to_email, subject, body, kind, related_type, related_id, provider) values ($1, $2, $3, $4, $5, $6, $7) returning *`,
-    [mail.to, mail.subject, mail.body, mail.kind, mail.related_type ?? null, mail.related_id ?? null, mailConfigured() ? 'resend' : 'outbox'],
+    [mail.to, mail.subject, mail.body, mail.kind, mail.related_type ?? null, mail.related_id ?? null, provider ?? 'outbox'],
   );
-  if (!mailConfigured()) {
+  if (!provider) {
     if ((globalThis as Row).process?.env?.NODE_ENV !== 'test') console.log(`[outbox] to ${mail.to}: ${mail.subject}\n${mail.body}\n`);
     return row;
   }
   try {
-    const res = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: { authorization: `Bearer ${env('RESEND_API_KEY')}`, 'content-type': 'application/json' },
-      body: JSON.stringify({ from: env('MAIL_FROM'), to: [mail.to], subject: mail.subject, text: mail.body }),
-    });
-    if (!res.ok) throw new Error(`Resend ${res.status}: ${(await res.text()).slice(0, 300)}`);
+    await deliver(provider, mail);
     await db.query(`update outbound_emails set sent_at = now() where id = $1`, [row.id]);
   } catch (error) {
     await db.query(`update outbound_emails set error = $2 where id = $1`, [row.id, String((error as Error).message ?? error).slice(0, 500)]);
