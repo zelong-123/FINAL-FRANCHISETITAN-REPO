@@ -39,7 +39,11 @@ if (!process.argv.includes('--empty') && !process.argv.includes('--quick') && !p
 }
 if (!process.argv.includes('--empty')) {
   const { seedRedesignDemo } = await import('../supabase/seed/redesignDemo.ts');
-  try { console.log('Redesign sample data ready:', await seedRedesignDemo(pg, api, { password })); }
+  const token = async (email) => {
+    const res = await api.request('/api/v1/auth/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email, password }) });
+    return (await res.json()).data.token;
+  };
+  try { console.log('Redesign sample data ready:', await seedRedesignDemo(db, api, { tokenFor: token })); }
   catch (error) { console.error('Redesign sample data failed:', error.message); }
 }
 

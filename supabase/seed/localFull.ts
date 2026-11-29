@@ -30,7 +30,7 @@ const ACCOUNTS: [string, string, string, 'sales' | 'franchisee', string?, string
   ['johnreycarillo@gmail.com', 'John Rey Carillo', '09184560006', 'franchisee', 'Daily Dash', 'Daily Dash Muntinlupa', 'Muntinlupa', 'NCR'],
 ];
 
-async function addAccounts(db: Db, log: (s: string) => void) {
+export async function addAccounts(db: Db, log: (s: string) => void) {
   const brands = await db.query(`select id, name from brands`);
   const brandId = (name: string) => Number(brands.find((b: Row) => b.name.toLowerCase() === name.toLowerCase())?.id);
   for (const [email, name, phone, role, brand, branch, city, province] of ACCOUNTS) {
