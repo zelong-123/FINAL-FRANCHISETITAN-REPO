@@ -12,7 +12,7 @@ import ContactLog, { CHANNEL_LABEL, OUTCOME_LABEL } from '../components/redesign
 
 const STATUS = {
   new: ['New', 'bg-[rgba(99,102,241,.16)] text-[#6366f1]'], contacted: ['Contacted', 'bg-[rgba(56,189,248,.15)] text-[#0ea5e9]'],
-  no_answer: ['No answer', 'bg-[rgba(251,191,36,.14)] text-[#d97706]'], endorsed: ['Endorsed', 'bg-[rgba(34,197,94,.15)] text-[#16a34a]'],
+  no_answer: ['No answer', 'bg-[rgba(251,191,36,.14)] text-[#d97706]'], endorsed: ['Endorsed', 'bg-[rgba(168,85,247,.16)] text-[#a855f7]'],
   converted: ['Applicant', 'bg-[rgba(34,197,94,.15)] text-[#16a34a]'], rejected: ['Not interested', 'bg-[rgba(248,113,113,.15)] text-[#ef4444]'],
 };
 const statusOf = (r) => (r.status === 'contacted' && r.last_outcome === 'no_answer' ? 'no_answer' : r.status);
