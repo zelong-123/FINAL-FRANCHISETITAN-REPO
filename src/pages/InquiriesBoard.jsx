@@ -7,7 +7,7 @@ import { api, firstValidationMessage } from '../lib/api';
 import useRemote from '../lib/useRemote';
 import { useAuth } from '../context/AuthContext';
 import { LoadingState, Modal, Notice } from '../components/ApiUi';
-import { Button, Card, Chip, SectionTitle, fmtDate, fmtDateTime } from '../components/redesign/ui';
+import { Button, Card, Chip, SectionTitle, fmtDate, fmtDateTime, Pager, usePaged } from '../components/redesign/ui';
 import ContactLog, { CHANNEL_LABEL, OUTCOME_LABEL } from '../components/redesign/ContactLog';
 
 const STATUS = {
@@ -17,6 +17,9 @@ const STATUS = {
 };
 const statusOf = (r) => (r.status === 'contacted' && r.last_outcome === 'no_answer' ? 'no_answer' : r.status);
 const daysAgo = (d) => (d ? Math.max(0, Math.floor((Date.now() - new Date(d).getTime()) / 86_400_000)) : 0);
+
+const SOURCE_LABEL = { gmail: 'Email', walk_in: 'Walk-in', call: 'SMS / call', other: 'Other' };
+const sourceLabel = (s) => SOURCE_LABEL[s] ?? String(s ?? '—').replace(/_/g, ' ');
 
 export default function InquiriesBoard() {
   const { role } = useAuth();
@@ -46,6 +49,7 @@ export default function InquiriesBoard() {
   const rows = useMemo(() => (data ?? []).map((r) => ({ ...r, state: statusOf(r) })), [data]);
   const shown = (filter ? rows.filter((r) => (filter === 'form_week' ? r.submitted_via === 'form' && daysAgo(r.created_at) <= 7 : r.state === filter)) : rows)
     .filter((r) => status !== 'no_answer' || r.state === 'no_answer');
+  const paged = usePaged(shown, `${JSON.stringify(query)}|${filter}`);
   // The details panel stays hidden until a row is picked; Esc or × hides it again.
   const selected = rows.find((r) => r.id === picked) ?? null;
   useEffect(() => { const onKey = (e) => { if (e.key === 'Escape') setPicked(null); }; window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey); }, []);
@@ -129,7 +133,7 @@ export default function InquiriesBoard() {
             <div className="grid grid-cols-[2fr_1.1fr_1.7fr_1.5fr_1.2fr_.8fr] gap-3 px-4 py-3 border-b border-line text-[11px] font-bold tracking-[.08em] uppercase text-muted">
               <span>Inquirer</span><span>Brand</span><span>Preferred location</span><span>Source</span><span>Status</span><span>Age</span>
             </div>
-            {loading && !data ? <LoadingState label="Loading inquiries…" /> : shown.length === 0 ? <div className="p-6 text-[14px] text-muted">No inquiries here.</div> : shown.map((r) => {
+            {loading && !data ? <LoadingState label="Loading inquiries…" /> : shown.length === 0 ? <div className="p-6 text-[14px] text-muted">No inquiries here.</div> : paged.slice.map((r) => {
               const on = selected?.id === r.id;
               const [label, cls] = STATUS[r.state] ?? [r.state, 'bg-surface-subtle text-muted'];
               const age = daysAgo(r.created_at);
@@ -141,13 +145,14 @@ export default function InquiriesBoard() {
                     <span className={`text-[11.5px] ${r.duplicate_of_inquiry_id ? 'text-[#d97706]' : 'text-muted'}`}>{r.duplicate_of_inquiry_id ? 'Possible duplicate' : `${r.lead_code ?? ''}${r.email_confirmed_at ? ' · email confirmed' : ''}`}</span></span>
                   <span className="text-[13px]">{r.preferred_brand?.name ?? 'Not sure yet'}</span>
                   <span className="text-[12.5px] text-text-secondary">{r.no_preferred_location ? 'No location yet' : r.preferred_location ? [r.preferred_location.barangay, r.preferred_location.city].filter(Boolean).join(', ') : (r.preferred_franchise_location ?? '—')}</span>
-                  <span><Chip className="bg-surface-subtle text-text-secondary">{r.submitted_via === 'form' ? `Form${r.source_tag ? ` · ${r.source_tag}` : ''}` : (r.source ?? '').replace('_', '-')}</Chip></span>
+                  <span className="flex flex-col items-start gap-[3px]"><Chip className="bg-surface-subtle text-text-secondary capitalize">{sourceLabel(r.source)}</Chip>{r.submitted_via === 'form' && <span className="text-[11px] text-muted">via the inquiry form</span>}</span>
                   <span><Chip className={cls}>{label}</Chip></span>
                   <span className={`text-[12.5px] font-bold ${r.state === 'new' && age >= 2 ? 'text-[#d97706]' : 'text-muted'}`}>{age} d</span>
                 </button>
               );
             })}
           </div>
+          <Pager paged={paged} label="inquiries" />
         </div>
         {selected && <InquiryPanel key={selected.id} row={selected} role={role} onClose={() => setPicked(null)} onDone={(m, goTo) => { setToast(m); reload({ silent: true }); if (goTo) navigate(goTo); }} />}
       </div>
@@ -182,7 +187,7 @@ function InquiryPanel({ row, role, onDone, onClose }) {
     ['Preferred location', row.no_preferred_location ? 'No location yet' : loc ? [loc.street, loc.barangay, loc.city, loc.province].filter(Boolean).join(', ') : row.preferred_franchise_location],
     ['Lives in', row.current_city], ['Budget', row.budget_range], ['Orientation', row.orientation_preference === 'online' ? 'Online' : row.orientation_preference === 'office' ? 'At the office, with tasting' : null],
     ['Mobile / Viber', `${row.phone ?? ''}${row.viber_number ? ' · Viber' : ''}`], ['Email', `${row.email ?? '—'}${row.email ? (row.email_confirmed_at ? ' · confirmed' : ' · not confirmed') : ''}`],
-    ['Source', row.submitted_via === 'form' ? `Public form${row.source_tag ? ` · ${row.source_tag}` : ''} (auto-tagged)` : (row.source ?? '').replace('_', '-')],
+    ['Source', `${sourceLabel(row.source)}${row.submitted_via === 'form' ? ' · via the inquiry form' : ''}`],
     ['Received', fmtDateTime(row.created_at)],
   ].filter(([, v]) => v);
   return (

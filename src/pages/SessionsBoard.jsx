@@ -10,7 +10,7 @@ import { api, firstValidationMessage } from '../lib/api';
 import useRemote from '../lib/useRemote';
 import { useAuth } from '../context/AuthContext';
 import { LoadingState, Notice } from '../components/ApiUi';
-import { Button, Chip, SectionTitle, fmtDateTime } from '../components/redesign/ui';
+import { Button, Chip, Pager, SectionTitle, fmtDateTime, usePaged } from '../components/redesign/ui';
 
 const TYPE_COLOR = { orientation: '#818cf8', training: '#f472b6' };
 const STATUS_STYLE = {
@@ -53,16 +53,22 @@ export default function SessionsBoard() {
   const visible = sessions.filter((s) => (type === 'all' || s.type === type)
     && (!queue || (queue === 'today' ? dayKey(s.starts_at) === today : queue === 'did_not_attend' ? s.people.some((p) => p.live_status === 'Did Not Attend') : s.people.some((p) => p.live_status === queue)))
     && (!focusApplicant || s.people.some((p) => p.applicant_id === focusApplicant)));
-  const needsAction = visible.filter((s) => ['Needs log', 'Log overdue', 'Waiting for Admin'].includes(s.status) && dayKey(s.starts_at) < today);
+  // Sessions needing action first, then by day; 10 sessions a page, grouped by day within the page.
+  const ordered = [...visible.filter((s) => ['Needs log', 'Log overdue', 'Waiting for Admin'].includes(s.status) && dayKey(s.starts_at) < today),
+    ...visible.filter((s) => !(['Needs log', 'Log overdue', 'Waiting for Admin'].includes(s.status) && dayKey(s.starts_at) < today))];
+  const paged = usePaged(ordered, `${type}|${queue}|${focusApplicant}`);
+  const needsAction = paged.slice.filter((s) => ['Needs log', 'Log overdue', 'Waiting for Admin'].includes(s.status) && dayKey(s.starts_at) < today);
   const groups = [];
   if (needsAction.length) groups.push({ label: 'Earlier · needs action', items: needsAction });
-  for (const s of visible.filter((x) => !needsAction.includes(x))) {
+  for (const s of paged.slice.filter((x) => !needsAction.includes(x))) {
     const label = dayKey(s.starts_at) === today ? `Today · ${dayLabel(s.starts_at)}` : dayLabel(s.starts_at);
     let g = groups.find((x) => x.label === label);
     if (!g) { g = { label, items: [] }; groups.push(g); }
     g.items.push(s);
   }
-  const selected = visible.find((s) => s.key === picked) ?? visible.find((s) => ['Log overdue', 'Needs log', 'In session'].includes(s.status)) ?? visible[0] ?? null;
+  // The details panel stays hidden until a session is picked; Esc or × hides it again.
+  const selected = visible.find((s) => s.key === picked) ?? null;
+  useEffect(() => { const onKey = (e) => { if (e.key === 'Escape') setPicked(null); }; window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey); }, []);
   const c = data?.counts;
   const queues = c ? [
     { key: 'Needs log', label: 'Needs log', count: c.needs_log, hint: 'Ended, attendance not logged', color: '#d97706' },
@@ -115,7 +121,7 @@ export default function SessionsBoard() {
                   const on = selected?.key === s.key;
                   const mins = Math.round((new Date(s.ends_at) - new Date(s.starts_at)) / 60000);
                   return (
-                    <button key={s.key} type="button" onClick={() => setPicked(s.key)}
+                    <button key={s.key} type="button" aria-pressed={on} onClick={() => setPicked(on ? null : s.key)}
                       className={`w-full text-left grid grid-cols-[1.3fr_1.6fr_1.8fr_1.4fr_1.2fr_1.7fr] gap-3 items-center px-4 py-3 border-0 border-b border-line cursor-pointer text-text ${on ? 'bg-surface-strong' : 'bg-transparent hover:bg-hover'}`}
                       style={{ borderLeft: `3px solid ${on ? '#6366f1' : 'transparent'}` }}>
                       <span className="flex flex-col gap-[2px]"><span className="text-[13.5px] font-bold">{time(s.starts_at)} – {time(s.ends_at)}</span><span className="text-[11.5px] text-muted">{mins >= 60 ? `${Math.round(mins / 60)} hour${mins >= 120 ? 's' : ''}` : `${mins} min`}</span></span>
@@ -130,8 +136,9 @@ export default function SessionsBoard() {
               </div>
             ))}
           </div>
+          <Pager paged={paged} label="sessions" />
         </div>
-        {selected && <SessionPanel key={selected.key} session={selected} role={role} onDone={(m) => { setToast(m); reload({ silent: true }); }} />}
+        {selected && <SessionPanel key={selected.key} session={selected} role={role} onClose={() => setPicked(null)} onDone={(m) => { setToast(m); reload({ silent: true }); }} />}
       </div>
 
       <div className="flex flex-wrap gap-[14px] items-center px-4 py-3 border border-dashed border-line-strong rounded-[12px] text-[12px] text-muted">
@@ -145,7 +152,7 @@ export default function SessionsBoard() {
   );
 }
 
-function SessionPanel({ session, role, onDone }) {
+function SessionPanel({ session, role, onDone, onClose }) {
   const [brands, setBrands] = useState([]);
   const [marks, setMarks] = useState({});
   const [busy, setBusy] = useState(false);
@@ -177,9 +184,9 @@ function SessionPanel({ session, role, onDone }) {
   const pill = (on, color) => `min-h-[32px] px-[10px] rounded-full border text-[12px] font-bold cursor-pointer ${on ? '' : 'border-line text-muted bg-transparent'}`
     + (on ? ` border-[${color}]` : '');
   return (
-    <aside aria-label="Session detail" className="flex-[1_1_380px] max-w-[440px] min-w-0 border border-line rounded-[14px] bg-panel flex flex-col">
+    <aside aria-label="Session detail" className="flex-[1_1_380px] max-w-[440px] min-w-0 border border-line rounded-[14px] bg-panel flex flex-col animate-[panel-in_.22s_ease-out]">
       <div className="p-[18px] border-b border-line flex flex-col gap-2">
-        <span className="flex items-center gap-2"><span className="w-[10px] h-[10px] rounded-full" style={{ background: TYPE_COLOR[session.type] }} /><span className="text-[18px] font-extrabold text-text">{session.label}</span></span>
+        <span className="flex items-center gap-2"><button type="button" aria-label="Close details" title="Close (Esc)" onClick={onClose} className="order-last ml-auto flex-none w-[32px] h-[32px] rounded-[9px] border border-line bg-transparent text-muted text-[18px] leading-none cursor-pointer hover:text-text hover:bg-hover">×</button><span className="w-[10px] h-[10px] rounded-full" style={{ background: TYPE_COLOR[session.type] }} /><span className="text-[18px] font-extrabold text-text">{session.label}</span></span>
         <span className="text-[13px] text-muted">{fmtDateTime(session.starts_at)} – {time(session.ends_at)}</span>
         {[['Brand', session.brand || '—'], ['Where', session.venue ?? '—'], ['Handler', session.handler ?? '—'], ['Status', session.status]].map(([k, v]) => (
           <div key={k} className="flex justify-between gap-3 text-[13px]"><span className="text-muted">{k}</span><span className="text-right text-text">{v}</span></div>

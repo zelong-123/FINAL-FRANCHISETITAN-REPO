@@ -173,4 +173,37 @@ export function SignaturePad({ onChange, height = 150 }) {
 }
 
 /** "Accepted: … · up to 5 MB" shown beside every upload. */
+/** 10 rows a page, client-side. The page goes back to 1 when `resetKey` (the filters) changes. */
+export function usePaged(items, resetKey = '', perPage = 10) {
+  const [page, setPage] = useState(1);
+  useEffect(() => { setPage(1); }, [resetKey]);
+  const pages = Math.max(1, Math.ceil(items.length / perPage));
+  const current = Math.min(page, pages);
+  return { page: current, pages, total: items.length, perPage, setPage, slice: items.slice((current - 1) * perPage, current * perPage) };
+}
+
+/** Showing 1–10 of 42 · Previous · page numbers · Next. Hidden when everything fits on one page. */
+export function Pager({ paged, label = 'rows' }) {
+  const { page, pages, total, perPage, setPage } = paged;
+  if (total <= perPage) return null;
+  const nums = [...new Set([1, page - 1, page, page + 1, pages].filter((n) => n >= 1 && n <= pages))].sort((a, b) => a - b);
+  const btn = 'min-w-[34px] min-h-[34px] px-[10px] rounded-[9px] border text-[12.5px] font-bold cursor-pointer disabled:opacity-40 disabled:cursor-default';
+  return (
+    <nav aria-label={`${label} pages`} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 border-t border-line text-[12.5px] text-muted">
+      <span>Showing {(page - 1) * perPage + 1}–{Math.min(page * perPage, total)} of {total} {label}</span>
+      <span className="flex items-center gap-[6px]">
+        <button type="button" disabled={page <= 1} onClick={() => setPage(page - 1)} className={`${btn} border-line bg-transparent text-text`}>Previous</button>
+        {nums.map((n, i) => (
+          <React.Fragment key={n}>
+            {i > 0 && n - nums[i - 1] > 1 && <span className="px-1">…</span>}
+            <button type="button" aria-current={n === page ? 'page' : undefined} onClick={() => setPage(n)}
+              className={`${btn} ${n === page ? 'border-[#6366f1] bg-[#6366f1] text-white' : 'border-line bg-transparent text-text hover:bg-hover'}`}>{n}</button>
+          </React.Fragment>
+        ))}
+        <button type="button" disabled={page >= pages} onClick={() => setPage(page + 1)} className={`${btn} border-line bg-transparent text-text`}>Next</button>
+      </span>
+    </nav>
+  );
+}
+
 export const FileRule = ({ pdf = true }) => <span className="text-[11.5px] text-muted">Accepted: {pdf ? 'PDF, JPG or PNG' : 'JPG or PNG'} · up to 5 MB</span>;

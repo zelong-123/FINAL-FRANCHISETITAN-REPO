@@ -98,7 +98,7 @@ export default function ApplicantRecord() {
           <Card>
             <SectionTitle>Profile</SectionTitle>
             {[['Mobile', data.applicant.phone], ['Email', data.applicant.email], ['Lives in', data.applicant.residence], ['Preferred location', data.applicant.preferred],
-              ['Inquiry source', data.inquiry ? `${data.inquiry.submitted_via === 'form' ? 'Public form' : 'Staff'}${data.inquiry.source_tag ? ` · ${data.inquiry.source_tag}` : ''}` : null],
+              ['Inquiry source', data.inquiry ? `${({ gmail: 'Email', walk_in: 'Walk-in', call: 'SMS / call', other: 'Other' })[data.inquiry.source] ?? String(data.inquiry.source ?? '').replace(/_/g, ' ')}${data.inquiry.submitted_via === 'form' ? ' · via the inquiry form' : ' · added by staff'}` : null],
               ['Budget', data.inquiry?.budget_range], ['Inquired', fmtDate(data.inquiry?.inquiry_date)]].filter(([, v]) => v).map(([k, v]) => (
               <div key={k} className="flex justify-between gap-3 text-[13px]"><span className="text-muted">{k}</span><span className="text-right text-text">{v}</span></div>
             ))}

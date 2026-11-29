@@ -8,7 +8,7 @@ import { api } from '../lib/api';
 import useRemote from '../lib/useRemote';
 import { useAuth } from '../context/AuthContext';
 import { LoadingState, Notice } from '../components/ApiUi';
-import { Button, Card, Chip, Dot, SectionTitle, StageBar, WaitingChip } from '../components/redesign/ui';
+import { Button, Card, Chip, Dot, Pager, SectionTitle, StageBar, WaitingChip, usePaged } from '../components/redesign/ui';
 
 const FLAG = { Overdue: 'text-[#d97706]', Stalled: 'text-[#ef4444]' };
 
@@ -35,6 +35,7 @@ export default function PipelineApplicants() {
   const rows = data?.rows ?? [];
   const brands = useMemo(() => [...new Map(rows.filter((r) => r.brand_id).map((r) => [r.brand_id, r.brand])).entries()], [rows]);
   // The side panel stays hidden until a row is picked; Esc or × hides it again.
+  const paged = usePaged(rows, `${stage}|${query}|${brand}|${waiting}|${flag}`);
   const selected = rows.find((r) => r.id === picked) ?? null;
   useEffect(() => { const onKey = (e) => { if (e.key === 'Escape') setPicked(null); }; window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey); }, []);
   const q = data?.queues;
@@ -111,7 +112,7 @@ export default function PipelineApplicants() {
             </div>
             {loading && !data ? <LoadingState label="Loading applicants…" /> : rows.length === 0 ? (
               <div className="p-6 text-[14px] text-muted">No applicants here. New applicants appear when Admin creates them from endorsed inquiries.</div>
-            ) : rows.map((r) => {
+            ) : paged.slice.map((r) => {
               const on = selected?.id === r.id;
               return (
                 <button key={r.id} type="button" aria-pressed={on} onClick={() => setPicked(on ? null : r.id)} onDoubleClick={() => navigate(`/applicants/${r.id}`)}
@@ -127,6 +128,7 @@ export default function PipelineApplicants() {
               );
             })}
           </div>
+          <Pager paged={paged} label="applicants" />
         </div>
 
         {selected && <SidePanel key={selected.id} row={selected} role={role} onClose={() => setPicked(null)} onOpen={() => navigate(`/applicants/${selected.id}`)} />}
