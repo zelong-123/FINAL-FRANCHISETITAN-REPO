@@ -46,7 +46,9 @@ export default function InquiriesBoard() {
   const rows = useMemo(() => (data ?? []).map((r) => ({ ...r, state: statusOf(r) })), [data]);
   const shown = (filter ? rows.filter((r) => (filter === 'form_week' ? r.submitted_via === 'form' && daysAgo(r.created_at) <= 7 : r.state === filter)) : rows)
     .filter((r) => status !== 'no_answer' || r.state === 'no_answer');
-  const selected = rows.find((r) => r.id === picked) ?? shown[0] ?? null;
+  // The details panel stays hidden until a row is picked; Esc or × hides it again.
+  const selected = rows.find((r) => r.id === picked) ?? null;
+  useEffect(() => { const onKey = (e) => { if (e.key === 'Escape') setPicked(null); }; window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey); }, []);
   const count = (s) => rows.filter((r) => r.state === s).length;
   const week = rows.filter((r) => daysAgo(r.created_at) <= 7);
   const queues = [
@@ -133,7 +135,7 @@ export default function InquiriesBoard() {
               const [label, cls] = STATUS[r.state] ?? [r.state, 'bg-surface-subtle text-muted'];
               const age = daysAgo(r.created_at);
               return (
-                <button key={r.id} type="button" onClick={() => setPicked(r.id)}
+                <button key={r.id} type="button" aria-pressed={on} onClick={() => setPicked(on ? null : r.id)}
                   className={`w-full text-left grid grid-cols-[2fr_1.1fr_1.7fr_1.5fr_1.2fr_.8fr] gap-3 items-center px-4 py-3 border-0 border-b border-line cursor-pointer text-text ${on ? 'bg-surface-strong' : 'bg-transparent hover:bg-hover'}`}
                   style={{ borderLeft: `3px solid ${on ? '#6366f1' : 'transparent'}` }}>
                   <span className="flex flex-col gap-[2px] min-w-0"><span className="text-[14px] font-bold truncate">{r.lead_name}</span>
@@ -148,7 +150,7 @@ export default function InquiriesBoard() {
             })}
           </div>
         </div>
-        {selected && <InquiryPanel key={selected.id} row={selected} role={role} onDone={(m, goTo) => { setToast(m); reload({ silent: true }); if (goTo) navigate(goTo); }} />}
+        {selected && <InquiryPanel key={selected.id} row={selected} role={role} onClose={() => setPicked(null)} onDone={(m, goTo) => { setToast(m); reload({ silent: true }); if (goTo) navigate(goTo); }} />}
       </div>
 
       {adding && <AddInquiry onClose={() => setAdding(false)} onSaved={() => { setAdding(false); setToast('Inquiry added.'); reload(); }} />}
@@ -157,7 +159,7 @@ export default function InquiriesBoard() {
   );
 }
 
-function InquiryPanel({ row, role, onDone }) {
+function InquiryPanel({ row, role, onDone, onClose }) {
   const [detail, setDetail] = useState(null);
   const [sales, setSales] = useState([]);
   const [salesId, setSalesId] = useState('');
@@ -185,10 +187,10 @@ function InquiryPanel({ row, role, onDone }) {
     ['Received', fmtDateTime(row.created_at)],
   ].filter(([, v]) => v);
   return (
-    <aside aria-label="Inquiry detail" className="flex-[1_1_380px] max-w-[440px] min-w-0 border border-line rounded-[14px] bg-panel flex flex-col">
+    <aside aria-label="Inquiry detail" className="flex-[1_1_380px] max-w-[440px] min-w-0 border border-line rounded-[14px] bg-panel flex flex-col animate-[panel-in_.22s_ease-out]">
       <div className="p-[18px] border-b border-line flex flex-col gap-[10px]">
         <div className="flex justify-between gap-2"><span className="flex flex-col gap-[3px]"><span className="text-[18px] font-extrabold text-text">{row.lead_name}</span><span className="text-[12px] text-muted">{row.lead_code}</span></span>
-          <Chip className={(STATUS[row.state] ?? [])[1]}>{(STATUS[row.state] ?? [row.state])[0]}</Chip></div>
+          <span className="flex items-start gap-2"><Chip className={(STATUS[row.state] ?? [])[1]}>{(STATUS[row.state] ?? [row.state])[0]}</Chip><button type="button" aria-label="Close details" title="Close (Esc)" onClick={onClose} className="flex-none w-[32px] h-[32px] rounded-[9px] border border-line bg-transparent text-muted text-[18px] leading-none cursor-pointer hover:text-text hover:bg-hover">×</button></span></div>
         {row.duplicate_of_inquiry_id && <Notice type="warning">Same mobile or email as an earlier inquiry. Check before endorsing.</Notice>}
         {facts.map(([k, v]) => <div key={k} className="flex justify-between gap-3 text-[13px]"><span className="text-muted">{k}</span><span className="text-right text-text">{v}</span></div>)}
         {(row.message || row.remarks) && <span className="text-[12.5px] text-text-secondary px-3 py-[10px] rounded-[10px] bg-surface-subtle">“{row.message ?? row.remarks}”</span>}

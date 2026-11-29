@@ -33,7 +33,9 @@ export default function PipelineApplicants() {
     [stage, query, brand, waiting, flag]);
   const rows = data?.rows ?? [];
   const brands = useMemo(() => [...new Map(rows.filter((r) => r.brand_id).map((r) => [r.brand_id, r.brand])).entries()], [rows]);
-  const selected = rows.find((r) => r.id === picked) ?? rows[0] ?? null;
+  // The side panel stays hidden until a row is picked; Esc or × hides it again.
+  const selected = rows.find((r) => r.id === picked) ?? null;
+  useEffect(() => { const onKey = (e) => { if (e.key === 'Escape') setPicked(null); }; window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey); }, []);
   const q = data?.queues;
   const setStage = (s) => setParams(s === 'all' ? {} : { stage: s });
 
@@ -104,7 +106,7 @@ export default function PipelineApplicants() {
             ) : rows.map((r) => {
               const on = selected?.id === r.id;
               return (
-                <button key={r.id} type="button" onClick={() => setPicked(r.id)} onDoubleClick={() => navigate(`/applicants/${r.id}`)}
+                <button key={r.id} type="button" aria-pressed={on} onClick={() => setPicked(on ? null : r.id)} onDoubleClick={() => navigate(`/applicants/${r.id}`)}
                   className={`w-full text-left grid grid-cols-[2.1fr_1.6fr_2.4fr_1.1fr_.8fr_1.1fr] gap-3 items-center px-4 py-3 border-0 border-b border-line cursor-pointer text-text ${on ? 'bg-surface-strong' : 'bg-transparent hover:bg-hover'}`}
                   style={{ borderLeft: `3px solid ${on ? '#6366f1' : 'transparent'}` }}>
                   <span className="flex flex-col gap-[2px] min-w-0"><span className="text-[14px] font-bold truncate">{r.name}</span><span className="text-[11.5px] text-muted">{r.code} · {r.brand ?? 'No brand yet'}</span></span>
@@ -119,7 +121,7 @@ export default function PipelineApplicants() {
           </div>
         </div>
 
-        {selected && <SidePanel row={selected} role={role} onOpen={() => navigate(`/applicants/${selected.id}`)} />}
+        {selected && <SidePanel key={selected.id} row={selected} role={role} onClose={() => setPicked(null)} onOpen={() => navigate(`/applicants/${selected.id}`)} />}
       </div>
 
       <div className="flex flex-wrap gap-[14px] items-center px-4 py-3 border border-dashed border-line-strong rounded-[12px] text-[12px] text-muted">
@@ -133,15 +135,15 @@ export default function PipelineApplicants() {
   );
 }
 
-function SidePanel({ row, role, onOpen }) {
+function SidePanel({ row, role, onOpen, onClose }) {
   const labels = ['Orientation', 'LOI & Site', 'Application', 'Payment', 'Training', 'Activation', 'Active'];
   const done = row.checklist.filter((i) => i.done).length;
   return (
-    <aside aria-label="Applicant detail" className="flex-[1_1_380px] max-w-[440px] min-w-0 border border-line rounded-[14px] bg-panel flex flex-col">
+    <aside aria-label="Applicant detail" className="flex-[1_1_380px] max-w-[440px] min-w-0 border border-line rounded-[14px] bg-panel flex flex-col animate-[panel-in_.22s_ease-out]">
       <div className="p-[18px_18px_14px] border-b border-line flex flex-col gap-[6px]">
         <div className="flex justify-between items-start gap-2">
           <div className="flex flex-col gap-[3px]"><span className="text-[18px] font-extrabold text-text">{row.name}</span><span className="text-[12px] text-muted">{row.code} · {row.brand ?? 'No brand yet'} · {row.sales ?? 'Unassigned'}</span></div>
-          <button type="button" onClick={onOpen} className="bg-transparent border-0 p-0 text-[12.5px] font-semibold text-accent cursor-pointer whitespace-nowrap">Open full record</button>
+          <span className="flex items-start gap-2"><button type="button" onClick={onOpen} className="bg-transparent border-0 p-0 mt-[6px] text-[12.5px] font-semibold text-accent cursor-pointer whitespace-nowrap">Open full record</button><button type="button" aria-label="Close details" title="Close (Esc)" onClick={onClose} className="flex-none w-[32px] h-[32px] rounded-[9px] border border-line bg-transparent text-muted text-[18px] leading-none cursor-pointer hover:text-text hover:bg-hover">×</button></span>
         </div>
         <div className="grid grid-cols-7 gap-1 mt-2">
           {labels.map((l, i) => (
