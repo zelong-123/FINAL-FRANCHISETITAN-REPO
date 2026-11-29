@@ -58,14 +58,14 @@ export async function readLocation(
         const [row] = await db.query(`select code, name from psgc_barangays where code = $1 and city_code = $2`, [barangayCode, city.code]);
         if (!row) fail(`${field}.barangay_code`, `Choose a barangay of ${city.name} from the list.`);
         barangay = row.name; pickedBarangay = row.code;
-      } else if (full || barangay) {
+      } else if (full) {
         fail(`${field}.barangay_code`, 'Choose a Barangay from the list.');
       }
     }
   }
   if (full && !barangay) fail(`${field}.barangay_code`, 'Choose a Barangay.');
   if (full && (!streetText || streetText.length < 3)) fail(`${field}.street`, 'Type the street, building or landmark (at least 3 characters).');
-  return { province_code: province.code, province: province.name, city_code: city?.code ?? null, city: city?.name ?? null, barangay, barangay_code: pickedBarangay, street: streetText };
+  return { province_code: province.code, province: province.name, city_code: city?.code ?? null, city: city?.name ?? null, barangay, ...(pickedBarangay ? { barangay_code: pickedBarangay } : {}), street: streetText };
 }
 
 /** "Barangay/St, City/Municipality, Province" (empty parts skipped). */
