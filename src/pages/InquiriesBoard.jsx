@@ -24,13 +24,28 @@ export default function InquiriesBoard() {
   const [picked, setPicked] = useState(null);
   const [filter, setFilter] = useState('');
   const [search, setSearch] = useState('');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
+  const [sortBy, setSortBy] = useState('default');
+  const [sortValue, setSortValue] = useState('');
+  const [year, setYear] = useState('');
+  const [status, setStatus] = useState('');
+  const [brands, setBrands] = useState([]);
+  useEffect(() => { api.get('/public/form-config').then((r) => setBrands(r.data.brands)).catch(() => {}); }, []);
   const [adding, setAdding] = useState(false);
   const [sharing, setSharing] = useState(false);
   const [toast, setToast] = useState('');
-  const { data, loading, error, reload } = useRemote(() => api.get('/inquiries', { per_page: 100, search: search || undefined }).then((r) => r.data), [search]);
+  const query = {
+    per_page: 100, search: search || undefined, from: dateFrom || undefined, to: dateTo || undefined, date_basis: dateFrom || dateTo ? 'inquiry' : undefined,
+    status: status && status !== 'no_answer' ? status : undefined,
+    year: sortBy === 'date' && year ? year : undefined, month: sortBy === 'date' && sortValue ? sortValue : undefined,
+    source: sortBy === 'source' && sortValue ? sortValue : undefined, brand_id: sortBy === 'brand' && sortValue ? sortValue : undefined,
+  };
+  const { data, loading, error, reload } = useRemote(() => api.get('/inquiries', query).then((r) => r.data), [JSON.stringify(query)]);
   useEffect(() => { if (!toast) return undefined; const t = setTimeout(() => setToast(''), 3500); return () => clearTimeout(t); }, [toast]);
   const rows = useMemo(() => (data ?? []).map((r) => ({ ...r, state: statusOf(r) })), [data]);
-  const shown = filter ? rows.filter((r) => (filter === 'form_week' ? r.submitted_via === 'form' && daysAgo(r.created_at) <= 7 : r.state === filter)) : rows;
+  const shown = (filter ? rows.filter((r) => (filter === 'form_week' ? r.submitted_via === 'form' && daysAgo(r.created_at) <= 7 : r.state === filter)) : rows)
+    .filter((r) => status !== 'no_answer' || r.state === 'no_answer');
   const selected = rows.find((r) => r.id === picked) ?? shown[0] ?? null;
   const count = (s) => rows.filter((r) => r.state === s).length;
   const week = rows.filter((r) => daysAgo(r.created_at) <= 7);
@@ -51,7 +66,11 @@ export default function InquiriesBoard() {
           <h1 className="m-0 text-[26px] font-extrabold text-text">Inquiries</h1>
         </div>
         <div className="flex gap-2 flex-wrap items-center">
-          <Link to="/inquiries/older" className="text-[13px] font-semibold text-accent mr-2">Older view</Link>
+          <label className="flex items-center gap-2 min-h-[40px] px-3 border border-input-line rounded-[10px] bg-input-bg text-muted text-[12.5px]">From
+            <input type="date" aria-label="From date" value={dateFrom} max={dateTo || undefined} onChange={(e) => setDateFrom(e.target.value)} className="border-0 bg-transparent text-text text-[13px]" /></label>
+          <label className="flex items-center gap-2 min-h-[40px] px-3 border border-input-line rounded-[10px] bg-input-bg text-muted text-[12.5px]">To
+            <input type="date" aria-label="To date" value={dateTo} min={dateFrom || undefined} onChange={(e) => setDateTo(e.target.value)} className="border-0 bg-transparent text-text text-[13px]" /></label>
+          {(dateFrom || dateTo) && <button type="button" onClick={() => { setDateFrom(''); setDateTo(''); }} className="bg-transparent border-0 text-[12.5px] font-semibold text-accent cursor-pointer">Clear dates</button>}
           {role === 'marketing' && <Button variant="outline" onClick={() => setAdding(true)}>Add walk-in or call</Button>}
           {['marketing', 'admin'].includes(role) && <Button variant="primary" onClick={() => setSharing(true)}>Share form link / QR</Button>}
         </div>
@@ -66,9 +85,41 @@ export default function InquiriesBoard() {
         ))}
       </div>
 
-      <label className="flex items-center gap-2 min-h-[40px] px-3 border border-input-line rounded-[10px] bg-input-bg text-muted text-[13px] max-w-[520px]">Search
-        <input aria-label="Search inquiries" placeholder="Name, code, phone, email" value={search} onChange={(e) => setSearch(e.target.value)} className="flex-1 min-w-0 border-0 bg-transparent text-text text-[14px] outline-none" />
-      </label>
+      <div className="flex flex-wrap gap-2">
+        <label className="flex-[1_1_260px] flex items-center gap-2 min-h-[40px] px-3 border border-input-line rounded-[10px] bg-input-bg text-muted text-[13px]">Search
+          <input aria-label="Search inquiries" placeholder="Name, code, phone, email" value={search} onChange={(e) => setSearch(e.target.value)} className="flex-1 min-w-0 border-0 bg-transparent text-text text-[14px] outline-none" />
+        </label>
+        <label className="flex items-center gap-[6px] min-h-[40px] px-3 border border-input-line rounded-[10px] bg-input-bg text-muted text-[12.5px]">Sort
+          <select aria-label="Sort by" value={sortBy} onChange={(e) => { setSortBy(e.target.value); setSortValue(''); setYear(''); }} className="border-0 bg-transparent text-text text-[13px] font-semibold">
+            <option value="default">Default sort</option><option value="date">By year and month</option><option value="source">By source</option><option value="brand">By brand</option>
+          </select>
+        </label>
+        {sortBy === 'date' && (
+          <>
+            <select aria-label="Year" value={year} onChange={(e) => setYear(e.target.value)} className="min-h-[40px] px-3 border border-input-line rounded-[10px] bg-input-bg text-text text-[13px] font-semibold">
+              <option value="">Any year</option>{[0, 1, 2].map((d) => new Date().getFullYear() - d).map((y) => <option key={y} value={y}>{y}</option>)}
+            </select>
+            <select aria-label="Month" value={sortValue} onChange={(e) => setSortValue(e.target.value)} className="min-h-[40px] px-3 border border-input-line rounded-[10px] bg-input-bg text-text text-[13px] font-semibold">
+              <option value="">Any month</option>{['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'].map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
+            </select>
+          </>
+        )}
+        {sortBy === 'source' && (
+          <select aria-label="Source" value={sortValue} onChange={(e) => setSortValue(e.target.value)} className="min-h-[40px] px-3 border border-input-line rounded-[10px] bg-input-bg text-text text-[13px] font-semibold">
+            <option value="">Any source</option>{[['form', 'Public form'], ['walk_in', 'Walk-in'], ['call', 'Call'], ['facebook', 'Facebook'], ['viber', 'Viber'], ['gmail', 'Email'], ['referral', 'Referral']].map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+          </select>
+        )}
+        {sortBy === 'brand' && (
+          <select aria-label="Brand" value={sortValue} onChange={(e) => setSortValue(e.target.value)} className="min-h-[40px] px-3 border border-input-line rounded-[10px] bg-input-bg text-text text-[13px] font-semibold">
+            <option value="">Any brand</option>{brands.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+          </select>
+        )}
+        <label className="flex items-center gap-[6px] min-h-[40px] px-3 border border-input-line rounded-[10px] bg-input-bg text-muted text-[12.5px]">Status
+          <select aria-label="Status" value={status} onChange={(e) => setStatus(e.target.value)} className="border-0 bg-transparent text-text text-[13px] font-semibold">
+            <option value="">All statuses</option>{[['new', 'New'], ['contacted', 'Contacted'], ['no_answer', 'No answer'], ['endorsed', 'Endorsed'], ['converted', 'Applicant'], ['rejected', 'Not interested']].map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+          </select>
+        </label>
+      </div>
       {error && <Notice type="error">{error}</Notice>}
 
       <div className="flex flex-wrap gap-4 items-start">

@@ -103,7 +103,8 @@ inquiryRoutes.get('/inquiries', marketingAdminSales, async (c) => {
 
   if (q.status) f.add('franchise_inquiries.status = ?', q.status);
   if (boolParam(q.encoded_by_me)) f.add('franchise_inquiries.encoded_by_user_id = ?', user.id);
-  if (q.source) f.add('franchise_inquiries.source = ?', q.source);
+  if (q.source === 'form') f.add(`franchise_inquiries.submitted_via = 'form'`);
+  else if (q.source) f.add('franchise_inquiries.source = ?', q.source);
   if (q.brand_id) f.add('franchise_inquiries.preferred_brand_id = ?', intParam(q.brand_id));
   applyDateRange(f, q, { inquiry: 'franchise_inquiries.inquiry_date' }, 'inquiry');
   if (q.year) f.add('extract(year from franchise_inquiries.inquiry_date) = ?::int', intParam(q.year));
