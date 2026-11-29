@@ -1,0 +1,225 @@
+// Shared pieces of the redesigned Inquiry -> Active Franchisee screens (design canvas, Nov 29):
+// one button color system, stage bars, chips, a searchable PSGC address, a signature pad.
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
+
+/** Indigo = submit/save/next · green = approve/verify · amber = return · red = reject/delete · outline = cancel. */
+const BUTTON = {
+  primary: 'bg-[#6366f1] text-white border-transparent hover:bg-[#5558e8]',
+  approve: 'bg-[#22c55e] text-[#06210f] border-transparent hover:bg-[#1fb455]',
+  return: 'bg-[rgba(251,191,36,.08)] text-[#d97706] border-[rgba(251,191,36,.5)] hover:bg-[rgba(251,191,36,.16)]',
+  reject: 'bg-transparent text-[#ef4444] border-[rgba(248,113,113,.5)] hover:bg-[rgba(248,113,113,.08)]',
+  outline: 'bg-transparent text-text border-line-strong hover:bg-hover',
+};
+export function Button({ variant = 'outline', className = '', busy = false, children, disabled, ...rest }) {
+  return (
+    <button type="button" disabled={disabled || busy}
+      className={`inline-flex items-center justify-center gap-2 min-h-[42px] px-4 rounded-[10px] border text-[13.5px] font-bold cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${BUTTON[variant]} ${className}`}
+      {...rest}>
+      {busy ? 'Working…' : children}
+    </button>
+  );
+}
+
+export const WHO_STYLE = {
+  Admin: 'bg-[rgba(99,102,241,.16)] text-[#6366f1]',
+  Sales: 'bg-[rgba(56,189,248,.15)] text-[#0ea5e9]',
+  Applicant: 'bg-[rgba(148,163,184,.18)] text-muted',
+};
+export function Chip({ children, className = '' }) {
+  return <span className={`inline-flex items-center px-[9px] py-[3px] rounded-full text-[11.5px] font-bold whitespace-nowrap ${className}`}>{children}</span>;
+}
+export const WaitingChip = ({ who }) => (who ? <Chip className={WHO_STYLE[who]}>{who}</Chip> : <Chip className="bg-surface-subtle text-muted">—</Chip>);
+
+/** 7 short bars: done green, current indigo, rest grey. */
+export function StageBar({ index, total = 7, height = 5 }) {
+  return (
+    <span className="grid gap-[3px]" style={{ gridTemplateColumns: `repeat(${total}, minmax(0,1fr))` }}>
+      {Array.from({ length: total }, (_, i) => (
+        <span key={i} className="rounded-[3px]" style={{ height, background: i < index ? '#22c55e' : i === index ? '#6366f1' : 'var(--border)' }} />
+      ))}
+    </span>
+  );
+}
+
+export const STAGE_COLORS = { done: '#22c55e', current: '#6366f1', locked: 'var(--border)' };
+
+export function Dot({ state }) {
+  const map = { done: ['rgba(34,197,94,.18)', '#16a34a', '✓'], now: ['rgba(99,102,241,.22)', '#6366f1', '•'], todo: ['var(--surface-subtle)', 'var(--muted)', ''], lock: ['var(--surface-subtle)', 'var(--muted)', '·'] };
+  const [bg, fg, mark] = map[state] ?? map.todo;
+  return <span aria-hidden="true" className="flex-none w-[22px] h-[22px] rounded-full grid place-items-center text-[12px] font-extrabold" style={{ background: bg, color: fg }}>{mark}</span>;
+}
+
+export const Card = ({ className = '', children, ...rest }) => (
+  <section className={`border border-line rounded-[14px] bg-panel p-[16px_18px] flex flex-col gap-3 ${className}`} {...rest}>{children}</section>
+);
+export const SectionTitle = ({ children, right }) => (
+  <div className="flex justify-between items-center gap-2 flex-wrap"><span className="text-[11px] font-extrabold tracking-[.1em] uppercase text-muted">{children}</span>{right}</div>
+);
+
+const dtf = new Intl.DateTimeFormat('en-PH', { timeZone: 'Asia/Manila', month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+const df = new Intl.DateTimeFormat('en-PH', { timeZone: 'Asia/Manila', month: 'short', day: 'numeric', year: 'numeric' });
+export const fmtDateTime = (d) => (d ? dtf.format(new Date(d)) : '');
+export const fmtDate = (d) => (d ? df.format(new Date(d)) : '');
+
+/** A text box that filters a list; arrow keys, Enter and Escape work. */
+export function Combo({ label, value, options, onPick, placeholder, disabled, invalid, light = false }) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const [active, setActive] = useState(0);
+  const listId = useId();
+  const shown = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return (q ? options.filter((o) => o.name.toLowerCase().includes(q)) : options).slice(0, 80);
+  }, [options, query]);
+  const pick = (o) => { onPick(o); setOpen(false); setQuery(''); };
+  const base = light ? 'border-[#cfd4e2] bg-white text-[#161a2b]' : 'border-input-line bg-input-bg text-text';
+  return (
+    <span className="relative block">
+      <input role="combobox" aria-label={label} aria-expanded={open} aria-controls={listId} aria-invalid={invalid || undefined}
+        className={`w-full min-h-[44px] px-3 rounded-[10px] border text-[15px] ${base} ${invalid ? 'border-[#ef4444]' : ''}`}
+        value={open ? query : (value?.name ?? '')} placeholder={value?.name ?? placeholder} disabled={disabled}
+        onFocus={() => { setOpen(true); setQuery(''); setActive(0); }} onBlur={() => setTimeout(() => setOpen(false), 120)}
+        onChange={(e) => { setQuery(e.target.value); setOpen(true); setActive(0); }}
+        onKeyDown={(e) => {
+          if (e.key === 'ArrowDown') { e.preventDefault(); setActive((i) => Math.min(i + 1, shown.length - 1)); }
+          else if (e.key === 'ArrowUp') { e.preventDefault(); setActive((i) => Math.max(i - 1, 0)); }
+          else if (e.key === 'Enter' && open && shown[active]) { e.preventDefault(); pick(shown[active]); }
+          else if (e.key === 'Escape') setOpen(false);
+        }} />
+      {open && !disabled && (
+        <ul id={listId} role="listbox" aria-label={label}
+          className={`absolute z-40 left-0 right-0 top-[calc(100%+4px)] m-0 p-1 list-none max-h-[240px] overflow-y-auto rounded-[10px] border shadow-xl ${light ? 'bg-white border-[#cfd4e2]' : 'bg-panel border-line-strong'}`}>
+          {shown.length ? shown.map((o, i) => (
+            <li key={o.code} role="option" aria-selected={i === active} onMouseDown={(e) => e.preventDefault()} onClick={() => pick(o)} onMouseEnter={() => setActive(i)}
+              className={`px-3 py-2 rounded-[7px] cursor-pointer text-[14px] ${i === active ? (light ? 'bg-[#eef0ff]' : 'bg-hover') : ''}`}>{o.name}</li>
+          )) : <li className="px-3 py-2 text-[13px] opacity-60">No match</li>}
+        </ul>
+      )}
+    </span>
+  );
+}
+
+/**
+ * Province -> City/Municipality -> Barangay (all from PSGC) + Street (typed). All four required.
+ * `load(path)` fetches the reference: staff '/ph-locations', public '/public/locations'.
+ */
+export function PsgcAddress({ value, onChange, loadReference, loadBarangays, errors = {}, light = false, disabled = false, streetLabel = 'Street, building or landmark' }) {
+  const [ref, setRef] = useState(null);
+  const [barangays, setBarangays] = useState([]);
+  useEffect(() => { let live = true; loadReference().then((r) => live && setRef(r)).catch(() => {}); return () => { live = false; }; }, [loadReference]);
+  useEffect(() => {
+    let live = true;
+    if (!value?.city_code) { setBarangays([]); return undefined; }
+    loadBarangays(value.city_code).then((rows) => live && setBarangays(rows ?? [])).catch(() => live && setBarangays([]));
+    return () => { live = false; };
+  }, [value?.city_code, loadBarangays]);
+  const provinces = ref?.provinces ?? [];
+  const cities = useMemo(() => (ref?.cities ?? []).filter((c) => !value?.province_code || c.province_code === value.province_code), [ref, value?.province_code]);
+  const v = value ?? {};
+  const label = light ? 'text-[13px] font-semibold text-[#161a2b]' : 'text-[12px] font-semibold text-muted';
+  const err = (k) => errors[`location.${k}`]?.[0] ?? errors[k]?.[0];
+  return (
+    <div className="grid gap-3 grid-cols-1 sm:grid-cols-3">
+      <label className={`flex flex-col gap-[6px] ${label}`}>Province
+        <Combo light={light} label="Province" disabled={disabled} options={provinces} value={provinces.find((p) => p.code === v.province_code)} placeholder={ref ? 'Search province' : 'Loading…'}
+          invalid={Boolean(err('province_code'))} onPick={(p) => onChange({ province_code: p?.code ?? null, city_code: null, barangay_code: null, barangay: null, street: v.street ?? '' })} />
+        {err('province_code') && <span className="text-[12px] text-[#dc2626]">{err('province_code')}</span>}
+      </label>
+      <label className={`flex flex-col gap-[6px] ${label}`}>City / Municipality
+        <Combo light={light} label="City or municipality" disabled={disabled || !v.province_code} options={cities} value={cities.find((c) => c.code === v.city_code)}
+          placeholder={v.province_code ? 'Type to search' : 'Choose a province first'} invalid={Boolean(err('city_code'))}
+          onPick={(c) => onChange({ ...v, city_code: c?.code ?? null, barangay_code: null, barangay: null })} />
+        {err('city_code') && <span className="text-[12px] text-[#dc2626]">{err('city_code')}</span>}
+      </label>
+      <label className={`flex flex-col gap-[6px] ${label}`}>Barangay
+        <Combo light={light} label="Barangay" disabled={disabled || !v.city_code} options={barangays} value={barangays.find((b) => b.code === v.barangay_code)}
+          placeholder={v.city_code ? (barangays.length ? 'Type to search' : 'Loading…') : 'Choose a city first'} invalid={Boolean(err('barangay_code'))}
+          onPick={(b) => onChange({ ...v, barangay_code: b?.code ?? null, barangay: b?.name ?? null })} />
+        {err('barangay_code') && <span className="text-[12px] text-[#dc2626]">{err('barangay_code')}</span>}
+      </label>
+      <label className={`flex flex-col gap-[6px] sm:col-span-3 ${label}`}>{streetLabel}
+        <input className={`min-h-[44px] px-3 rounded-[10px] border text-[15px] ${light ? 'border-[#cfd4e2] bg-white text-[#161a2b]' : 'border-input-line bg-input-bg text-text'}`}
+          value={v.street ?? ''} disabled={disabled} maxLength={120} placeholder="e.g. Ground floor near the main entrance" onChange={(e) => onChange({ ...v, street: e.target.value })} />
+        {err('street') && <span className="text-[12px] text-[#dc2626]">{err('street')}</span>}
+      </label>
+    </div>
+  );
+}
+
+/** Finger or mouse signature; returns a PNG data URL. */
+export function SignaturePad({ onChange, height = 150 }) {
+  const canvas = useRef(null);
+  const drawing = useRef(false);
+  const strokes = useRef(0);
+  useEffect(() => {
+    const c = canvas.current;
+    const ratio = window.devicePixelRatio || 1;
+    c.width = c.clientWidth * ratio; c.height = height * ratio;
+    const ctx = c.getContext('2d');
+    ctx.scale(ratio, ratio); ctx.lineWidth = 2.4; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = '#161a2b';
+  }, [height]);
+  const point = (e) => { const r = canvas.current.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+  const down = (e) => { e.preventDefault(); canvas.current.setPointerCapture(e.pointerId); drawing.current = true; const ctx = canvas.current.getContext('2d'); ctx.beginPath(); ctx.moveTo(...point(e)); };
+  const move = (e) => { if (!drawing.current) return; const ctx = canvas.current.getContext('2d'); ctx.lineTo(...point(e)); ctx.stroke(); strokes.current += 1; };
+  const up = () => { if (!drawing.current) return; drawing.current = false; onChange(strokes.current > 12 ? canvas.current.toDataURL('image/png') : null); };
+  const clear = () => { const c = canvas.current; c.getContext('2d').clearRect(0, 0, c.width, c.height); strokes.current = 0; onChange(null); };
+  return (
+    <div className="flex flex-col gap-2">
+      <canvas ref={canvas} aria-label="Signature pad: draw your signature" className="w-full rounded-[12px] border-[1.5px] border-dashed border-[#cfd4e2] bg-[#fafbff] touch-none"
+        style={{ height }} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerLeave={up} />
+      <button type="button" onClick={clear} className="self-start min-h-[38px] px-4 rounded-[10px] border border-[#cfd4e2] bg-white text-[#161a2b] text-[13px] font-bold cursor-pointer">Clear</button>
+    </div>
+  );
+}
+
+/** "Accepted: … · up to 5 MB" shown beside every upload. */
+/** A compact metric card, the size of Warehouse inventory's: icon, label, count in the card's color.
+ * The hint shows on hover. Clicking filters the table; clicking again clears it. */
+export function MetricCard({ icon: Icon, label, count, color, hint, on = false, onClick }) {
+  return (
+    <button type="button" onClick={onClick} aria-pressed={on} title={hint ? `${hint}${on ? ' — click to clear the filter' : ''}` : undefined}
+      className={`relative isolate overflow-hidden flex items-center gap-3 min-w-[190px] p-[9px_14px] border rounded-[10px] bg-panel text-left cursor-pointer transition-[border-color,box-shadow] duration-150 hover:border-[#6366f1] after:content-[''] after:absolute after:-top-[34px] after:-right-[34px] after:w-[84px] after:h-[84px] after:rounded-full after:[background:radial-gradient(circle_at_30%_30%,_color-mix(in_srgb,_var(--tile-tone)_12%,_transparent),_color-mix(in_srgb,_var(--tile-tone)_3%,_transparent)_70%)] after:-z-10 ${on ? 'border-[#6366f1] shadow-[0_0_0_3px_rgba(99,102,241,.18)]' : 'border-line'}`}
+      style={{ '--tile-tone': color }}>
+      <span aria-hidden="true" className="flex-none grid place-items-center w-[34px] h-[34px] rounded-[10px] text-[15px]" style={{ color, background: `color-mix(in srgb, ${color} 12%, transparent)` }}>{Icon && <Icon />}</span>
+      <span className="flex flex-col min-w-0">
+        <span className="text-text-secondary text-[12px] font-semibold whitespace-nowrap">{label}</span>
+        <strong className="text-[20px] font-extrabold leading-[1.1] tabular-nums" style={{ color }}>{count}</strong>
+      </span>
+    </button>
+  );
+}
+
+/** 10 rows a page, client-side. The page goes back to 1 when `resetKey` (the filters) changes. */
+export function usePaged(items, resetKey = '', perPage = 10) {
+  const [page, setPage] = useState(1);
+  useEffect(() => { setPage(1); }, [resetKey]);
+  const pages = Math.max(1, Math.ceil(items.length / perPage));
+  const current = Math.min(page, pages);
+  return { page: current, pages, total: items.length, perPage, setPage, slice: items.slice((current - 1) * perPage, current * perPage) };
+}
+
+/** Showing 1–10 of 42 · Previous · page numbers · Next. Hidden when everything fits on one page. */
+export function Pager({ paged, label = 'rows' }) {
+  const { page, pages, total, perPage, setPage } = paged;
+  if (total <= perPage) return null;
+  const nums = [...new Set([1, page - 1, page, page + 1, pages].filter((n) => n >= 1 && n <= pages))].sort((a, b) => a - b);
+  const btn = 'min-w-[34px] min-h-[34px] px-[10px] rounded-[9px] border text-[12.5px] font-bold cursor-pointer disabled:opacity-40 disabled:cursor-default';
+  return (
+    <nav aria-label={`${label} pages`} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 border-t border-line text-[12.5px] text-muted">
+      <span>Showing {(page - 1) * perPage + 1}–{Math.min(page * perPage, total)} of {total} {label}</span>
+      <span className="flex items-center gap-[6px]">
+        <button type="button" disabled={page <= 1} onClick={() => setPage(page - 1)} className={`${btn} border-line bg-transparent text-text`}>Previous</button>
+        {nums.map((n, i) => (
+          <React.Fragment key={n}>
+            {i > 0 && n - nums[i - 1] > 1 && <span className="px-1">…</span>}
+            <button type="button" aria-current={n === page ? 'page' : undefined} onClick={() => setPage(n)}
+              className={`${btn} ${n === page ? 'border-[#6366f1] bg-[#6366f1] text-white' : 'border-line bg-transparent text-text hover:bg-hover'}`}>{n}</button>
+          </React.Fragment>
+        ))}
+        <button type="button" disabled={page >= pages} onClick={() => setPage(page + 1)} className={`${btn} border-line bg-transparent text-text`}>Next</button>
+      </span>
+    </nav>
+  );
+}
+
+export const FileRule = ({ pdf = true }) => <span className="text-[11.5px] text-muted">Accepted: {pdf ? 'PDF, JPG or PNG' : 'JPG or PNG'} · up to 5 MB</span>;

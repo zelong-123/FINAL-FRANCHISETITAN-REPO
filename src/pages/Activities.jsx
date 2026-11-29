@@ -44,6 +44,7 @@ import { getScheduleConfig, isWorkingDay } from '../lib/scheduleConfig';
 import useScheduleConfig from '../lib/useScheduleConfig';
 import MasterSchedule from './MasterSchedule';
 import { activitiesView } from '../lib/navigation';
+import SectionTabs from '../components/redesign/SectionTabs';
 
 // Orientation and Product Tasting are one activity: Orientation/Tasting (stored key 'orientation').
 const activityTypes = ['orientation', 'training'];
@@ -116,15 +117,6 @@ function ClampedNote({ label, text, className = 'text-[#fbbf24]' }) {
       )}
     </span>
   );
-}
-
-/** "Did not attend" shows only once the session ended more than this long ago without a completion. */
-const MISSED_GRACE_MINUTES = 60;
-function missedLive(activity) {
-  if (!activity?.starts_at) return false;
-  const start = new Date(activity.starts_at).getTime();
-  const end = activity.ends_at ? new Date(activity.ends_at).getTime() : start + Number(activity.duration_minutes || 0) * 60000;
-  return end + MISSED_GRACE_MINUTES * 60000 < Date.now();
 }
 
 function formatDuration(minutes) {
@@ -661,7 +653,7 @@ export default function Activities() {
     const activityType = params.get('activity_type');
     if (!applicantId) return;
     preselectHandled.current = true;
-    navigate('/activities', { replace: true });
+    setSearchParams((current) => { current.delete('applicant_id'); current.delete('activity_type'); return current; }, { replace: true });
     if (!canManage) return;
     const person = applicants.find((item) => String(item.id) === String(applicantId));
     setActionError('');
@@ -677,7 +669,19 @@ export default function Activities() {
     setLockedApplicantId(person ? String(person.id) : null);
     setShowCreate(true);
     setScheduleGlow(true);
-  }, [applicants, canManage, navigate]);
+  }, [applicants, canManage, navigate]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Activities & Schedule has two tabs now: Pipeline (/activities) and the Master schedule. Staff
+  // asking for the old table land on the Master schedule, where booking lives; ?book=1 opens it.
+  useEffect(() => {
+    if (!canMasterSchedule) return;
+    if (!searchParams.get('view')) setSearchParams((current) => { current.set('view', 'master-schedule'); return current; }, { replace: true });
+  }, [searchParams, canMasterSchedule]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (searchParams.get('book') !== '1') return;
+    setSearchParams((current) => { current.delete('book'); return current; }, { replace: true });
+    if (canManage) { setScheduleGlow(false); openCreate(null, null, searchParams.get('type') || ''); }
+  }, [searchParams]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /**
    * Opens the Schedule activity modal.
@@ -1038,22 +1042,14 @@ export default function Activities() {
   return (
     <div className="page-container w-full m-[0_auto] p-[clamp(10px,_1.2vw,_16px)] max-[861px]:later:p-[22px_17px_30px] [--sr-accent:var(--accent,_#2f7de1)] [--sr-accent-soft:rgba(47,_125,_225,_0.18)] [--sr-text:var(--text,_#f4f4f5)] [--sr-muted:var(--text-muted,_#a1a1aa)] [--sr-border:var(--border,_#2e2e33)] [--sr-border-strong:var(--border-strong,_#3f3f46)] [--sr-surface-hover:var(--surface-hover,_rgba(255,_255,_255,_0.04))] [--sr-danger:var(--danger-text,_#f87171)] [--sr-success:var(--success-text,_#4ade80)] [--sr-todo:#3a3a40] activities-page [--act-radius-panel:10px] [--act-radius-control:8px] [--act-radius-cell:6px] [--act-pad:22px] [--act-line:var(--border,_#262f45)] [--act-cell:var(--surface-subtle,_rgba(255,_255,_255,_0.03))] [--act-accent:var(--accent,_#7b88ff)] [&_.data-panel]:rounded-[var(--act-radius-panel)] [&_.muted-note]:text-[color:var(--muted,_#8590a8)] [&_.muted-note]:text-[12px] later-4:[&.page-container]:flex! [&.page-container]:flex-col! [&.page-container]:justify-start! [&.page-container]:gap-3! [&.page-container]:pt-[14px]! later-5:[&>:empty]:hidden! [&_.data-panel]:m-0 [&_.duration-presets]:flex [&_.duration-presets]:flex-wrap [&_.duration-presets]:gap-2 [&_.duration-preset]:inline-flex [&_.duration-preset]:items-center [&_.duration-preset]:gap-[6px] [&_.duration-preset]:p-[7px_14px] [&_.duration-preset]:rounded-[var(--act-radius-cell)] [&_.duration-preset]:[border:1px_solid_var(--act-line)] [&_.duration-preset]:[background:transparent] [&_.duration-preset]:text-[color:inherit] [&_.duration-preset]:text-[13px] [&_.duration-preset]:font-[600] [&_.duration-preset]:cursor-pointer [&_.duration-preset]:[transition:background_0.15s_ease,_border-color_0.15s_ease] [&_.duration-preset:hover]:border-[color:var(--act-accent)] [&_.duration-preset.active]:[background:rgba(123,_136,_255,_0.16)] [&_.duration-preset.active]:border-[color:var(--act-accent)] [&_.duration-preset.active]:text-[color:var(--accent,_#aeb6ff)] max-[721px]:later:[--act-pad:16px] [&_tr.is-archived]:opacity-[0.88] [&_tr.is-archived:hover]:opacity-[1] [&_.drawer-archive-btn]:[background:rgba(59,_130,_246,_0.14)] [&_.drawer-archive-btn]:border-[rgba(59,_130,_246,_0.4)] [&_.drawer-archive-btn]:text-[#60a5fa] [&_.drawer-archive-btn:hover:not(:disabled)]:[background:rgba(59,_130,_246,_0.26)] [&_.drawer-archive-btn:hover:not(:disabled)]:text-[#93c5fd] motion-reduce:[&_*]:[transition:none]!">
       <PageHeader title="Activities & schedules" />
+      <div className="mb-3"><SectionTabs set="activities" /></div>
       <Notice type="success">{success}</Notice>
       <Notice type="error">{actionError || remote.error}</Notice>
 
       {/* Unified toolbar: the view tabs, the search field and the activity filter
           all live inside one bordered box (same structure as Applicant pipeline). */}
       <div className="unified-toolbar-container flex items-center flex-nowrap gap-[10px] w-full [box-sizing:border-box] m-0 p-[10px_14px] border border-[#252b3b] rounded-[14px] [background:#101421] light:border-line light:[background:var(--panel)] max-[721px]:later:flex-wrap max-[721px]:later:gap-2 max-[721px]:later:p-[8px_10px] max-[721px]:later:rounded-[12px] [.activities-page_&]:m-0">
-        <div className="flex items-center flex-[0_1_auto] min-w-0 gap-[2px] p-1 overflow-x-auto border border-[#1f2638] rounded-[10px] [background:#0b0f19] light:border-line light:[background:var(--panel-2)] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [&>button]:flex-[0_0_auto] [&>button]:inline-flex [&>button]:items-center [&>button]:justify-center [&>button]:gap-[7px] [&>button]:min-h-[34px] [&>button]:p-[7px_15px] later-2:[&>button]:border later-2:[&>button]:border-transparent later-2:[&>button]:rounded-[8px] [&>button]:[background:transparent] [&>button]:text-[#8a94a6] light:[&>button]:text-muted [&>button]:[font-family:inherit] [&>button]:[font-style:inherit] later-2:[&>button]:text-[13px] later-2:[&>button]:font-[600] later:[&>button]:leading-[1.2] [&>button]:whitespace-nowrap later:[&>button]:cursor-pointer [&>button]:[transition:background_.15s_ease,_color_.15s_ease,_border-color_.15s_ease] [&>button:hover:not(.active):not([aria-selected='true'])]:text-[#d7ddf5] light:[&>button:hover:not(.active):not([aria-selected='true'])]:text-text [&>button:hover:not(.active):not([aria-selected='true'])]:[background:rgba(255,_255,_255,_.04)] [&>button:hover:not(.active):not([aria-selected='true'])]:border-transparent [&>button.active]:[background:#252e42] light:[&>button.active]:[background:var(--active)] [&>button.active]:text-[#fff] light:[&>button.active]:text-accent-text [&>button.active]:font-[600] [&>button.active]:border-transparent [&>button.active]:[box-shadow:none] later:[&>button[aria-selected='true']]:[background:#252e42] light:[&>button[aria-selected='true']]:[background:var(--active)] [&>button[aria-selected='true']]:text-[#fff] light:[&>button[aria-selected='true']]:text-accent-text [&>button[aria-selected='true']]:font-[600] [&>button[aria-selected='true']]:border-transparent [&>button[aria-selected='true']]:[box-shadow:none] later:[&>button:focus-visible]:[outline:2px_solid_#8175ff] later:[&>button:focus-visible]:[outline-offset:2px] [&>button_svg]:flex-[0_0_auto] [&>button_svg]:text-[12px] max-[721px]:later:flex-[1_1_100%]" role="group" aria-label="Schedule view">
-          <button type="button" className={view === 'table' ? 'active [&.branch-selector-card]:border-[color:color-mix(in_srgb,_var(--accent)_46%,_var(--border))] [&.branch-selector-card]:[background:linear-gradient(145deg,_color-mix(in_srgb,_var(--accent)_7%,_var(--panel)),_var(--panel))] [&.branch-selector-card]:[box-shadow:0_0_0_3px_color-mix(in_srgb,_var(--accent)_8%,_transparent),_var(--shadow-md)] [&.duration-preset]:text-accent-text [&.duration-preset]:border-[color:color-mix(in_srgb,_var(--accent)_42%,_transparent)] [&.duration-preset]:[background:var(--active)] [&.inventory-chip]:text-[#fff] [&.inventory-chip]:border-transparent [&.inventory-chip]:[background:linear-gradient(135deg,_var(--accent),_var(--accent-2))] [&.inventory-chip]:[box-shadow:0_8px_18px_color-mix(in_srgb,_var(--accent)_26%,_transparent)] [.ap-tabs_&.ap-tab]:[background:rgba(123,_136,_255,_.18)] [.ap-tabs_&.ap-tab]:text-[#aeb6ff] [.ap-tabs_&.ap-tab]:border-transparent [.ap-tabs_&.ap-tab]:[box-shadow:none]' : ''} onClick={() => changeView('table')} aria-pressed={view === 'table'}>
-            <FaTableList aria-hidden="true" /> Table
-          </button>
-          {canMasterSchedule && (
-            <button type="button" className={view === 'master' ? 'active [&.branch-selector-card]:border-[color:color-mix(in_srgb,_var(--accent)_46%,_var(--border))] [&.branch-selector-card]:[background:linear-gradient(145deg,_color-mix(in_srgb,_var(--accent)_7%,_var(--panel)),_var(--panel))] [&.branch-selector-card]:[box-shadow:0_0_0_3px_color-mix(in_srgb,_var(--accent)_8%,_transparent),_var(--shadow-md)] [&.duration-preset]:text-accent-text [&.duration-preset]:border-[color:color-mix(in_srgb,_var(--accent)_42%,_transparent)] [&.duration-preset]:[background:var(--active)] [&.inventory-chip]:text-[#fff] [&.inventory-chip]:border-transparent [&.inventory-chip]:[background:linear-gradient(135deg,_var(--accent),_var(--accent-2))] [&.inventory-chip]:[box-shadow:0_8px_18px_color-mix(in_srgb,_var(--accent)_26%,_transparent)] [.ap-tabs_&.ap-tab]:[background:rgba(123,_136,_255,_.18)] [.ap-tabs_&.ap-tab]:text-[#aeb6ff] [.ap-tabs_&.ap-tab]:border-transparent [.ap-tabs_&.ap-tab]:[box-shadow:none]' : ''} onClick={() => changeView('master')} aria-pressed={view === 'master'}>
-              <FaCalendarCheck aria-hidden="true" /> Master Schedule
-            </button>
-          )}
-        </div>
+        {/* Table / Master Schedule are the page tabs above now (SectionTabs). */}
 
         {view === 'table' && (
           <>
@@ -1118,8 +1114,7 @@ export default function Activities() {
                 <tbody>
                   {pagedGroups.map((group) => {
                     const activity = group.current;
-                    // Missed only once the session has ENDED (or it was a No Show / cancelled after it started).
-                    const overdue = Boolean(activity) && (['pending', 'confirmed'].includes(activity.status) ? missedLive(activity) : Boolean(activity.is_missed));
+                    const overdue = activity?.status === 'no_show';
                     const accomplished = activity?.status === 'completed';
                     const finishedAll = allMilestonesDone(group);
                     const setAgainType = nextActivityTypeFor(group);
@@ -1128,7 +1123,7 @@ export default function Activities() {
                     // Full text for hover + screen readers even when the fixed-size
                     // badge clips its label or date.
                     const chipText = activity
-                      ? `${activityLabel(activity)}${overdue ? ' · Overdue: applicant did not attend' : ''} · ${formatDate(activity.starts_at, true)} · ${formatDuration(activity.duration_minutes)}`
+                      ? `${activityLabel(activity)}${overdue ? ' · Did Not Attend' : ''} · ${formatDate(activity.starts_at, true)} · ${formatDuration(activity.duration_minutes)}`
                       : '';
                     return (
                       <tr
@@ -1185,7 +1180,7 @@ export default function Activities() {
                                       onClick={() => setAgain(group, setAgainType)}
                                       title={`Schedule the next step: ${titleCase(setAgainType)}`}
                                     >
-                                      <FaRotateRight aria-hidden="true" /> Set again – {titleCase(setAgainType)}
+                                      <FaRotateRight aria-hidden="true" /> Schedule {titleCase(setAgainType)}
                                     </button>
                                   ) : finishedAll ? (
                                     // Orientation/Tasting and Training are both done:
@@ -1194,12 +1189,12 @@ export default function Activities() {
                                       <FaArrowLeft aria-hidden="true" /> Back to Status
                                     </button>
                                   ) : (
-                                    <span className="muted-note text-muted text-[8px] leading-[1.6]">Waiting for Admin to save Attended</span>
+                                    <span className="muted-note text-muted text-[8px] leading-[1.6]">Waiting for Admin to verify attendance</span>
                                   )
                                 ) : (
                                   <>
                                     <button type="button" className="inline-flex items-center gap-[6px] h-[32px] px-[12px] rounded-[10px] border border-[#394259] [background:transparent] text-[#d5dbec] text-[12px] font-[600] whitespace-nowrap cursor-pointer hover:border-[#7b88ff] hover:text-[#fff]" onClick={() => openEdit(activity)}><FaPen aria-hidden="true" /> Adjust</button>
-                                    {canComplete && activity.approval_status !== 'pending_admin' && activity.approval_status !== 'rejected' && !['cancelled', 'no_show'].includes(activity.status) && (
+                                    {/* Attendance is logged in Pipeline sessions now (no photo). */ false && canComplete && !activity.is_missed && activity.approval_status !== 'pending_admin' && activity.approval_status !== 'rejected' && !['cancelled', 'no_show'].includes(activity.status) && (
                                       <button
                                         type="button"
                                         disabled={nowMs < new Date(activity.starts_at).getTime()}
@@ -1444,7 +1439,7 @@ export default function Activities() {
                 )}
               </>
             ) : (
-              <Field label="No Show reason" full required hint="At least 5 characters. Use Set Again afterwards to reschedule this activity.">
+              <Field label="Reason for not attending" full required hint="At least 5 characters. Reschedule it afterwards.">
                 <textarea required minLength="5" value={completeForm.no_show_reason} onChange={(e) => setCompleteForm({ ...completeForm, no_show_reason: e.target.value })} placeholder="Why the applicant did not attend." />
               </Field>
             )}
@@ -1583,7 +1578,7 @@ export default function Activities() {
                     <li key={activity.id}>
                       <div className="[.activities-page_&]:flex [.activities-page_&]:items-center [.activities-page_&]:justify-between [.activities-page_&]:gap-2">
                         <strong>{activityLabel(activity)}</strong>
-                        {activity.approval_status !== 'rejected' && (activity.status === 'no_show' || (['pending', 'confirmed'].includes(activity.status) ? missedLive(activity) : activity.is_missed)) ? (
+                        {activity.approval_status !== 'rejected' && activity.status === 'no_show' ? (
                           // Red, so a missed session is never mistaken for a second live schedule.
                           <span className="min-h-[24px] inline-flex items-center gap-[6px] p-[4px_9px] border border-[rgba(239,_68,_68,_.5)] rounded-[999px] [background:rgba(239,_68,_68,_.12)] text-[#f87171] text-[10px] font-[800] whitespace-nowrap">
                             <span className="w-[6px] h-[6px] rounded-[50%] [background:currentColor]" aria-hidden="true" />

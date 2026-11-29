@@ -15,7 +15,13 @@ import Dashboard from './pages/Dashboard';
 import Inquiries from './pages/Inquiries';
 import InquiryHistory from './pages/InquiryHistory';
 import Applicants from './pages/Applicants';
+import PipelineApplicants from './pages/PipelineApplicants';
+import ApplicantRecord from './pages/ApplicantRecord';
+import InquiriesBoard from './pages/InquiriesBoard';
+import InquireForm, { InquireConfirm } from './pages/public/InquireForm';
+import ApplicantLink from './pages/public/ApplicantLink';
 import Activities from './pages/Activities';
+import SessionsBoard from './pages/SessionsBoard';
 import Users from './pages/Users';
 import Inventory from './pages/Inventory';
 import Products from './pages/Products';
@@ -26,6 +32,11 @@ import Branches from './pages/Branches';
 import AdminSettings from './pages/AdminSettings';
 import Messenger from './pages/Messenger';
 import BranchPortal from './pages/BranchPortal';
+// Admin and Sales get the redesigned pages; a franchisee keeps the view of their own record.
+function StaffOr({ staff, other }) {
+  const { role } = useAuth();
+  return ['admin', 'sales'].includes(role) ? staff : other;
+}
 import FirstPasswordGate from './components/FirstPasswordGate';
 
 function RoleRedirect() {
@@ -100,6 +111,10 @@ export default function App() {
             <Route path="/" element={IS_BRANCH_PORTAL ? <BranchLogin /> : <Log />} />
             {/* Public: opened from the "create your password" email. */}
             <Route path="/reset-password" element={<SetPassword />} />
+            {/* No sign-in: the public inquiry form (link or QR) and the Applicant link. */}
+            <Route path="/inquire" element={<InquireForm />} />
+            <Route path="/inquire/confirm/:token" element={<InquireConfirm />} />
+            <Route path="/link/:token" element={<ApplicantLink />} />
             {!IS_STAFF_PORTAL && (
               <>
                 <Route path="/branch-login" element={<BranchLogin />} />
@@ -124,9 +139,9 @@ export default function App() {
                   <Route element={<RouteGuard path="/sales-dashboard" />}><Route path="/sales-dashboard" element={<Dashboard />} /></Route>
                   <Route element={<RouteGuard path="/logistics-dashboard" />}><Route path="/logistics-dashboard" element={<Dashboard />} /></Route>
                   <Route element={<RouteGuard path="/franchisee-dashboard" />}><Route path="/franchisee-dashboard" element={<Dashboard />} /></Route>
-                  <Route element={<RouteGuard path="/inquiries" />}><Route path="/inquiries" element={<Inquiries />} /><Route path="/marketing-inquiries" element={<Navigate to="/inquiries" replace />} /></Route>
-                  <Route element={<RouteGuard path="/applicants" />}><Route path="/applicants" element={<Applicants />} /></Route>
-                  <Route element={<RouteGuard path="/activities" />}><Route path="/activities" element={<Activities />} /></Route>
+                  <Route element={<RouteGuard path="/inquiries" />}><Route path="/inquiries" element={<InquiriesBoard />} /><Route path="/inquiries/older" element={<Inquiries />} /><Route path="/marketing-inquiries" element={<Navigate to="/inquiries" replace />} /></Route>
+                  <Route element={<RouteGuard path="/applicants" />}><Route path="/applicants" element={<StaffOr staff={<PipelineApplicants />} other={<Applicants />} />} /><Route path="/applicants/older" element={<Applicants />} /><Route path="/applicants/:id" element={<ApplicantRecord />} /></Route>
+                  <Route element={<RouteGuard path="/activities" />}><Route path="/activities" element={<StaffOr staff={<SessionsBoard />} other={<Activities />} />} /><Route path="/activities/older" element={<Activities />} /></Route>
                   <Route element={<RouteGuard path="/schedule" />}><Route path="/schedule" element={<ScheduleRedirect />} /></Route>
                   <Route element={<RouteGuard path="/branches" />}><Route path="/branches" element={<Branches />} /></Route>
                   <Route element={<RouteGuard path="/inventory" />}><Route path="/inventory" element={<Inventory />} /></Route>

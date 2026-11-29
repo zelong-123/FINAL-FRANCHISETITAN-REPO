@@ -5,12 +5,15 @@ import { assignPublicCode } from './users.ts';
 
 export const INQUIRY_MODEL = 'App\\Models\\FranchiseInquiry';
 
-/** Admin and Sales see endorsed, converted and rejected; Marketing its own and what it endorsed. */
+/**
+ * Admin and Sales see endorsed, converted and rejected; Marketing its own, what it endorsed, and every
+ * inquiry that came in through the public form (nobody encoded those).
+ */
 export function visibleTo(filter: Filter, user: Row, table = 'franchise_inquiries') {
   if (['admin', 'sales'].includes(user.role?.name)) {
     filter.add(`${table}.status in ('endorsed', 'converted', 'rejected')`);
   } else {
-    filter.add(`(${table}.encoded_by_user_id = ? or ${table}.endorsed_by_user_id = ?)`, user.id, user.id);
+    filter.add(`(${table}.encoded_by_user_id = ? or ${table}.endorsed_by_user_id = ? or ${table}.submitted_via = 'form')`, user.id, user.id);
   }
 }
 

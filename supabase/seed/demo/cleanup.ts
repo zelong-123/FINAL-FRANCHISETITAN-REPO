@@ -77,6 +77,9 @@ export async function cleanup(db: Db, log: (s: string) => void) {
   await db.query(`update profittrack_material_balances set quantity_milli = 0, value_cents = null, unit_cost_micropesos = null`);
   await db.query(`update profittrack_finished_balances set quantity_pieces = 0, value_cents = 0, unit_cost_micropesos = 0`);
 
+  // Emails the redesigned flow kept (codes, links, confirmations) of the records removed above.
+  await run('outbound emails', `delete from outbound_emails`);
+
   // Notifications start empty; the demo adds the ones its records would have raised.
   await run('notifications', `delete from system_notifications`);
   return { keepIds, keepInquiries, reused };

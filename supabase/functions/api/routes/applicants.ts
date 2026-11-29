@@ -38,6 +38,8 @@ import { locationText, readLocation } from '../services/psgc.ts';
 import { canSeeRequirementFiles, requirementsPayload } from './requirements.ts';
 import { accountAuditValues, cleanOptionalPhone } from '../services/credentials.ts';
 import { inviteAccount, inviteDelivery } from '../services/accounts.ts';
+import { activateFromInvite } from './redesign.ts';
+import { STAGE_INFO, type Stage } from '../services/redesign/stages.ts';
 
 export const applicantRoutes = new Hono<AppEnv>();
 
@@ -313,13 +315,13 @@ applicantRoutes.get('/applicants/application-detail', viewers, async (c) => {
     const rejection = a.status === 'rejected' ? a.rejection : null;
     data.push({
       id: a.id, applicant_code: a.applicant_code, lead: a.inquiry_id && a.lead_code ? { id: a.inquiry_id, lead_code: a.lead_code } : null,
-      full_name: a.full_name, email: a.email, phone: a.phone, status: a.status, status_label: stageLabel(a.status),
+      full_name: a.full_name, email: a.email, phone: a.phone, status: a.status, status_label: a.stage ? STAGE_INFO[a.stage as Stage]?.label ?? stageLabel(a.status) : stageLabel(a.status),
       assigned_sales: a.assigned_sales ?? null,
       ...applicantMonitor(a),
       follow_up: followUpView(a),
       rejected_on: a.rejected_at ? iso(a.rejected_at) : null,
       business_name: business, location: a.location_name, brand: a.brand_name, application_date: a.application_date,
-      approved_at: iso(a.approved_at), updated_at: iso(a.updated_at), step: stepIndex < 0 ? null : stepIndex + 1, step_total: steps.length,
+      approved_at: iso(a.approved_at), updated_at: iso(a.updated_at), step: a.stage ? (STAGE_INFO[a.stage as Stage]?.number ?? 7) : stepIndex < 0 ? null : stepIndex + 1, step_total: a.stage ? 7 : steps.length,
       ...(await (async () => { const p = await paymentProgress(db, a.id); return { payments_verified: p.verified, payments_required: p.required }; })()),
       rejected_at: iso(a.rejected_at) ?? iso(rejection?.created_at),
       rejected_by: rejection?.by ?? null,
@@ -1305,6 +1307,17 @@ applicantRoutes.post('/applicants/:applicant/portal-user', admin, async (c) => {
 export async function activateAcceptedFranchisee(c: Context<AppEnv>, tx: Db, user: Row): Promise<void> {
   const [a] = await tx.query(`select * from applicants where user_id = $1 for update`, [user.id]);
   if (!a) return;
+  // Redesigned flow: Branch Account & Activation -> Active franchisee, branch made from the approved site.
+  // (Only an invite sent from the redesigned stage 7 — franchisees.invite_sent_at — takes this path.)
+  const [v2Invite] = a.stage === 'activation' ? await tx.query(`select 1 from franchisees where applicant_id = $1 and invite_sent_at is not null limit 1`, [a.id]) : [];
+  if (v2Invite) {
+    const [f] = await tx.query(`select * from franchisees where applicant_id = $1 limit 1`, [a.id]);
+    const row = f ? await updateRow(tx, 'franchisees', f.id, { user_id: user.id, franchise_status: 'active' })
+      : await insertRow(tx, 'franchisees', { applicant_id: a.id, business_name: a.full_name, approval_date: manilaToday(), user_id: user.id, franchise_status: 'active' });
+    await activateFromInvite(tx, a.id, user.invited_by_user_id ?? null);
+    await provisionBranch(tx, row!.id);
+    return;
+  }
   const [actor] = await tx.query(
     `select u.*, to_jsonb(r) as role from users u join roles r on r.id = u.role_id
      where (u.id = $1 or r.name = 'admin') and r.name = 'admin' and u.account_status = 'active' order by (u.id = $1) desc, u.id limit 1`,

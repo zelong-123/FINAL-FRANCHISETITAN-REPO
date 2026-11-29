@@ -25,7 +25,9 @@ import { branchRoutes } from './routes/branches.ts';
 import { profitTrackRoutes } from './routes/profittrack.ts';
 import { forecastRoutes } from './routes/estimatedRequirement.ts';
 import { analyticsRoutes } from './routes/analytics.ts';
-import { locationReference } from './services/psgc.ts';
+import { barangaysOf, locationReference } from './services/psgc.ts';
+import { redesignRoutes } from './routes/redesign.ts';
+import { publicRoutes } from './routes/publicRoutes.ts';
 import { BUILD } from './build-info.ts';
 import { loadScheduleLimits } from './services/schedule/settings.ts';
 
@@ -60,6 +62,12 @@ export function createApp(deps: Deps, allowedOrigins: string[] = ['*']) {
 
   // auth/login is public; authRoutes authenticates everything after it.
   app.route('/auth', authRoutes);
+
+  // No sign-in: the public inquiry form and the Applicant link (rules inside routes/publicRoutes.ts).
+  app.route('/', publicRoutes);
+
+  for (const path of ['/pipeline', '/pipeline/*']) app.use(path, authenticate);
+  app.route('/', redesignRoutes);
 
   app.use('/chat/*', authenticate);
   app.route('/chat', chatRoutes);
@@ -122,6 +130,11 @@ export function createApp(deps: Deps, allowedOrigins: string[] = ['*']) {
     return ok(c, await locationReference(deps.db));
   });
 
+  app.get('/ph-locations/:city/barangays', authenticate, async (c) => {
+    c.header('Cache-Control', 'private, max-age=86400');
+    return ok(c, await barangaysOf(deps.db, c.req.param('city')));
+  });
+
   app.get('/pipeline-config', authenticate, (c) => ok(c, {
     ...PIPELINE,
     role: roleName(c),
@@ -139,7 +152,9 @@ export function createApp(deps: Deps, allowedOrigins: string[] = ['*']) {
       concat_ws(':', (select coalesce(max(id), 0) from applicants), (select count(*) from applicants), coalesce((select max(updated_at)::text from applicants), ''),
         (select coalesce(max(id), 0) from payments), coalesce((select max(updated_at)::text from payments), ''),
         (select coalesce(max(id), 0) from applicant_stage_histories), coalesce((select max(updated_at)::text from applicant_requirements), ''),
-        coalesce((select max(updated_at)::text from activity_schedules), '')) as applicant_version,
+        coalesce((select max(updated_at)::text from activity_schedules), ''), (select coalesce(max(id), 0) from signed_documents),
+        coalesce((select max(updated_at)::text from applicant_stage_submissions), ''), coalesce((select max(updated_at)::text from application_forms), ''),
+        (select coalesce(max(id), 0) from applicant_links), (select coalesce(max(id), 0) from follow_ups)) as applicant_version,
       concat_ws(':', (select coalesce(max(id), 0) from franchise_inquiries), (select count(*) from franchise_inquiries),
         coalesce((select max(updated_at)::text from franchise_inquiries), ''), (select coalesce(max(id), 0) from follow_ups)) as inquiry_version,
       concat_ws(':', (select coalesce(max(id), 0) from profittrack_operations), coalesce((select max(updated_at)::text from profittrack_production_batches), ''),

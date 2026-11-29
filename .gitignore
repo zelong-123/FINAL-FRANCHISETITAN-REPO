@@ -38,3 +38,6 @@ import-report*.json
 backup/
 
 backup/
+
+# npm pack leftovers (e.g. the PSGC package used to build the barangay migration)
+*.tgz

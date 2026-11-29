@@ -5,7 +5,7 @@ export const routeTitles = {
   '/logistics-dashboard': ['Logistics dashboard', 'Inventory and fulfillment'],
   '/franchisee-dashboard': ['Franchise dashboard', 'Your application and supply activity'],
   '/inquiries': ['Leads & inquiries', 'Marketing and sales pipeline'],
-  '/applicants': ['Applicant pipeline', 'Candidate progress and approvals'],
+  '/applicants': ['Applicant monitoring', 'Candidate progress and approvals'],
   '/activities': ['Activities & schedules', 'Orientations, training, and events'],
   '/users': ['User management', 'Accounts and role-based access'],
   '/admin-settings': ['Admin settings', 'Archive and restore records'],
@@ -33,17 +33,30 @@ export const routeTabs = {
   },
   '/activities': {
     param: 'view',
-    defaultKey: 'table',
-    labels: { table: 'Table', 'master-schedule': 'Master Schedule' },
+    defaultKey: 'pipeline',
+    labels: { 'master-schedule': 'Master schedule' },
   },
 };
 
+// The redesigned pages keep the older views under /older and records under /:id; they share
+// the parent page's title so the breadcrumb always names the page the tabs belong to.
+const routeAliases = [
+  [/^\/applicants\/older$/, '/applicants'],
+  [/^\/applicants\/\d+$/, '/applicants', 'Applicant record'],
+  [/^\/activities\/older$/, '/activities'],
+];
+function resolveRoute(pathname) {
+  for (const [pattern, base, crumb] of routeAliases) if (pattern.test(pathname)) return { base, crumb };
+  return { base: pathname, crumb: null };
+}
+
 export function getRouteTitle(pathname) {
-  return routeTitles[pathname] || ['Herald workspace', 'Franchise operations'];
+  return routeTitles[resolveRoute(pathname).base] || ['Herald workspace', 'Franchise operations'];
 }
 
 /** Breadcrumb trail, e.g. [{ label: 'Analytics and Forecasting', path: '/estimated-requirement' }, { label: 'Network requirement' }]. */
-export function getBreadcrumbs(pathname, search = '') {
+export function getBreadcrumbs(rawPathname, search = '') {
+  const { base: pathname, crumb } = resolveRoute(rawPathname);
   const trail = [];
   let current = pathname;
   while (current && routeTitles[current]) {
@@ -51,6 +64,11 @@ export function getBreadcrumbs(pathname, search = '') {
     current = routeParents[current];
   }
   if (trail.length === 0) trail.push({ label: 'Herald workspace', path: null });
+  if (crumb) {
+    trail[trail.length - 1] = { label: trail[trail.length - 1].label, path: pathname };
+    trail.push({ label: crumb });
+    return trail;
+  }
   const sub = routeTabs[pathname];
   const requested = sub ? new URLSearchParams(search).get(sub.param) : null;
   const key = sub && sub.labels[requested] ? requested : sub?.defaultKey;

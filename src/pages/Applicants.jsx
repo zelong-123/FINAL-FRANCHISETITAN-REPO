@@ -37,6 +37,7 @@ import RecordCode from '../components/RecordCode';
 import { RECORD_FOLDERS } from '../lib/recordFolders';
 import { loiHalves, qualificationFill } from '../lib/stepperProgress';
 import { brandColor } from '../lib/brandColors';
+import SectionTabs from '../components/redesign/SectionTabs';
 
 const statuses = [
   'converted', 'qualified', 'scheduled', 'loi_submitted',
@@ -2728,6 +2729,12 @@ export default function Applicants() {
   const requestedTab = searchParams.get('tab');
   const tab = TABS.some((item) => item.key === requestedTab) ? requestedTab : 'pipeline';
   const setTab = (next) => setSearchParams(next === 'pipeline' ? {} : { tab: next });
+  // The old pipeline table is gone: only a record opened from Applicant monitoring (e.g. the
+  // Payment Record) lands here without a tab, and closing it goes back to that record.
+  const openedFrom = useRef(location.state?.focusApplicantId ?? null);
+  useEffect(() => {
+    if (!requestedTab && !openedFrom.current) navigate('/applicants', { replace: true });
+  }, [requestedTab]); // eslint-disable-line react-hooks/exhaustive-deps
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('');
@@ -2938,6 +2945,7 @@ export default function Applicants() {
   const hasChanges = Boolean(draft && baseline && JSON.stringify(draft) !== baseline);
 
   const closeEditor = () => {
+    if (openedFrom.current && !requestedTab) { navigate(`/applicants/${openedFrom.current}`); return; }
     setEditing(null);
     setDraft(null);
     setBaseline(null);
@@ -3586,6 +3594,8 @@ export default function Applicants() {
   const activeStatuses = tab === 'pipeline' ? statuses : [];
 
   const switchTab = (next) => {
+    // The redesigned Applicant monitoring is the Pipeline now; this page keeps the other views.
+    if (next === 'pipeline') { navigate('/applicants'); return; }
     setTab(next);
     setPage(1);
     setStatus('');
@@ -3947,6 +3957,10 @@ export default function Applicants() {
   return (
     <div className="page-container w-full m-[0_auto] p-[clamp(10px,_1.2vw,_16px)] max-[861px]:later:p-[22px_17px_30px] [--sr-accent:var(--accent,_#2f7de1)] [--sr-accent-soft:rgba(47,_125,_225,_0.18)] [--sr-text:var(--text,_#f4f4f5)] [--sr-muted:var(--text-muted,_#a1a1aa)] [--sr-border:var(--border,_#2e2e33)] [--sr-border-strong:var(--border-strong,_#3f3f46)] [--sr-surface-hover:var(--surface-hover,_rgba(255,_255,_255,_0.04))] [--sr-danger:var(--danger-text,_#f87171)] [--sr-success:var(--success-text,_#4ade80)] [--sr-todo:#3a3a40] applicant-pipeline-page later-6:[&.page-container]:flex! [&.page-container]:flex-col! [&.page-container]:justify-start! [&.page-container]:gap-3! [&.page-container]:pt-[14px]! later-7:[&>:empty]:hidden! [&_.unified-toolbar-container]:m-0 [&_.data-panel]:m-0 [&_.table-wrap_th]:text-[11px] [&_.table-wrap_th]:tracking-[.08em] [&_.data-panel_.table-wrap_table_tbody_tr[data-applicant-id]_td]:h-[62px] [&_.data-panel_.table-wrap_table_tbody_tr[data-applicant-id]_td:nth-child(2)]:text-[16px]! [&_.data-panel_.table-wrap_table_tbody_tr[data-applicant-id]_td:nth-child(2)_small]:text-[10px]! [&_.data-panel_.table-wrap_table_tbody_tr[data-applicant-id]_td:nth-child(2)_small]:text-[#8b93a5]! [&_.data-panel_.table-wrap_table_tbody_tr[data-applicant-id]_.row-actions]:flex [&_.data-panel_.table-wrap_table_tbody_tr[data-applicant-id]_.row-actions]:items-center [&_.data-panel_.table-wrap_table_tbody_tr[data-applicant-id]_.row-actions]:gap-2 [&_.data-panel_.table-wrap_table_tbody_tr[data-applicant-id]_.row-actions]:flex-wrap [&_.data-panel_.table-wrap_table_tbody_tr[data-applicant-id]_.row-actions_button]:min-h-[30px] [&_.data-panel_.table-wrap_table_tbody_tr[data-applicant-id]_.row-actions_button]:p-[6px_11px] [&_.data-panel_.table-wrap_table_tbody_tr[data-applicant-id]_.row-actions_button]:border [&_.data-panel_.table-wrap_table_tbody_tr[data-applicant-id]_.row-actions_button]:border-[#2c3549] [&_.data-panel_.table-wrap_table_tbody_tr[data-applicant-id]_.row-actions_button]:rounded-[8px] [&_.data-panel_.table-wrap_table_tbody_tr[data-applicant-id]_.row-actions_button]:[background:#111827] [&_.data-panel_.table-wrap_table_tbody_tr[data-applicant-id]_.row-actions_button]:text-[#e7ebf5] [&_.data-panel_.table-wrap_table_tbody_tr[data-applicant-id]_.row-actions_button]:[box-shadow:none] [&_.data-panel_.table-wrap_table_tbody_tr[data-applicant-id]_.row-actions_button]:text-[12px] [&_.data-panel_.table-wrap_table_tbody_tr[data-applicant-id]_.row-actions_button]:font-[600] [&_.data-panel_.table-wrap_table_tbody_tr[data-applicant-id]_.row-actions_button:hover:not(:disabled)]:border-[#4b477d] [&_.data-panel_.table-wrap_table_tbody_tr[data-applicant-id]_.row-actions_button:hover:not(:disabled)]:[background:#1a2133] [&_.data-panel_.table-wrap_table_tbody_tr[data-applicant-id]_.row-actions_button:hover:not(:disabled)]:text-[#f5f4ff] [&_.data-panel_.table-wrap_table_tbody_td]:text-[12px] [&_.data-panel_.table-wrap_table_tbody_td]:leading-[1.5] [&_.data-panel_.table-wrap_table_tbody_td]:pt-3 [&_.data-panel_.table-wrap_table_tbody_td]:pb-3 [&_.data-panel_.table-wrap_table_tbody_td_strong]:text-[13px] [&_.data-panel_.table-wrap_table_tbody_td_small]:text-[11px]">
       <PageHeader title="Applicant pipeline" />
+      <div className="flex flex-col gap-1 mb-3">
+        <h1 className="m-0 text-[26px] font-extrabold text-text uppercase tracking-[.02em]">{{ franchisees: 'Franchisees', archived: 'Archive', detail: 'Application Detail' }[tab] ?? 'Applicant record'}</h1>
+      </div>
+      <div className="mb-4"><SectionTabs set="applicants" /></div>
       <Notice type="success">{success}</Notice>
       <Notice type="error">{actionError || remote.error}</Notice>
 
@@ -4010,23 +4024,7 @@ export default function Applicants() {
 
       {/* Unified toolbar: view tabs, search and the status filter share one box. */}
       <div className="unified-toolbar-container flex items-center flex-nowrap gap-[10px] w-full [box-sizing:border-box] m-0 p-[10px_14px] border border-[#252b3b] rounded-[14px] [background:#101421] light:border-line light:[background:var(--panel)] max-[721px]:later:flex-wrap max-[721px]:later:gap-2 max-[721px]:later:p-[8px_10px] max-[721px]:later:rounded-[12px] [.activities-page_&]:m-0">
-        <div className="flex items-center flex-[0_1_auto] min-w-0 gap-[2px] p-1 overflow-x-auto border border-[#1f2638] rounded-[10px] [background:#0b0f19] light:border-line light:[background:var(--panel-2)] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [&>button]:flex-[0_0_auto] [&>button]:inline-flex [&>button]:items-center [&>button]:justify-center [&>button]:gap-[7px] [&>button]:min-h-[34px] [&>button]:p-[7px_15px] later-2:[&>button]:border later-2:[&>button]:border-transparent later-2:[&>button]:rounded-[8px] [&>button]:[background:transparent] [&>button]:text-[#8a94a6] light:[&>button]:text-muted [&>button]:[font-family:inherit] [&>button]:[font-style:inherit] later-2:[&>button]:text-[13px] later-2:[&>button]:font-[600] later:[&>button]:leading-[1.2] [&>button]:whitespace-nowrap later:[&>button]:cursor-pointer [&>button]:[transition:background_.15s_ease,_color_.15s_ease,_border-color_.15s_ease] [&>button:hover:not(.active):not([aria-selected='true'])]:text-[#d7ddf5] light:[&>button:hover:not(.active):not([aria-selected='true'])]:text-text [&>button:hover:not(.active):not([aria-selected='true'])]:[background:rgba(255,_255,_255,_.04)] [&>button:hover:not(.active):not([aria-selected='true'])]:border-transparent [&>button.active]:[background:#252e42] light:[&>button.active]:[background:var(--active)] [&>button.active]:text-[#fff] light:[&>button.active]:text-accent-text [&>button.active]:font-[600] [&>button.active]:border-transparent [&>button.active]:[box-shadow:none] later:[&>button[aria-selected='true']]:[background:#252e42] [&>button[aria-selected='true']]:text-[#fff] [&>button[aria-selected='true']]:font-[600] [&>button[aria-selected='true']]:border-transparent [&>button[aria-selected='true']]:[box-shadow:none] later:[&>button:focus-visible]:[outline:2px_solid_#8175ff] later:[&>button:focus-visible]:[outline-offset:2px] [&>button_svg]:flex-[0_0_auto] [&>button_svg]:text-[12px] max-[721px]:later:flex-[1_1_100%]" role="tablist" aria-label="Applicant views">
-          {TABS
-            .filter((item) => item.key !== 'archived' || can(role, 'applicants.view_archived'))
-            .filter((item) => item.key !== 'detail' || role !== 'franchisee')
-            .map((item) => (
-            <button
-              key={item.key}
-              type="button"
-              role="tab"
-              aria-selected={tab === item.key}
-              className={tab === item.key ? 'active [&.branch-selector-card]:border-[color:color-mix(in_srgb,_var(--accent)_46%,_var(--border))] [&.branch-selector-card]:[background:linear-gradient(145deg,_color-mix(in_srgb,_var(--accent)_7%,_var(--panel)),_var(--panel))] [&.branch-selector-card]:[box-shadow:0_0_0_3px_color-mix(in_srgb,_var(--accent)_8%,_transparent),_var(--shadow-md)] [&.duration-preset]:text-accent-text [&.duration-preset]:border-[color:color-mix(in_srgb,_var(--accent)_42%,_transparent)] [&.duration-preset]:[background:var(--active)] [&.inventory-chip]:text-[#fff] [&.inventory-chip]:border-transparent [&.inventory-chip]:[background:linear-gradient(135deg,_var(--accent),_var(--accent-2))] [&.inventory-chip]:[box-shadow:0_8px_18px_color-mix(in_srgb,_var(--accent)_26%,_transparent)] [.ap-tabs_&.ap-tab]:[background:rgba(123,_136,_255,_.18)] [.ap-tabs_&.ap-tab]:text-[#aeb6ff] [.ap-tabs_&.ap-tab]:border-transparent [.ap-tabs_&.ap-tab]:[box-shadow:none]' : ''}
-              onClick={() => switchTab(item.key)}
-            >
-              {item.label}
-            </button>
-          ))}
-        </div>
+        {/* The view tabs moved above the page (SectionTabs), shared with the redesigned Pipeline. */}
 
         <div className="flex-[1_1_160px] min-w-[120px] flex [&_input]:flex-[1_1_auto] [&_input]:w-full [&_input]:min-w-0 [&_input]:h-[44px] [&_input]:[box-sizing:border-box] [&_input]:p-[0_14px] [&_input]:border [&_input]:border-input-line [&_input]:rounded-[10px] [&_input]:[outline:none] [&_input]:text-text [&_input]:[background:var(--input-bg)] [&_input]:text-[13px] [&_input]:[transition:border-color_.18s_ease,_box-shadow_.18s_ease,_background_.18s_ease] [&_input::placeholder]:text-placeholder light:[&_input]:[background:#fff] light:[&_input]:text-[#172033] [&_input:hover]:border-line-strong later:[&_input:focus]:border-accent [&_input:focus]:[box-shadow:0_0_0_4px_color-mix(in_srgb,_var(--accent)_11%,_transparent)] [&_input:focus]:[background:var(--input-focus-bg)] max-[721px]:later:flex-[1_1_100%] max-[721px]:later:[&_input]:h-[42px]">
           <input
