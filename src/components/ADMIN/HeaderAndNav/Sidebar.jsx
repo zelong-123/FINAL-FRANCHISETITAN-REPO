@@ -11,7 +11,7 @@ import { Modal } from '../../ApiUi';
    shared with the dashboard renderer, so no stray nav item can appear for a
    role that does not own the module. */
 
-export default function Sidebar({ isCollapsed, setIsCollapsed, onNavigate, unreadByPath = {}, blueByPath = {}, countByPath = {} }) {
+export default function Sidebar({ isCollapsed, setIsCollapsed, onNavigate, unreadByPath = {}, blueByPath = {}, countByPath = {}, taskByPath = {} }) {
   const { role, logout } = useAuth();
   const navigate = useNavigate();
   // A section with no items is never rendered (no empty header).
@@ -53,7 +53,9 @@ export default function Sidebar({ isCollapsed, setIsCollapsed, onNavigate, unrea
                   {(countByPath[path] || 0) > 0 && (
                     <span className="flex-[0_0_auto] min-w-[20px] h-[20px] ml-auto p-[0_6px] inline-grid place-items-center rounded-[999px] text-[#fff] [background:#e5484d] text-[10px] font-[800]" aria-label={`${countByPath[path]} new stock alerts`}>{countByPath[path]}</span>
                   )}
-                  {(unreadByPath[path] || 0) > 0
+                  {path in taskByPath ? (taskByPath[path] > 0 && (
+                    <span className="flex-[0_0_auto] min-w-[20px] h-[20px] ml-auto p-[0_6px] inline-grid place-items-center rounded-[999px] text-[#fff] [background:#3b82f6] [box-shadow:0_0_0_3px_rgba(59,_130,_246,_.18)] text-[10px] font-[800]" aria-label={`${taskByPath[path]} waiting on you`} title={`${taskByPath[path]} waiting on you`}>{taskByPath[path] > 99 ? '99+' : taskByPath[path]}</span>
+                  )) : (unreadByPath[path] || 0) > 0
                     ? <span className="flex-[0_0_auto] w-[7px] h-[7px] ml-auto rounded-[50%] [background:#e5484d] [box-shadow:0_0_0_3px_rgba(229,_72,_77,_.14)] [&.is-blue]:[background:#3b82f6] [&.is-blue]:[box-shadow:0_0_0_3px_rgba(59,_130,_246,_.18)]" aria-label={`${unreadByPath[path]} unread`} />
                     : (blueByPath[path] || 0) > 0 && <span className="flex-[0_0_auto] w-[7px] h-[7px] ml-auto rounded-[50%] [background:#e5484d] [box-shadow:0_0_0_3px_rgba(229,_72,_77,_.14)] [&.is-blue]:[background:#3b82f6] [&.is-blue]:[box-shadow:0_0_0_3px_rgba(59,_130,_246,_.18)] is-blue" aria-label={`${blueByPath[path]} activity update(s)`} />}
                 </NavLink>

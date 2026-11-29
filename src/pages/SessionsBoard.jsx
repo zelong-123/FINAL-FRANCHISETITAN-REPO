@@ -10,7 +10,8 @@ import { api, firstValidationMessage } from '../lib/api';
 import useRemote from '../lib/useRemote';
 import { useAuth } from '../context/AuthContext';
 import { LoadingState, Notice } from '../components/ApiUi';
-import { Button, Chip, Pager, SectionTitle, fmtDateTime, usePaged } from '../components/redesign/ui';
+import { Button, Chip, MetricCard, Pager, SectionTitle, fmtDateTime, usePaged } from '../components/redesign/ui';
+import { FaCalendarDay, FaClipboardList, FaClock, FaHourglassHalf, FaTriangleExclamation } from 'react-icons/fa6';
 
 const TYPE_COLOR = { orientation: '#818cf8', training: '#f472b6' };
 const STATUS_STYLE = {
@@ -71,11 +72,11 @@ export default function SessionsBoard() {
   useEffect(() => { const onKey = (e) => { if (e.key === 'Escape') setPicked(null); }; window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey); }, []);
   const c = data?.counts;
   const queues = c ? [
-    { key: 'Needs log', label: 'Needs log', count: c.needs_log, hint: 'Ended, attendance not logged', color: '#d97706' },
-    { key: 'Log overdue', label: 'Log overdue', count: c.overdue, hint: '24 h+ since the end, no log', color: '#ef4444' },
-    { key: 'today', label: 'Today', count: c.today, hint: 'Sessions today', color: '#0ea5e9' },
-    { key: 'Waiting for Admin', label: 'Waiting for Admin', count: c.waiting_admin, hint: 'Logged, to verify', color: '#6366f1' },
-    { key: 'Awaiting approval', label: 'Awaiting approval', count: c.awaiting_approval ?? 0, hint: 'Booked by Sales, Admin approves', color: '#a855f7' },
+    { key: 'Needs log', icon: FaClipboardList, label: 'Needs log', count: c.needs_log, hint: 'Ended, attendance not logged', color: '#d97706' },
+    { key: 'Log overdue', icon: FaTriangleExclamation, label: 'Log overdue', count: c.overdue, hint: '24 h+ since the end, no log', color: '#ef4444' },
+    { key: 'today', icon: FaCalendarDay, label: 'Today', count: c.today, hint: 'Sessions today', color: '#0ea5e9' },
+    { key: 'Waiting for Admin', icon: FaClock, label: 'Waiting for Admin', count: c.waiting_admin, hint: 'Logged, to verify', color: '#6366f1' },
+    { key: 'Awaiting approval', icon: FaHourglassHalf, label: 'Awaiting approval', count: c.awaiting_approval ?? 0, hint: 'Booked by Sales, Admin approves', color: '#a855f7' },
   ] : [];
   const dot = (c?.needs_log ?? 0) + (c?.overdue ?? 0);
 
@@ -90,14 +91,9 @@ export default function SessionsBoard() {
       </div>
       <SectionTabs set="activities" extra={{ Pipeline: dot }} />
 
-      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
-        {queues.map((x) => (
-          <button key={x.key} type="button" onClick={() => setQueue(queue === x.key ? '' : x.key)}
-            className={`text-left p-[14px_16px] rounded-[14px] border bg-panel cursor-pointer flex flex-col gap-1 ${queue === x.key ? 'border-[#6366f1] ring-2 ring-[#6366f1]/30' : 'border-line'}`}>
-            <span className="text-[12px] text-muted font-semibold">{x.label}</span><span className="text-[28px] font-extrabold" style={{ color: x.color }}>{x.count}</span><span className="text-[12px] text-muted">{x.hint}</span>
-          </button>
-        ))}
-      </div>
+      <section aria-label="Session summary" className="flex flex-wrap gap-[10px]">
+        {queues.map((x) => <MetricCard key={x.key} icon={x.icon} label={x.label} count={x.count} color={x.color} hint={x.hint} on={queue === x.key} onClick={() => setQueue(queue === x.key ? '' : x.key)} />)}
+      </section>
 
       <div className="flex gap-[6px] flex-wrap">
         {[['all', 'All', 'var(--muted)'], ['orientation', 'Orientation & Tasting', TYPE_COLOR.orientation], ['training', 'Crew training', TYPE_COLOR.training]].map(([k, l, col]) => (

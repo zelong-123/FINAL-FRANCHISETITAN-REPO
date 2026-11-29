@@ -8,7 +8,8 @@ import { api } from '../lib/api';
 import useRemote from '../lib/useRemote';
 import { useAuth } from '../context/AuthContext';
 import { LoadingState, Notice } from '../components/ApiUi';
-import { Button, Card, Chip, Dot, Pager, SectionTitle, StageBar, WaitingChip, usePaged } from '../components/redesign/ui';
+import { Button, Card, Chip, Dot, MetricCard, Pager, SectionTitle, StageBar, WaitingChip, usePaged } from '../components/redesign/ui';
+import { FaCalendarDay, FaCircleExclamation, FaTriangleExclamation, FaUserClock } from 'react-icons/fa6';
 
 const FLAG = { Overdue: 'text-[#d97706]', Stalled: 'text-[#ef4444]' };
 
@@ -43,10 +44,10 @@ export default function PipelineApplicants() {
   const setView = (v) => { setPicked(null); setParams(v === 'board' ? { view: 'board' } : {}); };
 
   const queues = q ? [
-    { label: `Waiting on me (${q.me})`, count: q.waiting_on_me, hint: q.me === 'Admin' ? 'Stages to review, branches to create' : 'Stages to fill in and submit', color: '#6366f1', on: waiting === q.me, pick: () => setWaiting(waiting === q.me ? '' : q.me) },
-    { label: 'Overdue', count: q.overdue, hint: `${data.thresholds.overdue_days}+ days without a Sales update`, color: '#d97706', on: flag === 'overdue', pick: () => setFlag(flag === 'overdue' ? '' : 'overdue') },
-    { label: 'Stalled', count: q.stalled, hint: `${data.thresholds.stalled_days}+ days: needs Admin`, color: '#ef4444', on: flag === 'stalled', pick: () => setFlag(flag === 'stalled' ? '' : 'stalled') },
-    { label: 'Sessions today', count: q.sessions_today, hint: q.sessions_list || 'None booked today', color: '#0ea5e9', on: false, pick: () => navigate('/activities') },
+    { icon: FaUserClock, label: `Waiting on me (${q.me})`, count: q.waiting_on_me, hint: q.me === 'Admin' ? 'Stages to review, branches to create' : 'Stages to fill in and submit', color: '#6366f1', on: waiting === q.me, pick: () => setWaiting(waiting === q.me ? '' : q.me) },
+    { icon: FaTriangleExclamation, label: 'Overdue', count: q.overdue, hint: `${data.thresholds.overdue_days}+ days without a Sales update`, color: '#d97706', on: flag === 'overdue', pick: () => setFlag(flag === 'overdue' ? '' : 'overdue') },
+    { icon: FaCircleExclamation, label: 'Stalled', count: q.stalled, hint: `${data.thresholds.stalled_days}+ days: needs Admin`, color: '#ef4444', on: flag === 'stalled', pick: () => setFlag(flag === 'stalled' ? '' : 'stalled') },
+    { icon: FaCalendarDay, label: 'Sessions today', count: q.sessions_today, hint: q.sessions_list || 'None booked today', color: '#0ea5e9', on: false, pick: () => navigate('/activities') },
   ] : [];
 
   return (
@@ -64,16 +65,9 @@ export default function PipelineApplicants() {
       </div>
       <SectionTabs set="applicants" />
 
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        {queues.map((x) => (
-          <button key={x.label} type="button" onClick={x.pick}
-            className={`text-left p-[14px_16px] rounded-[14px] border bg-panel cursor-pointer flex flex-col gap-1 min-h-[84px] ${x.on ? 'border-[#6366f1] ring-2 ring-[#6366f1]/30' : 'border-line'}`}>
-            <span className="text-[12px] text-muted font-semibold">{x.label}</span>
-            <span className="text-[28px] font-extrabold" style={{ color: x.color }}>{x.count}</span>
-            <span className="text-[12px] text-muted">{x.hint}</span>
-          </button>
-        ))}
-      </div>
+      <section aria-label="Applicant summary" className="flex flex-wrap gap-[10px]">
+        {queues.map((x) => <MetricCard key={x.label} icon={x.icon} label={x.label} count={x.count} color={x.color} hint={x.hint} on={x.on} onClick={x.pick} />)}
+      </section>
 
       {!board && <div className="flex gap-[6px] flex-wrap border-b border-line pb-[10px]" role="tablist" aria-label="Stages">
         {[{ key: 'all', short: 'All' }, ...(data?.stages ?? [])].map((s) => {

@@ -247,3 +247,11 @@ test('settings: Admin publishes a new LOI version; documents already signed keep
   const rules = await call('PUT', '/pipeline/settings/rules', { token: admin, body: { link_expiry_days: 5, otp_minutes: 10, otp_max_tries: 5, brands: [{ id: brand.id, min_floor_area_sqm: 4 }] } });
   assert.equal(rules.status, 200, JSON.stringify(rules.json));
 });
+
+test('nav counts: the blue numbers on Inquiries, Applicants and Activities', async () => {
+  for (const token of [admin, marketing]) {
+    const res = await call('GET', '/pipeline/nav-counts', { token });
+    assert.equal(res.status, 200, JSON.stringify(res.json));
+    for (const key of ['inquiries', 'applicants', 'activities']) assert.equal(typeof res.json.data[key], 'number');
+  }
+});

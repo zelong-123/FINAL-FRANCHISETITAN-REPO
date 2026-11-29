@@ -21,6 +21,8 @@ export default function AppShell() {
   const { role } = useAuth();
   // New stock alerts (Low + Critical) on the Branches item: same source as the Branches cards.
   const [countByPath, setCountByPath] = useState({});
+  // Blue numbers (Inquiries, Applicants, Activities): items waiting on this user.
+  const [taskByPath, setTaskByPath] = useState({});
 
   // Red dots on module tabs: unread notifications grouped by the page they open.
   // The same effect also listens for the Header bell's instant
@@ -42,13 +44,13 @@ export default function AppShell() {
       } catch {
         // Keep the last known dots when the poll fails.
       }
-      if (['admin', 'sales'].includes(role)) {
-        // Red count on Activities: sessions that ended without a Sales log (Needs log + Log overdue).
+      if (['admin', 'sales', 'marketing'].includes(role)) {
+        // Blue numbers on Inquiries, Applicants and Activities: work waiting on this user.
         try {
-          const s = await api.get('/pipeline/sessions/summary');
-          setCountByPath((m) => ({ ...m, '/activities': Number(s.data?.needs_log || 0) }));
+          const n = (await api.get('/pipeline/nav-counts')).data ?? {};
+          setTaskByPath({ '/inquiries': Number(n.inquiries || 0), '/applicants': Number(n.applicants || 0), '/activities': Number(n.activities || 0) });
         } catch {
-          // Keep the last known badge.
+          // Keep the last known badges.
         }
       }
       if (['admin', 'logistics'].includes(role)) {
@@ -116,6 +118,7 @@ export default function AppShell() {
         unreadByPath={unreadByPath}
         blueByPath={blueByPath}
         countByPath={countByPath}
+        taskByPath={taskByPath}
       />
       <button
         className="hidden max-[861px]:fixed max-[861px]:inset-0 max-[861px]:z-45 max-[861px]:later:block max-[861px]:[visibility:hidden] max-[861px]:opacity-[0] max-[861px]:border-0 max-[861px]:[background:rgba(3,_6,_14,_.56)] max-[861px]:[backdrop-filter:blur(4px)] max-[861px]:[transition:opacity_.24s_ease,_visibility_.24s_ease] max-[861px]:[.mobile-sidebar-open_&]:[visibility:visible] max-[861px]:[.mobile-sidebar-open_&]:opacity-[1]"

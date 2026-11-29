@@ -405,6 +405,33 @@ redesignRoutes.get('/pipeline/sessions/summary', staff, async (c) => {
   return ok(c, { needs_log: rows.filter((r) => ['Needs log', 'Log overdue'].includes(r.live_status)).length });
 });
 
+/** The blue numbers on the Inquiries, Applicants and Activities nav items: work waiting on this user. */
+redesignRoutes.get('/pipeline/nav-counts', role('admin', 'sales', 'marketing'), async (c) => {
+  const { db } = c.get('deps');
+  const who = roleName(c);
+  const me = c.get('user').id;
+  const counts: Row = { inquiries: 0, applicants: 0, activities: 0 };
+  if (who === 'admin') {
+    counts.inquiries = (await db.query(`select count(*)::int as n from franchise_inquiries where archived_at is null and status = 'endorsed'
+      and not exists (select 1 from applicants a where a.inquiry_id = franchise_inquiries.id)`))[0].n;
+  } else if (who === 'marketing') {
+    counts.inquiries = (await db.query(`select count(*)::int as n from franchise_inquiries i where i.archived_at is null and i.status = 'new'
+      and (i.submitted_via = 'form' or i.encoded_by_user_id = $1)`, [me]))[0].n;
+  }
+  if (who !== 'marketing') {
+    const params: unknown[] = [];
+    let mine = '';
+    if (who === 'sales') { params.push(me); mine = `and a.assigned_sales_user_id = $1`; }
+    const rows = await db.query(`${LIST_SQL} where a.archived_at is null and a.status <> 'rejected' and coalesce(a.stage, '') <> 'active' ${mine}`, params);
+    const thresholds = await followUpSettings(db);
+    const mine2 = who === 'admin' ? 'Admin' : 'Sales';
+    for (const a of rows) if ((await summary(db, a, thresholds)).waiting_on === mine2) counts.applicants += 1;
+    counts.activities = (await sessionRows(c)).filter((r) => ['Needs log', 'Log overdue'].includes(r.live_status)
+      || (who === 'admin' && ['Waiting for Admin', 'Awaiting approval'].includes(r.live_status))).length;
+  }
+  return ok(c, counts);
+});
+
 /** Active Sales users, for Marketing's Endorse picker and Admin's Create applicant. */
 redesignRoutes.get('/pipeline/sales-users', role('admin', 'marketing'), async (c) => ok(c, await c.get('deps').db.query(
   `select u.id, u.full_name, (select count(*)::int from applicants a where a.assigned_sales_user_id = u.id and a.archived_at is null and coalesce(a.stage, '') <> 'active') as open_applicants

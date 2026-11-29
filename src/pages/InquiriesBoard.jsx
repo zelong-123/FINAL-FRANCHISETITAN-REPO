@@ -7,7 +7,8 @@ import { api, firstValidationMessage } from '../lib/api';
 import useRemote from '../lib/useRemote';
 import { useAuth } from '../context/AuthContext';
 import { LoadingState, Modal, Notice } from '../components/ApiUi';
-import { Button, Card, Chip, SectionTitle, fmtDate, fmtDateTime, Pager, usePaged } from '../components/redesign/ui';
+import { Button, Card, Chip, MetricCard, SectionTitle, fmtDate, fmtDateTime, Pager, usePaged } from '../components/redesign/ui';
+import { FaComments, FaFileLines, FaInbox, FaPhoneSlash, FaUserPlus } from 'react-icons/fa6';
 import ContactLog, { CHANNEL_LABEL, OUTCOME_LABEL } from '../components/redesign/ContactLog';
 
 const STATUS = {
@@ -56,12 +57,12 @@ export default function InquiriesBoard() {
   const count = (s) => rows.filter((r) => r.state === s).length;
   const week = rows.filter((r) => daysAgo(r.created_at) <= 7);
   const queues = [
-    { key: 'new', label: 'New, not contacted', count: count('new'), hint: 'Contact within 2 working days', color: '#6366f1' },
-    { key: 'no_answer', label: 'No answer', count: count('no_answer'), hint: 'Try another channel', color: '#d97706' },
-    { key: 'contacted', label: 'Contacted', count: count('contacted'), hint: role === 'admin' ? 'Waiting for Marketing' : 'Ready to endorse', color: '#0ea5e9' },
-    { key: 'form_week', label: 'From the form this week', count: week.filter((r) => r.submitted_via === 'form').length, hint: `Form ${week.filter((r) => r.submitted_via === 'form').length} · walk-in/call ${week.filter((r) => r.submitted_via !== 'form').length}`, color: '#16a34a' },
+    { key: 'new', icon: FaInbox, label: 'New, not contacted', count: count('new'), hint: 'Contact within 2 working days', color: '#6366f1' },
+    { key: 'no_answer', icon: FaPhoneSlash, label: 'No answer', count: count('no_answer'), hint: 'Try another channel', color: '#d97706' },
+    { key: 'contacted', icon: FaComments, label: 'Contacted', count: count('contacted'), hint: role === 'admin' ? 'Waiting for Marketing' : 'Ready to endorse', color: '#0ea5e9' },
+    { key: 'form_week', icon: FaFileLines, label: 'From the form this week', count: week.filter((r) => r.submitted_via === 'form').length, hint: `Form ${week.filter((r) => r.submitted_via === 'form').length} · walk-in/call ${week.filter((r) => r.submitted_via !== 'form').length}`, color: '#16a34a' },
   ];
-  if (role === 'admin') queues[0] = { key: 'endorsed', label: 'Endorsed, to create', count: count('endorsed'), hint: 'Create the applicant', color: '#6366f1' };
+  if (role === 'admin') queues[0] = { key: 'endorsed', icon: FaUserPlus, label: 'Endorsed, to create', count: count('endorsed'), hint: 'Create the applicant', color: '#6366f1' };
 
   return (
     <div className="page-container w-full max-w-[1680px] mx-auto box-border px-[clamp(6px,0.7vw,12px)] pt-[4px] pb-[24px] flex flex-col gap-[18px]">
@@ -81,14 +82,9 @@ export default function InquiriesBoard() {
         </div>
       </div>
 
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        {queues.map((x) => (
-          <button key={x.key} type="button" onClick={() => setFilter(filter === x.key ? '' : x.key)}
-            className={`text-left p-[14px_16px] rounded-[14px] border bg-panel cursor-pointer flex flex-col gap-1 ${filter === x.key ? 'border-[#6366f1] ring-2 ring-[#6366f1]/30' : 'border-line'}`}>
-            <span className="text-[12px] text-muted font-semibold">{x.label}</span><span className="text-[28px] font-extrabold" style={{ color: x.color }}>{x.count}</span><span className="text-[12px] text-muted">{x.hint}</span>
-          </button>
-        ))}
-      </div>
+      <section aria-label="Inquiry summary" className="flex flex-wrap gap-[10px]">
+        {queues.map((x) => <MetricCard key={x.key} icon={x.icon} label={x.label} count={x.count} color={x.color} hint={x.hint} on={filter === x.key} onClick={() => setFilter(filter === x.key ? '' : x.key)} />)}
+      </section>
 
       <div className="flex flex-wrap gap-2">
         <label className="flex-[1_1_260px] flex items-center gap-2 min-h-[40px] px-3 border border-input-line rounded-[10px] bg-input-bg text-muted text-[13px]">Search
