@@ -31,7 +31,7 @@ import { ACTIVITY_TYPES, SESSION_STATUSES, STATUS_COLORS, activityLabel, formatS
  * (/activities?view=master-schedule). Same features; only the outer page
  * frame is dropped and the heading becomes a section heading.
  */
-export default function MasterSchedule({ embedded = false, refreshKey = 0, sessionRequest = 0 }) {
+export default function MasterSchedule({ embedded = false, refreshKey = 0, sessionRequest = 0, actions = null }) {
   const { role } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const permissions = useMemo(() => ({
@@ -444,6 +444,8 @@ export default function MasterSchedule({ embedded = false, refreshKey = 0, sessi
               </button>
             ))}
           </div>
+          {/* Schedule activity / Schedule session (from Activities & Schedule), on the same row. */}
+          {actions && <div className="flex flex-wrap items-center gap-2 ml-auto">{actions}</div>}
       </div>
 
       <section className="data-panel overflow-visible [background:transparent] [transition:border-color_.2s_ease,_box-shadow_.2s_ease] [.branch-detail-grid_&]:m-0 [.branch-portal-financial>&]:p-[18px] [.branch-portal-financial>section&]:p-[18px] [.branch-portal-financial_&>h2]:m-[0_0_8px] [.branch-portal-financial_&>h2]:text-text [.branch-portal-financial_&>h2]:text-[14px] [.branch-portal-financial_&>h2]:tracking-[-.02em] [.branch-portal-financial_&>p]:m-[0_0_14px] [.branch-portal-financial_&>p]:text-muted [.branch-portal-financial_&>p]:text-[10px] [.branch-portal-financial_&>p]:leading-[1.65] ms-calendar p-0 mb-[18px] later:hover:border-line later:hover:[box-shadow:var(--shadow-sm)]">

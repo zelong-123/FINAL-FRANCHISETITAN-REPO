@@ -1,0 +1,82 @@
+// An applicant's history, hidden until opened (it grows long), with a date range and a stage filter.
+// Used by the Applicant record and by Application Detail.
+import React, { useMemo, useState } from 'react';
+import { FaChevronDown } from 'react-icons/fa6';
+import { Card, fmtDate } from './ui';
+
+export const EVENT_LABEL = {
+  stage_entered: 'Moved to the next stage', stage_submitted: 'Stage submitted for review', stage_approved: 'Stage approved', stage_returned: 'Stage returned to Sales',
+  stage_rejected: 'Applicant rejected', loi_signed: 'LOI e-signed by the applicant', agreement_signed: 'Agreement e-signed by the applicant', application_signed: 'Application form e-signed',
+  activity_completed: 'Attendance logged: Attended', activity_no_show: 'Attendance logged: Did Not Attend', follow_up_logged: 'Contact logged', applicant_question: 'Question from the applicant',
+  converted: 'Created from the inquiry', sales_assigned: 'Sales assigned',
+};
+export const STAGE_FILTERS = [
+  ['orientation', 'Orientation & Tasting'], ['loi_site', 'LOI & Site'], ['application', 'Application & Contract'],
+  ['payment', 'Payment'], ['training', 'Setup & Training'], ['activation', 'Branch & Activation'],
+];
+// Older-process statuses read as the new stage they belong to.
+const LEGACY = {
+  new: 'orientation', converted: 'orientation', qualified: 'orientation', scheduled: 'orientation', loi_submitted: 'loi_site',
+  payment_submitted: 'payment', for_approval: 'activation', approved: 'activation', active_franchisee: 'activation', active: 'activation',
+};
+export const stageOfEvent = (h) => {
+  const raw = h.stage ?? h.to_stage ?? h.from_stage ?? null;
+  if (!raw) return null;
+  return STAGE_FILTERS.some(([k]) => k === raw) ? raw : LEGACY[raw] ?? null;
+};
+const dayOf = (d) => (d ? new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila' }).format(new Date(d)) : '');
+const field = 'min-h-[34px] px-2 rounded-[9px] border border-input-line bg-input-bg text-text text-[12.5px]';
+
+export default function HistoryCard({ items = [], defaultOpen = false, title = 'History' }) {
+  const [open, setOpen] = useState(defaultOpen);
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
+  const [stage, setStage] = useState('');
+  const shown = useMemo(() => items.filter((h) => {
+    const d = dayOf(h.at);
+    if (from && d < from) return false;
+    if (to && d > to) return false;
+    if (stage && stageOfEvent(h) !== stage) return false;
+    return true;
+  }), [items, from, to, stage]);
+  const filtered = Boolean(from || to || stage);
+  return (
+    <Card>
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}
+        className="flex items-center justify-between gap-2 w-full bg-transparent border-0 p-0 cursor-pointer text-left">
+        <span className="text-[11px] font-extrabold tracking-[.1em] uppercase text-muted">{title}</span>
+        <span className="flex items-center gap-2 text-[12px] font-semibold text-muted">
+          {items.length} {items.length === 1 ? 'entry' : 'entries'} · {open ? 'Hide' : 'Show'}
+          <FaChevronDown aria-hidden="true" className={`transition-transform ${open ? 'rotate-180' : ''}`} />
+        </span>
+      </button>
+      {open && (
+        <>
+          <div className="flex flex-wrap gap-2 items-center">
+            <label className="flex items-center gap-[6px] text-[12px] text-muted">From<input type="date" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} className={field} /></label>
+            <label className="flex items-center gap-[6px] text-[12px] text-muted">To<input type="date" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} className={field} /></label>
+            <select aria-label="Stage" value={stage} onChange={(e) => setStage(e.target.value)} className={field}>
+              <option value="">All stages</option>
+              {STAGE_FILTERS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+            </select>
+            {filtered && <button type="button" onClick={() => { setFrom(''); setTo(''); setStage(''); }} className="bg-transparent border-0 text-[12px] font-semibold text-accent cursor-pointer">Clear</button>}
+          </div>
+          {!shown.length ? <span className="text-[12.5px] text-muted">{filtered ? 'Nothing in this range or stage.' : 'Nothing recorded yet.'}</span> : (
+            <ol className="m-0 p-0 list-none flex flex-col gap-[10px] max-h-[460px] overflow-y-auto pr-1">
+              {shown.map((h) => {
+                const what = h.action ?? EVENT_LABEL[h.event] ?? String(h.event ?? '').replace(/_/g, ' ');
+                return (
+                  <li key={h.id} className="grid grid-cols-[86px_1fr] gap-2 text-[12.5px]">
+                    <span className="text-muted">{fmtDate(h.at)}</span>
+                    <span className="text-text">{what}{h.by ? <span className="text-muted"> · {h.by}</span> : null}
+                      {h.remarks && !what.includes(h.remarks) ? <span className="block text-muted">{h.remarks}</span> : null}</span>
+                  </li>
+                );
+              })}
+            </ol>
+          )}
+        </>
+      )}
+    </Card>
+  );
+}

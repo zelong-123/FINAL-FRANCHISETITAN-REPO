@@ -56,7 +56,7 @@ function InlineNotice({ type, children }) {
   );
 }
 
-export function AppLoader({ label = 'Connecting to Herald…', detail = 'Securing your workspace and synchronizing live data.' }) {
+export function AppLoader({ label = 'Connecting to Franchise Titan…', detail = 'Securing your workspace and synchronizing live data.' }) {
   return (
     <main className="min-h-[100vh] flex flex-col items-center justify-center gap-[22px] p-[30px] text-text [background:radial-gradient(circle_at_50%_43%,_color-mix(in_srgb,_var(--accent)_14%,_transparent),_transparent_24%),_var(--bg)] text-center [&>div:last-child]:flex [&>div:last-child]:flex-col [&>div:last-child]:gap-[7px] [&_strong]:text-[16px] [&_strong]:tracking-[-.01em] [&_span]:text-muted [&_span]:text-[11px]" role="status" aria-live="polite">
       <div className="relative w-[96px] h-[96px] grid place-items-center [&_img]:w-[56px] [&_img]:h-[56px] [&_img]:object-contain [&_img]:[animation:loaderPulse_1.8s_ease-in-out_infinite] [&_img]:[filter:drop-shadow(0_12px_25px_color-mix(in_srgb,_var(--accent)_24%,_transparent))]" aria-hidden="true">

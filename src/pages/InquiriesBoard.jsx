@@ -7,8 +7,8 @@ import { api, firstValidationMessage } from '../lib/api';
 import useRemote from '../lib/useRemote';
 import { useAuth } from '../context/AuthContext';
 import { LoadingState, Modal, Notice } from '../components/ApiUi';
-import { Button, Card, Chip, MetricCard, SectionTitle, fmtDate, fmtDateTime, Pager, usePaged } from '../components/redesign/ui';
-import { FaComments, FaFileLines, FaInbox, FaPhoneSlash, FaUserPlus } from 'react-icons/fa6';
+import { Button, Card, Chip, MetricCard, useDebounced, SectionTitle, fmtDate, fmtDateTime, Pager, usePaged, PANEL_STICKY, usePanelInView } from '../components/redesign/ui';
+import { FaComments, FaEnvelope, FaFacebook, FaFileLines, FaInbox, FaInstagram, FaPersonWalking, FaPhoneSlash, FaTelegram, FaUserGroup, FaUserPlus, FaViber } from 'react-icons/fa6';
 import ContactLog, { CHANNEL_LABEL, OUTCOME_LABEL } from '../components/redesign/ContactLog';
 
 const STATUS = {
@@ -19,6 +19,25 @@ const STATUS = {
 const statusOf = (r) => (r.status === 'contacted' && r.last_outcome === 'no_answer' ? 'no_answer' : r.status);
 const daysAgo = (d) => (d ? Math.max(0, Math.floor((Date.now() - new Date(d).getTime()) / 86_400_000)) : 0);
 
+// Where Marketing shares the form link. A call or walk-in without the form has its own button
+// ("Add walk-in or call"), so SMS / call is not offered here.
+const SHARE_MAIN = [
+  { label: 'Facebook', icon: FaFacebook, color: '#1877F2' }, { label: 'Viber', icon: FaViber, color: '#7360F2' },
+  { label: 'Email', icon: FaEnvelope, color: '#EA4335' }, { label: 'Referral', icon: FaUserGroup, color: '#0EA5E9' },
+  { label: 'Walk-in', icon: FaPersonWalking, color: '#16A34A' },
+];
+const SHARE_OTHER = [{ label: 'Instagram', icon: FaInstagram, color: '#E4405F' }, { label: 'Telegram', icon: FaTelegram, color: '#26A5E4' }];
+function SourceChoice({ source, on, onPick }) {
+  const Icon = source.icon;
+  return (
+    <button type="button" aria-pressed={on} onClick={() => onPick(source.label)}
+      className={`min-h-[36px] pl-[10px] pr-[14px] rounded-full border text-[12.5px] font-bold cursor-pointer inline-flex items-center gap-2 transition-colors ${on ? 'border-[#6366f1] bg-surface-strong text-text' : 'border-line text-text-secondary bg-transparent hover:bg-hover'}`}>
+      <span aria-hidden="true" className="grid place-items-center w-[22px] h-[22px] rounded-full text-[13px]" style={{ color: source.color, background: `color-mix(in srgb, ${source.color} 14%, transparent)` }}><Icon /></span>
+      {source.label}
+    </button>
+  );
+}
+
 const SOURCE_LABEL = { gmail: 'Email', walk_in: 'Walk-in', call: 'SMS / call', other: 'Other' };
 const sourceLabel = (s) => SOURCE_LABEL[s] ?? String(s ?? '—').replace(/_/g, ' ');
 
@@ -28,6 +47,7 @@ export default function InquiriesBoard() {
   const [picked, setPicked] = useState(null);
   const [filter, setFilter] = useState('');
   const [search, setSearch] = useState('');
+  const searchQuery = useDebounced(search.trim());
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
   const [sortBy, setSortBy] = useState('default');
@@ -40,7 +60,7 @@ export default function InquiriesBoard() {
   const [sharing, setSharing] = useState(false);
   const [toast, setToast] = useState('');
   const query = {
-    per_page: 100, search: search || undefined, from: dateFrom || undefined, to: dateTo || undefined, date_basis: dateFrom || dateTo ? 'inquiry' : undefined,
+    per_page: 100, search: searchQuery || undefined, from: dateFrom || undefined, to: dateTo || undefined, date_basis: dateFrom || dateTo ? 'inquiry' : undefined,
     status: status && status !== 'no_answer' ? status : undefined,
     year: sortBy === 'date' && year ? year : undefined, month: sortBy === 'date' && sortValue ? sortValue : undefined,
     source: sortBy === 'source' && sortValue ? sortValue : undefined, brand_id: sortBy === 'brand' && sortValue ? sortValue : undefined,
@@ -67,7 +87,7 @@ export default function InquiriesBoard() {
   return (
     <div className="page-container w-full max-w-[1680px] mx-auto box-border px-[clamp(6px,0.7vw,12px)] pt-[4px] pb-[24px] flex flex-col gap-[18px]">
       {toast && <div role="status" className="fixed bottom-5 right-5 z-50 px-4 py-3 rounded-[12px] bg-[#16a34a] text-white text-[14px] font-semibold shadow-xl">{toast}</div>}
-      <div className="flex flex-wrap items-end justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-col gap-1">
           <h1 className="m-0 text-[26px] font-extrabold text-text uppercase tracking-[.02em]">Inquiries</h1>
         </div>
@@ -77,14 +97,19 @@ export default function InquiriesBoard() {
           <label className="flex items-center gap-2 min-h-[40px] px-3 border border-input-line rounded-[10px] bg-input-bg text-muted text-[12.5px]">To
             <input type="date" aria-label="To date" value={dateTo} min={dateFrom || undefined} onChange={(e) => setDateTo(e.target.value)} className="border-0 bg-transparent text-text text-[13px]" /></label>
           {(dateFrom || dateTo) && <button type="button" onClick={() => { setDateFrom(''); setDateTo(''); }} className="bg-transparent border-0 text-[12.5px] font-semibold text-accent cursor-pointer">Clear dates</button>}
+        </div>
+      </div>
+
+      {/* Metric cards on the left; Marketing's two actions on the same row, to the right. */}
+      <div className="flex flex-wrap items-center justify-between gap-[10px]">
+        <section aria-label="Inquiry summary" className="flex flex-wrap gap-[10px]">
+          {queues.map((x) => <MetricCard key={x.key} icon={x.icon} label={x.label} count={x.count} color={x.color} hint={x.hint} on={filter === x.key} onClick={() => setFilter(filter === x.key ? '' : x.key)} />)}
+        </section>
+        <div className="flex gap-2 flex-wrap items-center ml-auto">
           {role === 'marketing' && <Button variant="outline" onClick={() => setAdding(true)}>Add walk-in or call</Button>}
           {['marketing', 'admin'].includes(role) && <Button variant="primary" onClick={() => setSharing(true)}>Share form link / QR</Button>}
         </div>
       </div>
-
-      <section aria-label="Inquiry summary" className="flex flex-wrap gap-[10px]">
-        {queues.map((x) => <MetricCard key={x.key} icon={x.icon} label={x.label} count={x.count} color={x.color} hint={x.hint} on={filter === x.key} onClick={() => setFilter(filter === x.key ? '' : x.key)} />)}
-      </section>
 
       <div className="flex flex-wrap gap-2">
         <label className="flex-[1_1_260px] flex items-center gap-2 min-h-[40px] px-3 border border-input-line rounded-[10px] bg-input-bg text-muted text-[13px]">Search
@@ -160,6 +185,7 @@ export default function InquiriesBoard() {
 }
 
 function InquiryPanel({ row, role, onDone, onClose }) {
+  const panelRef = usePanelInView(row.id);
   const [detail, setDetail] = useState(null);
   const [sales, setSales] = useState([]);
   const [salesId, setSalesId] = useState('');
@@ -187,7 +213,7 @@ function InquiryPanel({ row, role, onDone, onClose }) {
     ['Received', fmtDateTime(row.created_at)],
   ].filter(([, v]) => v);
   return (
-    <aside aria-label="Inquiry detail" className="flex-[1_1_380px] max-w-[440px] min-w-0 border border-line rounded-[14px] bg-panel flex flex-col animate-[panel-in_.22s_ease-out]">
+    <aside ref={panelRef} aria-label="Inquiry detail" className={`flex-[1_1_380px] max-w-[440px] min-w-0 border border-line rounded-[14px] bg-panel flex flex-col animate-[panel-in_.22s_ease-out] ${PANEL_STICKY}`}>
       <div className="p-[18px] border-b border-line flex flex-col gap-[10px]">
         <div className="flex justify-between gap-2"><span className="flex flex-col gap-[3px]"><span className="text-[18px] font-extrabold text-text">{row.lead_name}</span><span className="text-[12px] text-muted">{row.lead_code}</span></span>
           <span className="flex items-start gap-2"><Chip className={(STATUS[row.state] ?? [])[1]}>{(STATUS[row.state] ?? [row.state])[0]}</Chip><button type="button" aria-label="Close details" title="Close (Esc)" onClick={onClose} className="flex-none w-[32px] h-[32px] rounded-[9px] border border-line bg-transparent text-muted text-[18px] leading-none cursor-pointer hover:text-text hover:bg-hover">×</button></span></div>
@@ -263,27 +289,42 @@ function AddInquiry({ onClose, onSaved }) {
 function ShareForm({ onClose }) {
   const [tag, setTag] = useState('');
   const [qr, setQr] = useState('');
-  const url = `${window.location.origin}/inquire${tag.trim() ? `?src=${encodeURIComponent(tag.trim())}` : ''}`;
+  // No link or QR until a source is chosen: every inquiry from a shared link must say where it came from.
+  const source = tag.trim();
+  const url = source ? `${window.location.origin}/inquire?src=${encodeURIComponent(source)}` : '';
   useEffect(() => {
     let live = true;
-    import('qrcode').then((m) => m.toDataURL(url, { width: 360, margin: 1 })).then((d) => live && setQr(d)).catch(() => live && setQr(''));
+    setQr('');
+    if (url) import('qrcode').then((m) => m.toDataURL(url, { width: 360, margin: 1 })).then((d) => live && setQr(d)).catch(() => live && setQr(''));
     return () => { live = false; };
   }, [url]);
   return (
     <Modal title="Share the inquiry form" onClose={onClose} footer={<Button variant="outline" onClick={onClose}>Close</Button>}>
       <div className="flex flex-col gap-3">
         <label className="flex flex-col gap-[6px] text-[12.5px] font-semibold text-muted">Where will you send or post it? (each inquiry from this link is tagged with it)
-          <div className="flex gap-2 flex-wrap">{['Facebook', 'Viber', 'Email', 'Referral', 'Walk-in'].map((t) => <button key={t} type="button" onClick={() => setTag(t)} className={`min-h-[34px] px-3 rounded-full border text-[12.5px] font-bold cursor-pointer ${tag === t ? 'border-[#6366f1] bg-surface-strong text-text' : 'border-line text-muted bg-transparent'}`}>{t}</button>)}</div>
+          <div className="flex gap-2 flex-wrap">{SHARE_MAIN.map((s) => <SourceChoice key={s.label} source={s} on={tag === s.label} onPick={setTag} />)}</div>
           <span className="text-[11.5px] font-medium">Others:</span>
-          <div className="flex gap-2 flex-wrap">{['Instagram', 'Telegram', 'SMS / call'].map((t) => <button key={t} type="button" onClick={() => setTag(t)} className={`min-h-[34px] px-3 rounded-full border text-[12.5px] font-bold cursor-pointer ${tag === t ? 'border-[#6366f1] bg-surface-strong text-text' : 'border-line text-muted bg-transparent'}`}>{t}</button>)}</div>
+          <div className="flex gap-2 flex-wrap">{SHARE_OTHER.map((s) => <SourceChoice key={s.label} source={s} on={tag === s.label} onPick={setTag} />)}</div>
           <input value={tag} onChange={(e) => setTag(e.target.value)} placeholder="Or type another source" className="min-h-[40px] px-3 rounded-[10px] border border-input-line bg-input-bg text-text text-[14px]" />
           <span className="text-[11.5px] font-medium">In a chat (Messenger, Viber, Telegram) send the link; print the QR for posters and walk-in counters.</span>
         </label>
-        <div className="flex gap-2 items-center"><code className="flex-1 break-all text-[12.5px] text-text p-2 rounded-[8px] bg-surface-subtle">{url}</code><Button variant="primary" onClick={() => navigator.clipboard?.writeText(url)}>Copy link</Button></div>
-        {qr ? (<div className="flex flex-col items-center gap-2"><img src={qr} alt="QR code of the inquiry form link" className="w-[220px] h-[220px] bg-white p-2 rounded-[12px]" />
-          <a href={qr} download={`inquiry-form-qr${tag ? `-${tag.replace(/\W+/g, '-').toLowerCase()}` : ''}.png`} className="text-[13px] font-bold text-accent">Download QR (PNG)</a></div>)
-          : <p className="text-[12.5px] text-muted">The QR image appears once the QR package is installed (npm install qrcode). The link works either way.</p>}
-        <a href={url} target="_blank" rel="noreferrer" className="text-[13px] font-semibold text-accent">Open the form</a>
+        {/* Same height with or without a QR, so the window does not jump when a source is picked. */}
+        <div className="flex gap-2 items-center min-h-[44px]">
+          <code className={`flex-1 break-all text-[12.5px] p-2 rounded-[8px] bg-surface-subtle ${url ? 'text-text' : 'text-muted'}`}>{url || 'The link appears once you choose a source.'}</code>
+          <Button variant="primary" disabled={!url} onClick={() => navigator.clipboard?.writeText(url)}>Copy link</Button>
+        </div>
+        <div className="flex flex-col items-center justify-center gap-2 min-h-[268px] rounded-[12px] border border-dashed border-line bg-surface-subtle">
+          {!url ? (
+            <span className="max-w-[260px] text-center text-[12.5px] text-muted">Choose where you'll share it first. The QR is made for that source, so each inquiry from it is tagged correctly.</span>
+          ) : qr ? (
+            <>
+              <img src={qr} alt={`QR code of the inquiry form link for ${source}`} className="w-[220px] h-[220px] bg-white p-2 rounded-[12px]" />
+              <a href={qr} download={`inquiry-form-qr-${source.replace(/\W+/g, '-').toLowerCase()}.png`} className="text-[13px] font-bold text-accent">Download QR (PNG)</a>
+            </>
+          ) : <span className="text-[12.5px] text-muted">Making the QR…</span>}
+        </div>
+        {url ? <a href={url} target="_blank" rel="noreferrer" className="text-[13px] font-semibold text-accent w-max">Open the form</a>
+          : <span aria-disabled="true" className="text-[13px] font-semibold text-muted w-max">Open the form</span>}
       </div>
     </Modal>
   );

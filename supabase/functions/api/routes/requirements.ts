@@ -16,7 +16,7 @@ import { fileRef, logEvent } from '../services/applicantStage.ts';
 import { assertAssignedSales, notifyAssignedSales, requireReason } from '../services/accountability.ts';
 import { formatLocation, sameCity } from '../services/psgc.ts';
 import {
-  interviewerOptions, legacyStage, readLocationFields, loadRequirementRows, loiRequirement, readFields, REQUIREMENT_MODEL, REQUIREMENT_STAGES, requirementDef, requirementsConfig, REQUIREMENTS,
+  legacyStage, readLocationFields, loadRequirementRows, loiRequirement, readFields, REQUIREMENT_MODEL, REQUIREMENT_STAGES, requirementDef, requirementsConfig, REQUIREMENTS,
 } from '../services/requirements.ts';
 
 export const requirementRoutes = new Hono<AppEnv>();
@@ -131,7 +131,10 @@ requirementRoutes.post('/applicants/:applicant/requirements/:key', staff, async 
   if (current?.status === 'submitted') fail('requirement', `${def.label} is waiting for Admin review.`);
 
   const input = await readInput(c);
-  const choices = def.key === 'initial_interview' ? { interviewer: await interviewerOptions(db) } : {};
+  // The interviewer is always the signed-in Sales user (panel note): nobody records an interview in
+  // another person's name. If someone else interviewed, they log it from their own account.
+  if (def.key === 'initial_interview') input.interviewer = String(user.full_name ?? '');
+  const choices = def.key === 'initial_interview' ? { interviewer: [{ value: String(user.full_name ?? ''), label: String(user.full_name ?? '') }] } : {};
   const data = { ...readFields(def, input, choices), ...(await readLocationFields(db, def, input)) };
   const uploads: Record<string, File[]> = {};
   for (const slot of def.files) uploads[slot.key] = await filesFor(input, slot);

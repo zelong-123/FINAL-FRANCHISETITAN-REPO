@@ -101,7 +101,7 @@ export default function Log() {
         </div>
       </header>
 
-      <section className="relative z-2 grid min-h-[clamp(560px,76vh,660px)] w-[min(1040px,100%)] animate-card-in grid-cols-[minmax(360px,.88fr)_minmax(400px,1.12fr)] overflow-hidden rounded-[26px] border border-line-strong bg-panel/92 shadow-xl short-laptop:min-h-[540px] max-[940px]:min-h-0 max-[940px]:w-[min(640px,100%)] max-[940px]:grid-cols-1 max-[620px]:rounded-[22px]" aria-label="Herald sign in">
+      <section className="relative z-2 grid min-h-[clamp(560px,76vh,660px)] w-[min(1040px,100%)] animate-card-in grid-cols-[minmax(360px,.88fr)_minmax(400px,1.12fr)] overflow-hidden rounded-[26px] border border-line-strong bg-panel/92 shadow-xl short-laptop:min-h-[540px] max-[940px]:min-h-0 max-[940px]:w-[min(640px,100%)] max-[940px]:grid-cols-1 max-[620px]:rounded-[22px]" aria-label="Franchise Titan sign in">
         <div className="relative z-1 flex flex-col justify-center bg-[linear-gradient(145deg,color-mix(in_srgb,var(--panel)_98%,transparent),color-mix(in_srgb,var(--panel-2)_92%,transparent))] px-[clamp(28px,4.5vw,56px)] py-[clamp(26px,4.5vh,48px)] text-text after:absolute after:inset-y-0 after:right-0 after:w-px after:bg-[linear-gradient(to_bottom,transparent,var(--border-strong),transparent)] after:content-[''] max-[940px]:after:hidden max-[620px]:px-[22px] max-[620px]:pt-9 max-[620px]:pb-7">
           <div className="mb-[clamp(16px,2.6vh,22px)]">
             <span className="mb-3 inline-flex items-center gap-2 text-[10px] font-extrabold tracking-[.13em] text-accent-text uppercase">
@@ -200,7 +200,7 @@ export default function Log() {
       </section>
 
       <footer className="absolute inset-x-[clamp(22px,5vw,72px)] bottom-[22px] z-2 flex items-center justify-between text-[9px] tracking-[.04em] text-muted max-[620px]:relative max-[620px]:inset-auto max-[620px]:mt-5 max-[620px]:flex-wrap max-[620px]:gap-2.5 max-[620px]:px-1">
-        <span>© {new Date().getFullYear()} Herald Operations</span><span>Secure · Connected · Auditable</span>
+        <span>© {new Date().getFullYear()} Franchise Titan</span><span>Secure · Connected · Auditable</span>
       </footer>
 
       {showSuccess && (
@@ -208,7 +208,7 @@ export default function Log() {
           title="Login successful"
           icon={(
             <div className="relative mb-[21px] grid size-[92px] place-items-center rounded-[26px] border border-accent/38 bg-[color-mix(in_srgb,var(--accent)_10%,var(--panel))] shadow-[inset_0_1px_0_rgba(255,255,255,.12),0_18px_35px_color-mix(in_srgb,var(--accent)_18%,transparent)] after:absolute after:-inset-2 after:animate-spin-back after:rounded-[32px] after:border after:border-dashed after:border-accent/45 after:content-['']">
-              <img src={AppIconImg} alt="Herald" className="size-[66px] animate-icon-pulse object-contain" />
+              <img src={AppIconImg} alt="Franchise Titan" className="size-[66px] animate-icon-pulse object-contain" />
             </div>
           )}
         >

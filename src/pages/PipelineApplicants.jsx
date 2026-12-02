@@ -8,7 +8,7 @@ import { api } from '../lib/api';
 import useRemote from '../lib/useRemote';
 import { useAuth } from '../context/AuthContext';
 import { LoadingState, Notice } from '../components/ApiUi';
-import { Button, Card, Chip, Dot, MetricCard, Pager, SectionTitle, StageBar, WaitingChip, usePaged } from '../components/redesign/ui';
+import { Button, Card, Chip, Dot, MetricCard, useDebounced, Pager, SectionTitle, StageBar, WaitingChip, usePaged, PANEL_STICKY, usePanelInView } from '../components/redesign/ui';
 import { FaCalendarDay, FaCircleExclamation, FaTriangleExclamation, FaUserClock } from 'react-icons/fa6';
 
 const FLAG = { Overdue: 'text-[#d97706]', Stalled: 'text-[#ef4444]' };
@@ -27,12 +27,13 @@ export default function PipelineApplicants() {
     else if (location.state?.focusApplicantId) navigate(`/applicants/${location.state.focusApplicantId}`, { replace: true });
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const [query, setQuery] = useState('');
+  const searchQuery = useDebounced(query.trim());
   const [brand, setBrand] = useState('');
   const [waiting, setWaiting] = useState('');
   const [flag, setFlag] = useState('');
   const [picked, setPicked] = useState(null);
-  const { data, loading, error } = useRemote(() => api.get('/pipeline/applicants', { stage, q: query || undefined, brand: brand || undefined, waiting: waiting || undefined, flag: flag || undefined }).then((r) => r.data),
-    [stage, query, brand, waiting, flag]);
+  const { data, loading, error } = useRemote(() => api.get('/pipeline/applicants', { stage, q: searchQuery || undefined, brand: brand || undefined, waiting: waiting || undefined, flag: flag || undefined }).then((r) => r.data),
+    [stage, searchQuery, brand, waiting, flag]);
   const rows = data?.rows ?? [];
   const brands = useMemo(() => [...new Map(rows.filter((r) => r.brand_id).map((r) => [r.brand_id, r.brand])).entries()], [rows]);
   // The side panel stays hidden until a row is picked; Esc or × hides it again.
@@ -194,10 +195,11 @@ function StageBoard({ data, rows, loading, onOpen }) {
 }
 
 function SidePanel({ row, role, onOpen, onClose }) {
+  const panelRef = usePanelInView(row.id);
   const labels = ['Orientation', 'LOI & Site', 'Application', 'Payment', 'Training', 'Activation', 'Active'];
   const done = row.checklist.filter((i) => i.done).length;
   return (
-    <aside aria-label="Applicant detail" className="flex-[1_1_380px] max-w-[440px] min-w-0 border border-line rounded-[14px] bg-panel flex flex-col animate-[panel-in_.22s_ease-out]">
+    <aside ref={panelRef} aria-label="Applicant detail" className={`flex-[1_1_380px] max-w-[440px] min-w-0 border border-line rounded-[14px] bg-panel flex flex-col animate-[panel-in_.22s_ease-out] ${PANEL_STICKY}`}>
       <div className="p-[18px_18px_14px] border-b border-line flex flex-col gap-[6px]">
         <div className="flex justify-between items-start gap-2">
           <div className="flex flex-col gap-[3px]"><span className="text-[18px] font-extrabold text-text">{row.name}</span><span className="text-[12px] text-muted">{row.code} · {row.brand ?? 'No brand yet'} · {row.sales ?? 'Unassigned'}</span></div>

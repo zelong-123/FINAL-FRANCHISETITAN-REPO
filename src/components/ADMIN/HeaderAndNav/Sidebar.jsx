@@ -93,7 +93,7 @@ export default function Sidebar({ isCollapsed, setIsCollapsed, onNavigate, unrea
 
       {confirmLogout && (
         <Modal
-          title="End your Herald session?"
+          title="End your Franchise Titan session?"
           onClose={() => setConfirmLogout(false)}
           size="small"
           footer={(

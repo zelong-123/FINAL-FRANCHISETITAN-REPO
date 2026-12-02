@@ -17,6 +17,7 @@ import InquiryHistory from './pages/InquiryHistory';
 import Applicants from './pages/Applicants';
 import PipelineApplicants from './pages/PipelineApplicants';
 import ApplicantRecord from './pages/ApplicantRecord';
+import ApplicationDetailPage from './pages/ApplicationDetailPage';
 import InquiriesBoard from './pages/InquiriesBoard';
 import InquireForm, { InquireConfirm } from './pages/public/InquireForm';
 import ApplicantLink from './pages/public/ApplicantLink';
@@ -41,7 +42,7 @@ import FirstPasswordGate from './components/FirstPasswordGate';
 
 function RoleRedirect() {
   const { loading, role, isAuthenticated } = useAuth();
-  if (loading) return <AppLoader label="Loading Herald…" />;
+  if (loading) return <AppLoader label="Loading Franchise Titan…" />;
   return <Navigate to={isAuthenticated ? (role === 'franchisee' ? '/branch-portal' : ROLE_HOME[role] || '/') : '/'} replace />;
 }
 
@@ -140,7 +141,7 @@ export default function App() {
                   <Route element={<RouteGuard path="/logistics-dashboard" />}><Route path="/logistics-dashboard" element={<Dashboard />} /></Route>
                   <Route element={<RouteGuard path="/franchisee-dashboard" />}><Route path="/franchisee-dashboard" element={<Dashboard />} /></Route>
                   <Route element={<RouteGuard path="/inquiries" />}><Route path="/inquiries" element={<InquiriesBoard />} /><Route path="/inquiries/older" element={<Inquiries />} /><Route path="/marketing-inquiries" element={<Navigate to="/inquiries" replace />} /></Route>
-                  <Route element={<RouteGuard path="/applicants" />}><Route path="/applicants" element={<StaffOr staff={<PipelineApplicants />} other={<Applicants />} />} /><Route path="/applicants/older" element={<Applicants />} /><Route path="/applicants/:id" element={<ApplicantRecord />} /></Route>
+                  <Route element={<RouteGuard path="/applicants" />}><Route path="/applicants" element={<StaffOr staff={<PipelineApplicants />} other={<Applicants />} />} /><Route path="/applicants/older" element={<Applicants />} /><Route path="/applicants/:id" element={<ApplicantRecord />} /><Route path="/applicants/:id/detail" element={<ApplicationDetailPage />} /></Route>
                   <Route element={<RouteGuard path="/activities" />}><Route path="/activities" element={<StaffOr staff={<SessionsBoard />} other={<Activities />} />} /><Route path="/activities/older" element={<Activities />} /></Route>
                   <Route element={<RouteGuard path="/schedule" />}><Route path="/schedule" element={<ScheduleRedirect />} /></Route>
                   <Route element={<RouteGuard path="/branches" />}><Route path="/branches" element={<Branches />} /></Route>

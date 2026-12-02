@@ -1791,7 +1791,13 @@ function RequirementsPanel({ editing, stage, isAdminRole, isAssignedSales, busy,
                         </React.Fragment>
                       ) : (
                       <Field key={field.key} label={field.label} required={field.required} full>
-                        {field.type === 'select' ? (
+                        {field.key === 'interviewer' ? (
+                          // Recorded as the signed-in user; no picking another Sales user.
+                          <span className="flex flex-col gap-1">
+                            <input type="text" value={`${user?.full_name ?? 'You'} (you)`} readOnly aria-readonly="true" className="opacity-80 cursor-not-allowed" />
+                            <small className="text-muted">Recorded as you. If another Sales user did the interview, they record it from their own account.</small>
+                          </span>
+                        ) : field.type === 'select' ? (
                           <select value={values[field.key] || ''} onChange={(e) => setValues({ ...values, [field.key]: e.target.value })}>
                             <option value="">Choose…</option>
                             {field.options.map((o) => <option key={o.value} value={o.value}>{o.label}{field.key === 'interviewer' && o.value === user?.full_name ? ' (YOU)' : ''}</option>)}
@@ -4022,24 +4028,24 @@ export default function Applicants() {
         </div>
       )}
 
-      {/* Unified toolbar: view tabs, search and the status filter share one box. */}
-      <div className="unified-toolbar-container flex items-center flex-nowrap gap-[10px] w-full [box-sizing:border-box] m-0 p-[10px_14px] border border-[#252b3b] rounded-[14px] [background:#101421] light:border-line light:[background:var(--panel)] max-[721px]:later:flex-wrap max-[721px]:later:gap-2 max-[721px]:later:p-[8px_10px] max-[721px]:later:rounded-[12px] [.activities-page_&]:m-0">
-        {/* The view tabs moved above the page (SectionTabs), shared with the redesigned Pipeline. */}
-
-        <div className="flex-[1_1_160px] min-w-[120px] flex [&_input]:flex-[1_1_auto] [&_input]:w-full [&_input]:min-w-0 [&_input]:h-[44px] [&_input]:[box-sizing:border-box] [&_input]:p-[0_14px] [&_input]:border [&_input]:border-input-line [&_input]:rounded-[10px] [&_input]:[outline:none] [&_input]:text-text [&_input]:[background:var(--input-bg)] [&_input]:text-[13px] [&_input]:[transition:border-color_.18s_ease,_box-shadow_.18s_ease,_background_.18s_ease] [&_input::placeholder]:text-placeholder light:[&_input]:[background:#fff] light:[&_input]:text-[#172033] [&_input:hover]:border-line-strong later:[&_input:focus]:border-accent [&_input:focus]:[box-shadow:0_0_0_4px_color-mix(in_srgb,_var(--accent)_11%,_transparent)] [&_input:focus]:[background:var(--input-focus-bg)] max-[721px]:later:flex-[1_1_100%] max-[721px]:later:[&_input]:h-[42px]">
+      {/* Search and status: the same look as Applicant monitoring (no surrounding box). */}
+      <div className="flex flex-wrap gap-2">
+        <label className="flex-[1_1_260px] flex items-center gap-2 min-h-[40px] px-3 border border-input-line rounded-[10px] bg-input-bg text-muted text-[13px]">Search
           <input
             value={search}
             onChange={(e) => { setPage(1); setSearch(e.target.value); }}
-            placeholder="Search by ID, name, email, or phone"
+            placeholder="ID, name, email, phone"
             aria-label="Search applicants"
+            className="flex-1 min-w-0 h-auto! p-0! border-0! bg-transparent! text-text text-[14px] outline-none shadow-none!"
           />
-        </div>
+        </label>
         {tab !== 'franchisees' && (
-          <div className="flex-[0_0_180px] flex [&_select]:w-full [&_select]:h-[44px] [&_select]:[box-sizing:border-box] [&_select]:p-[0_12px] [&_select]:border [&_select]:border-input-line [&_select]:rounded-[10px] [&_select]:[outline:none] [&_select]:text-text [&_select]:[background:var(--input-bg)] [&_select]:text-[13px] [&_select]:[transition:border-color_.18s_ease,_box-shadow_.18s_ease,_background_.18s_ease] [&_select:hover]:border-line-strong light:[&_select]:[background:#fff] light:[&_select]:text-[#172033] later:[&_select:focus]:border-accent [&_select:focus]:[box-shadow:0_0_0_4px_color-mix(in_srgb,_var(--accent)_11%,_transparent)] [&_select:focus]:[background:var(--input-focus-bg)] max-[721px]:later:flex-[1_1_100%] max-[721px]:later:[&_select]:h-[42px]">
+          <label className="flex items-center gap-[6px] min-h-[40px] px-3 border border-input-line rounded-[10px] bg-input-bg text-muted text-[12.5px]">Status
             <select
               value={status}
               onChange={(e) => { setPage(1); setStatus(e.target.value); }}
               aria-label="Filter applicant status"
+              className="h-auto! p-0! border-0! bg-transparent! text-text text-[13px] font-semibold"
             >
               <option value="">All statuses</option>
               {activeStatuses.map((item) => <option key={item} value={item}>{titleCase(item)}</option>)}
@@ -4049,7 +4055,7 @@ export default function Applicants() {
                 </optgroup>
               )}
             </select>
-          </div>
+          </label>
         )}
       </div>
 
@@ -4145,9 +4151,9 @@ export default function Applicants() {
           ) : !(remote.data?.detailRows || []).length ? (
             <EmptyState {...DETAIL_EMPTY[detailFolder]} />
           ) : detailView === 'list' ? (
-            <RecordFolderTable folder={detailFolder} rows={remote.data.detailRows} onOpen={(id) => void openReport(id)} />
+            <RecordFolderTable folder={detailFolder} rows={remote.data.detailRows} onOpen={(id) => navigate(`/applicants/${id}/detail`)} />
           ) : (
-            <RecordFolderGrid folder={detailFolder} rows={remote.data.detailRows} onOpen={(id) => void openReport(id)} />
+            <RecordFolderGrid folder={detailFolder} rows={remote.data.detailRows} onOpen={(id) => navigate(`/applicants/${id}/detail`)} />
           )}
           {/* The pagination normally draws its own in-panel divider; on the open canvas it loses
               that line and the side padding so it lines up with the cards. */}

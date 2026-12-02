@@ -39,6 +39,17 @@ const editable = (a: Row) => {
 };
 const daysSince = (d: unknown) => (d ? Math.max(0, Math.floor((Date.now() - new Date(d as string).getTime()) / 86_400_000)) : 0);
 
+/** Each applicant's summary takes a few small queries; run them a few at a time (the pool has 4 connections)
+ * instead of one after another, so the list loads in a fraction of the time. */
+const SUMMARY_CONCURRENCY = 4;
+async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const out: R[] = new Array(items.length);
+  let next = 0;
+  const worker = async () => { while (next < items.length) { const i = next++; out[i] = await fn(items[i]); } };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return out;
+}
+
 /** The row shown in the list and the side panel. */
 async function summary(db: Db, a: Row, thresholds: Row): Promise<Row> {
   const stage = stageOf(a);
@@ -73,8 +84,7 @@ redesignRoutes.get('/pipeline/applicants', staff, async (c) => {
   if (q.q) { params.push(`%${String(q.q).trim()}%`); where.push(`(a.full_name ilike $${params.length} or a.applicant_code ilike $${params.length} or a.email ilike $${params.length} or a.phone ilike $${params.length})`); }
   const rows = await db.query(`${LIST_SQL} where ${where.join(' and ')} order by a.stage_entered_at asc nulls last, a.id`, params);
   const thresholds = await followUpSettings(db);
-  const all = [];
-  for (const a of rows) all.push(await summary(db, a, thresholds));
+  const all = await mapLimit(rows, SUMMARY_CONCURRENCY, (a) => summary(db, a, thresholds));
   // Active franchisees live in the Franchisees view; "All" is everyone still in the pipeline.
   const counts: Row = { all: all.filter((r) => r.stage !== 'active').length };
   for (const s of STAGES) counts[s] = all.filter((r) => r.stage === s).length;
@@ -146,7 +156,14 @@ redesignRoutes.get('/pipeline/applicants/:applicant', staff, async (c) => {
     `select h.id, h.event, h.from_stage, h.to_stage, h.remarks, coalesce(h.changed_at, h.created_at) as at, (select full_name from users u where u.id = h.changed_by_user_id) as by
      from applicant_stage_histories h where applicant_id = $1 order by coalesce(h.changed_at, h.created_at) desc, h.id desc limit 60`, [a.id],
   );
-  const [inquiry] = a.inquiry_id ? await db.query(`select id, lead_code, source, source_tag, submitted_via, budget_range, inquiry_date, created_at from franchise_inquiries where id = $1`, [a.inquiry_id]) : [];
+  const [inquiry] = a.inquiry_id ? await db.query(
+    `select i.id, i.lead_code, i.source, i.source_tag, i.submitted_via, i.budget_range, i.inquiry_date, i.created_at, i.status, i.preferred_location, i.no_preferred_location,
+       i.orientation_preference, i.message, i.email_confirmed_at, i.consent_at, (select name from brands b where b.id = i.preferred_brand_id) as brand,
+       (select full_name from users u where u.id = i.encoded_by_user_id) as encoded_by, (select full_name from users u where u.id = i.endorsed_to_user_id) as endorsed_to
+     from franchise_inquiries i where i.id = $1`, [a.inquiry_id]) : [];
+  const inquiryContacts = inquiry ? await db.query(
+    `select f.id, f.contacted_at, f.channel, f.outcome, f.notes, (select full_name from users u where u.id = f.user_id) as by
+     from follow_ups f where followable_type = 'inquiry' and followable_id = $1 order by contacted_at`, [inquiry.id]) : [];
   const [franchisee] = await db.query(`select id, invite_sent_at, invite_accepted_at from franchisees where applicant_id = $1 limit 1`, [a.id]);
   const [branch] = await db.query(`select id, name, address, branch_code from franchise_locations where applicant_id = $1 order by id limit 1`, [a.id]);
   const files = REVIEWED_STAGES.includes(current) ? await reviewFiles(db, a, current) : { documents: [], signed: [] };
@@ -157,7 +174,7 @@ redesignRoutes.get('/pipeline/applicants/:applicant', staff, async (c) => {
       preferred: formatLocation(a.preferred_location), brand: a.brand_name, brand_locked: Boolean(a.brand_locked_at), created_at: a.created_at,
       site_visited: a.site_visited, site_visited_on: a.site_visited_on,
     },
-    inquiry: inquiry ?? null, stages, signed,
+    inquiry: inquiry ? { ...inquiry, preferred_text: inquiry.no_preferred_location ? 'No location yet' : formatLocation(inquiry.preferred_location), contacts: inquiryContacts } : null, stages, signed,
     site: { ...(a.site ?? {}), photo_ids: a.site?.photos ?? {}, text: site.text, complete: site.complete, missing: site.missing, min_area: site.min, slots: SITE_PHOTOS, types: SITE_TYPES,
       photos: site.photos.map((p) => ({ ...p, opened_by_me: seen.some((s) => Number(s.document_id) === Number(p.id)) })),
       nearby: await nearbyBranches(db, a) },
@@ -405,11 +422,17 @@ redesignRoutes.get('/pipeline/sessions/summary', staff, async (c) => {
   return ok(c, { needs_log: rows.filter((r) => ['Needs log', 'Log overdue'].includes(r.live_status)).length });
 });
 
-/** The blue numbers on the Inquiries, Applicants and Activities nav items: work waiting on this user. */
+/** The blue numbers on the Inquiries, Applicants and Activities nav items: work waiting on this user.
+ * Polled every 30 s by every open tab, so one answer is reused for a few seconds per user. */
+const NAV_TTL_MS = 15_000;
+const navCache = new Map<string, { at: number; data: Row }>();
 redesignRoutes.get('/pipeline/nav-counts', role('admin', 'sales', 'marketing'), async (c) => {
   const { db } = c.get('deps');
   const who = roleName(c);
   const me = c.get('user').id;
+  const cacheKey = `${who}:${me}`;
+  const hit = navCache.get(cacheKey);
+  if (hit && Date.now() - hit.at < NAV_TTL_MS && !c.req.query('fresh')) return ok(c, hit.data);
   const counts: Row = { inquiries: 0, applicants: 0, activities: 0 };
   if (who === 'admin') {
     counts.inquiries = (await db.query(`select count(*)::int as n from franchise_inquiries where archived_at is null and status = 'endorsed'
@@ -425,10 +448,12 @@ redesignRoutes.get('/pipeline/nav-counts', role('admin', 'sales', 'marketing'), 
     const rows = await db.query(`${LIST_SQL} where a.archived_at is null and a.status <> 'rejected' and coalesce(a.stage, '') <> 'active' ${mine}`, params);
     const thresholds = await followUpSettings(db);
     const mine2 = who === 'admin' ? 'Admin' : 'Sales';
-    for (const a of rows) if ((await summary(db, a, thresholds)).waiting_on === mine2) counts.applicants += 1;
+    counts.applicants = (await mapLimit(rows, SUMMARY_CONCURRENCY, (a) => summary(db, a, thresholds))).filter((r) => r.waiting_on === mine2).length;
     counts.activities = (await sessionRows(c)).filter((r) => ['Needs log', 'Log overdue'].includes(r.live_status)
       || (who === 'admin' && ['Waiting for Admin', 'Awaiting approval'].includes(r.live_status))).length;
   }
+  navCache.set(cacheKey, { at: Date.now(), data: counts });
+  if (navCache.size > 500) navCache.delete(navCache.keys().next().value!);
   return ok(c, counts);
 });
 

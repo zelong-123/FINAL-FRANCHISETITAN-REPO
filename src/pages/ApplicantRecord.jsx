@@ -12,6 +12,8 @@ import { LoadingState, Notice } from '../components/ApiUi';
 import { Button, Card, Chip, Dot, FileRule, PsgcAddress, SectionTitle, WaitingChip, fmtDate, fmtDateTime } from '../components/redesign/ui';
 import ContactLog, { CHANNEL_LABEL, OUTCOME_LABEL } from '../components/redesign/ContactLog';
 import SectionTabs from '../components/redesign/SectionTabs';
+import PaymentStage from '../components/redesign/PaymentStage';
+import HistoryCard from '../components/redesign/HistoryCard';
 
 const refCache = { ref: null, brgy: new Map() };
 const staffLocations = () => (refCache.ref ??= api.get('/ph-locations').then((r) => r.data));
@@ -114,13 +116,7 @@ export default function ApplicantRecord() {
             {isSales && !data.closed && <ContactLog path={`/applicants/${data.id}/follow-ups`} onSaved={() => done('Contact logged.')} />}
           </Card>
           <SignedList data={data} onOpened={load} />
-          <Card>
-            <SectionTitle>History</SectionTitle>
-            {data.history.slice(0, 14).map((h) => (
-              <div key={h.id} className="flex gap-[10px] text-[12.5px]"><span className="flex-none w-[64px] text-muted">{fmtDate(h.at)}</span>
-                <span className="text-text">{EVENT_LABEL[h.event] ?? (h.event ?? '').replace(/_/g, ' ')}{h.by ? ` · ${h.by}` : ''}{h.remarks && !EVENT_LABEL[h.event]?.includes(h.remarks) ? ` — ${h.remarks}` : ''}</span></div>
-            ))}
-          </Card>
+          <HistoryCard items={data.history} />
         </aside>
       </div>
       {error && <Notice type="error">{error}</Notice>}
@@ -166,10 +162,7 @@ function StageView({ data, stage, role, canEdit, onChanged, reload }) {
       )}
       {stage.key === 'loi_site' && stage.state !== 'locked' && <LoiSite data={data} canEdit={canEdit} role={role} onChanged={onChanged} reload={reload} />}
       {stage.key === 'application' && stage.state !== 'locked' && <Application data={data} canEdit={canEdit} onChanged={onChanged} />}
-      {stage.key === 'payment' && stage.state === 'current' && (
-        <Card><SectionTitle>Payment Record</SectionTitle><p className="m-0 text-[13px] text-muted">Payments are recorded with OR/AR or reference numbers and receipts; Admin verifies each one. The stage can be submitted once every required payment is verified.</p>
-          <Link to="/applicants/older" state={{ focusApplicantId: data.id }} className="w-max"><Button variant="primary">Open the Payment Record</Button></Link></Card>
-      )}
+      {stage.key === 'payment' && stage.state !== 'locked' && <PaymentStage applicantId={data.id} active={stage.state === 'current'} onChanged={reload} />}
       {stage.key === 'training' && stage.state === 'current' && (
         <Card><SectionTitle>Crew training</SectionTitle><p className="m-0 text-[13px] text-muted">Book crew training (same brand) in Activities, then log attendance after it starts.</p>
           <span className="flex gap-2 flex-wrap"><Link to={`/activities?applicant=${data.id}`}><Button variant="primary">Log attendance</Button></Link><Link to={`/activities/older?view=master-schedule&applicant_id=${data.id}&activity_type=training`}><Button variant="outline">Book in the Master schedule</Button></Link></span></Card>
@@ -349,7 +342,7 @@ function Application({ data, canEdit, onChanged }) {
   );
 }
 
-function SignedRow({ data, doc }) {
+export function SignedRow({ data, doc }) {
   const [open, setOpen] = useState(false);
   return (
     <>

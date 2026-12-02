@@ -110,7 +110,7 @@ export async function apiRequest(path, options = {}) {
       if (signal?.aborted) throw new ApiError('The request was cancelled.', 0);
       throw new ApiError('The server took too long to respond. Check your connection and try again.', 0);
     }
-    throw new ApiError('Herald could not reach the server. Check your connection and try again.', 0);
+    throw new ApiError('Franchise Titan could not reach the server. Check your connection and try again.', 0);
   } finally {
     window.clearTimeout(timeoutId);
     signal?.removeEventListener('abort', abortFromCaller);
