@@ -156,7 +156,14 @@ redesignRoutes.get('/pipeline/applicants/:applicant', staff, async (c) => {
     `select h.id, h.event, h.from_stage, h.to_stage, h.remarks, coalesce(h.changed_at, h.created_at) as at, (select full_name from users u where u.id = h.changed_by_user_id) as by
      from applicant_stage_histories h where applicant_id = $1 order by coalesce(h.changed_at, h.created_at) desc, h.id desc limit 60`, [a.id],
   );
-  const [inquiry] = a.inquiry_id ? await db.query(`select id, lead_code, source, source_tag, submitted_via, budget_range, inquiry_date, created_at from franchise_inquiries where id = $1`, [a.inquiry_id]) : [];
+  const [inquiry] = a.inquiry_id ? await db.query(
+    `select i.id, i.lead_code, i.source, i.source_tag, i.submitted_via, i.budget_range, i.inquiry_date, i.created_at, i.status, i.preferred_location, i.no_preferred_location,
+       i.orientation_preference, i.message, i.email_confirmed_at, i.consent_at, (select name from brands b where b.id = i.preferred_brand_id) as brand,
+       (select full_name from users u where u.id = i.encoded_by_user_id) as encoded_by, (select full_name from users u where u.id = i.endorsed_to_user_id) as endorsed_to
+     from franchise_inquiries i where i.id = $1`, [a.inquiry_id]) : [];
+  const inquiryContacts = inquiry ? await db.query(
+    `select f.id, f.contacted_at, f.channel, f.outcome, f.notes, (select full_name from users u where u.id = f.user_id) as by
+     from follow_ups f where followable_type = 'inquiry' and followable_id = $1 order by contacted_at`, [inquiry.id]) : [];
   const [franchisee] = await db.query(`select id, invite_sent_at, invite_accepted_at from franchisees where applicant_id = $1 limit 1`, [a.id]);
   const [branch] = await db.query(`select id, name, address, branch_code from franchise_locations where applicant_id = $1 order by id limit 1`, [a.id]);
   const files = REVIEWED_STAGES.includes(current) ? await reviewFiles(db, a, current) : { documents: [], signed: [] };
@@ -167,7 +174,7 @@ redesignRoutes.get('/pipeline/applicants/:applicant', staff, async (c) => {
       preferred: formatLocation(a.preferred_location), brand: a.brand_name, brand_locked: Boolean(a.brand_locked_at), created_at: a.created_at,
       site_visited: a.site_visited, site_visited_on: a.site_visited_on,
     },
-    inquiry: inquiry ?? null, stages, signed,
+    inquiry: inquiry ? { ...inquiry, preferred_text: inquiry.no_preferred_location ? 'No location yet' : formatLocation(inquiry.preferred_location), contacts: inquiryContacts } : null, stages, signed,
     site: { ...(a.site ?? {}), photo_ids: a.site?.photos ?? {}, text: site.text, complete: site.complete, missing: site.missing, min_area: site.min, slots: SITE_PHOTOS, types: SITE_TYPES,
       photos: site.photos.map((p) => ({ ...p, opened_by_me: seen.some((s) => Number(s.document_id) === Number(p.id)) })),
       nearby: await nearbyBranches(db, a) },

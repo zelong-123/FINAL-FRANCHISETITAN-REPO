@@ -4151,9 +4151,9 @@ export default function Applicants() {
           ) : !(remote.data?.detailRows || []).length ? (
             <EmptyState {...DETAIL_EMPTY[detailFolder]} />
           ) : detailView === 'list' ? (
-            <RecordFolderTable folder={detailFolder} rows={remote.data.detailRows} onOpen={(id) => void openReport(id)} />
+            <RecordFolderTable folder={detailFolder} rows={remote.data.detailRows} onOpen={(id) => navigate(`/applicants/${id}/detail`)} />
           ) : (
-            <RecordFolderGrid folder={detailFolder} rows={remote.data.detailRows} onOpen={(id) => void openReport(id)} />
+            <RecordFolderGrid folder={detailFolder} rows={remote.data.detailRows} onOpen={(id) => navigate(`/applicants/${id}/detail`)} />
           )}
           {/* The pagination normally draws its own in-panel divider; on the open canvas it loses
               that line and the side padding so it lines up with the cards. */}

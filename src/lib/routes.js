@@ -43,6 +43,7 @@ export const routeTabs = {
 const routeAliases = [
   [/^\/applicants\/older$/, '/applicants'],
   [/^\/applicants\/\d+$/, '/applicants', 'Applicant record'],
+  [/^\/applicants\/\d+\/detail$/, '/applicants', 'Application detail'],
   [/^\/activities\/older$/, '/activities'],
 ];
 function resolveRoute(pathname) {

@@ -35,6 +35,7 @@ export default function SessionsBoard() {
   useEffect(() => { if (params.get('view')) navigate(`/activities/older?${params.toString()}`, { replace: true }); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const [type, setType] = useState('all');
   const [queue, setQueue] = useState('');
+  const [searchText, setSearchText] = useState('');
   const [picked, setPicked] = useState(null);
   const [toast, setToast] = useState('');
   const { data, loading, error, reload } = useRemote(() => api.get('/pipeline/sessions').then((r) => r.data), []);
@@ -51,13 +52,16 @@ export default function SessionsBoard() {
     return [...map.values()].map((s) => ({ ...s, status: RANK.find((x) => s.people.some((p) => p.live_status === x)) ?? 'Scheduled', brand: [...new Set(s.people.map((p) => p.brand).filter(Boolean))].join(', ') }));
   }, [data]);
   const today = dayKey(new Date());
-  const visible = sessions.filter((s) => (type === 'all' || s.type === type)
+  const needle = searchText.trim().toLowerCase();
+  const matches = (s) => !needle || [s.label, s.venue, s.handler, s.brand, ...s.people.flatMap((p) => [p.full_name, p.applicant_code])]
+    .some((v) => String(v ?? '').toLowerCase().includes(needle));
+  const visible = sessions.filter((s) => (type === 'all' || s.type === type) && matches(s)
     && (!queue || (queue === 'today' ? dayKey(s.starts_at) === today : queue === 'did_not_attend' ? s.people.some((p) => p.live_status === 'Did Not Attend') : s.people.some((p) => p.live_status === queue)))
     && (!focusApplicant || s.people.some((p) => p.applicant_id === focusApplicant)));
   // Sessions needing action first, then by day; 10 sessions a page, grouped by day within the page.
   const ordered = [...visible.filter((s) => ['Needs log', 'Log overdue', 'Waiting for Admin'].includes(s.status) && dayKey(s.starts_at) < today),
     ...visible.filter((s) => !(['Needs log', 'Log overdue', 'Waiting for Admin'].includes(s.status) && dayKey(s.starts_at) < today))];
-  const paged = usePaged(ordered, `${type}|${queue}|${focusApplicant}`);
+  const paged = usePaged(ordered, `${type}|${queue}|${focusApplicant}|${needle}`);
   const needsAction = paged.slice.filter((s) => ['Needs log', 'Log overdue', 'Waiting for Admin'].includes(s.status) && dayKey(s.starts_at) < today);
   const groups = [];
   if (needsAction.length) groups.push({ label: 'Earlier · needs action', items: needsAction });
@@ -101,6 +105,9 @@ export default function SessionsBoard() {
             <span className="w-[9px] h-[9px] rounded-full" style={{ background: col }} />{l}</button>
         ))}
         {focusApplicant && <Link to="/activities" className="text-[12.5px] font-semibold text-accent self-center ml-2">Show everyone</Link>}
+        <label className="ml-auto flex-[0_1_420px] min-w-[240px] flex items-center gap-2 min-h-[38px] px-3 border border-input-line rounded-[10px] bg-input-bg text-muted text-[13px]">Search
+          <input aria-label="Search sessions" placeholder="Applicant, code, handler, place" value={searchText} onChange={(e) => setSearchText(e.target.value)} className="flex-1 min-w-0 border-0 bg-transparent text-text text-[14px] outline-none" />
+        </label>
       </div>
       {error && <Notice type="error">{error}</Notice>}
 
@@ -122,7 +129,7 @@ export default function SessionsBoard() {
                       style={{ borderLeft: `3px solid ${on ? '#6366f1' : 'transparent'}` }}>
                       <span className="flex flex-col gap-[2px]"><span className="text-[13.5px] font-bold">{time(s.starts_at)} – {time(s.ends_at)}</span><span className="text-[11.5px] text-muted">{mins >= 60 ? `${Math.round(mins / 60)} hour${mins >= 120 ? 's' : ''}` : `${mins} min`}</span></span>
                       <span className="flex items-center gap-2"><span className="flex-none w-[9px] h-[9px] rounded-full" style={{ background: TYPE_COLOR[s.type] }} /><span className="flex flex-col gap-[2px]"><span className="text-[13px] font-bold">{s.label}</span><span className="text-[11.5px] text-muted">{s.brand || '—'}</span></span></span>
-                      <span className="flex flex-col gap-[2px]"><span className="text-[13px]">{s.people[0].full_name}{s.people.length > 1 ? `, +${s.people.length - 1}` : ''}</span><span className="text-[11.5px] text-muted">{s.people.length} applicant{s.people.length > 1 ? 's' : ''}</span></span>
+                      <span className="flex flex-col gap-[2px]"><span className="text-[13px] font-extrabold uppercase tracking-[.02em]">{s.people[0].full_name}{s.people.length > 1 ? <span className="font-semibold normal-case text-muted">, +{s.people.length - 1}</span> : ''}</span><span className="text-[11.5px] text-muted">{s.people.length} applicant{s.people.length > 1 ? 's' : ''}</span></span>
                       <span className="text-[12.5px] text-text-secondary">{s.venue ?? '—'}</span>
                       <span className="text-[12.5px] text-muted">{s.handler ?? '—'}</span>
                       <span><Chip className={STATUS_STYLE[s.status]}>{s.status}</Chip></span>
@@ -197,7 +204,7 @@ function SessionPanel({ session, role, onDone, onClose }) {
           return (
             <div key={p.id} className="flex flex-col gap-2 px-3 py-[10px] rounded-[10px] bg-surface-subtle border border-line">
               <div className="flex flex-wrap justify-between items-center gap-2">
-                <span className="flex flex-col gap-[2px]"><Link to={`/applicants/${p.applicant_id}`} className="text-[13px] font-bold text-accent">{p.full_name}</Link><span className="text-[11.5px] text-muted">{p.applicant_code} · {p.live_status === 'Did Not Attend' ? p.no_show_reason : p.live_status}</span></span>
+                <span className="flex flex-col gap-[2px]"><Link to={`/applicants/${p.applicant_id}`} className="text-[13px] font-extrabold uppercase tracking-[.02em] text-accent">{p.full_name}</Link><span className="text-[11.5px] text-muted">{p.applicant_code} · {p.live_status === 'Did Not Attend' ? p.no_show_reason : p.live_status}</span></span>
                 {loggable ? (
                   <span className="flex gap-[6px]">
                     <button type="button" aria-pressed={m.attended === 'yes'} onClick={() => set(p.id, { attended: 'yes' })} className={`${pill(m.attended === 'yes', '#16a34a')} ${m.attended === 'yes' ? 'bg-[rgba(34,197,94,.15)] text-[#16a34a] border-[#16a34a]' : ''}`}>Attended</button>

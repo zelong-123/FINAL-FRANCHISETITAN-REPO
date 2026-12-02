@@ -289,10 +289,13 @@ function AddInquiry({ onClose, onSaved }) {
 function ShareForm({ onClose }) {
   const [tag, setTag] = useState('');
   const [qr, setQr] = useState('');
-  const url = `${window.location.origin}/inquire${tag.trim() ? `?src=${encodeURIComponent(tag.trim())}` : ''}`;
+  // No link or QR until a source is chosen: every inquiry from a shared link must say where it came from.
+  const source = tag.trim();
+  const url = source ? `${window.location.origin}/inquire?src=${encodeURIComponent(source)}` : '';
   useEffect(() => {
     let live = true;
-    import('qrcode').then((m) => m.toDataURL(url, { width: 360, margin: 1 })).then((d) => live && setQr(d)).catch(() => live && setQr(''));
+    setQr('');
+    if (url) import('qrcode').then((m) => m.toDataURL(url, { width: 360, margin: 1 })).then((d) => live && setQr(d)).catch(() => live && setQr(''));
     return () => { live = false; };
   }, [url]);
   return (
@@ -305,11 +308,23 @@ function ShareForm({ onClose }) {
           <input value={tag} onChange={(e) => setTag(e.target.value)} placeholder="Or type another source" className="min-h-[40px] px-3 rounded-[10px] border border-input-line bg-input-bg text-text text-[14px]" />
           <span className="text-[11.5px] font-medium">In a chat (Messenger, Viber, Telegram) send the link; print the QR for posters and walk-in counters.</span>
         </label>
-        <div className="flex gap-2 items-center"><code className="flex-1 break-all text-[12.5px] text-text p-2 rounded-[8px] bg-surface-subtle">{url}</code><Button variant="primary" onClick={() => navigator.clipboard?.writeText(url)}>Copy link</Button></div>
-        {qr ? (<div className="flex flex-col items-center gap-2"><img src={qr} alt="QR code of the inquiry form link" className="w-[220px] h-[220px] bg-white p-2 rounded-[12px]" />
-          <a href={qr} download={`inquiry-form-qr${tag ? `-${tag.replace(/\W+/g, '-').toLowerCase()}` : ''}.png`} className="text-[13px] font-bold text-accent">Download QR (PNG)</a></div>)
-          : <p className="text-[12.5px] text-muted">The QR image appears once the QR package is installed (npm install qrcode). The link works either way.</p>}
-        <a href={url} target="_blank" rel="noreferrer" className="text-[13px] font-semibold text-accent">Open the form</a>
+        {/* Same height with or without a QR, so the window does not jump when a source is picked. */}
+        <div className="flex gap-2 items-center min-h-[44px]">
+          <code className={`flex-1 break-all text-[12.5px] p-2 rounded-[8px] bg-surface-subtle ${url ? 'text-text' : 'text-muted'}`}>{url || 'The link appears once you choose a source.'}</code>
+          <Button variant="primary" disabled={!url} onClick={() => navigator.clipboard?.writeText(url)}>Copy link</Button>
+        </div>
+        <div className="flex flex-col items-center justify-center gap-2 min-h-[268px] rounded-[12px] border border-dashed border-line bg-surface-subtle">
+          {!url ? (
+            <span className="max-w-[260px] text-center text-[12.5px] text-muted">Choose where you'll share it first. The QR is made for that source, so each inquiry from it is tagged correctly.</span>
+          ) : qr ? (
+            <>
+              <img src={qr} alt={`QR code of the inquiry form link for ${source}`} className="w-[220px] h-[220px] bg-white p-2 rounded-[12px]" />
+              <a href={qr} download={`inquiry-form-qr-${source.replace(/\W+/g, '-').toLowerCase()}.png`} className="text-[13px] font-bold text-accent">Download QR (PNG)</a>
+            </>
+          ) : <span className="text-[12.5px] text-muted">Making the QR…</span>}
+        </div>
+        {url ? <a href={url} target="_blank" rel="noreferrer" className="text-[13px] font-semibold text-accent w-max">Open the form</a>
+          : <span aria-disabled="true" className="text-[13px] font-semibold text-muted w-max">Open the form</span>}
       </div>
     </Modal>
   );

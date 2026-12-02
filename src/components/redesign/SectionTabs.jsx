@@ -6,10 +6,10 @@ import { useAuth } from '../../context/AuthContext';
 
 const SETS = {
   applicants: [
-    { to: '/applicants', label: 'Monitoring', match: (p) => p === '/applicants' || (/^\/applicants\/\d+/.test(p)) },
+    { to: '/applicants', label: 'Monitoring', match: (p) => p === '/applicants' || /^\/applicants\/\d+$/.test(p) },
     { to: '/applicants/older?tab=franchisees', label: 'Franchisees', match: (p, s) => p === '/applicants/older' && s.get('tab') === 'franchisees' },
     { to: '/applicants/older?tab=archived', label: 'Archive', admin: true, match: (p, s) => p === '/applicants/older' && s.get('tab') === 'archived' },
-    { to: '/applicants/older?tab=detail', label: 'Application Detail', match: (p, s) => p === '/applicants/older' && s.get('tab') === 'detail' },
+    { to: '/applicants/older?tab=detail', label: 'Application Detail', match: (p, s) => (p === '/applicants/older' && s.get('tab') === 'detail') || /^\/applicants\/\d+\/detail$/.test(p) },
   ],
   activities: [
     { to: '/activities', label: 'Pipeline', match: (p) => p === '/activities' },
