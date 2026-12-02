@@ -7,7 +7,7 @@ import { api, firstValidationMessage } from '../lib/api';
 import useRemote from '../lib/useRemote';
 import { useAuth } from '../context/AuthContext';
 import { LoadingState, Modal, Notice } from '../components/ApiUi';
-import { Button, Card, Chip, MetricCard, SectionTitle, fmtDate, fmtDateTime, Pager, usePaged } from '../components/redesign/ui';
+import { Button, Card, Chip, MetricCard, useDebounced, SectionTitle, fmtDate, fmtDateTime, Pager, usePaged } from '../components/redesign/ui';
 import { FaComments, FaFileLines, FaInbox, FaPhoneSlash, FaUserPlus } from 'react-icons/fa6';
 import ContactLog, { CHANNEL_LABEL, OUTCOME_LABEL } from '../components/redesign/ContactLog';
 
@@ -28,6 +28,7 @@ export default function InquiriesBoard() {
   const [picked, setPicked] = useState(null);
   const [filter, setFilter] = useState('');
   const [search, setSearch] = useState('');
+  const searchQuery = useDebounced(search.trim());
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
   const [sortBy, setSortBy] = useState('default');
@@ -40,7 +41,7 @@ export default function InquiriesBoard() {
   const [sharing, setSharing] = useState(false);
   const [toast, setToast] = useState('');
   const query = {
-    per_page: 100, search: search || undefined, from: dateFrom || undefined, to: dateTo || undefined, date_basis: dateFrom || dateTo ? 'inquiry' : undefined,
+    per_page: 100, search: searchQuery || undefined, from: dateFrom || undefined, to: dateTo || undefined, date_basis: dateFrom || dateTo ? 'inquiry' : undefined,
     status: status && status !== 'no_answer' ? status : undefined,
     year: sortBy === 'date' && year ? year : undefined, month: sortBy === 'date' && sortValue ? sortValue : undefined,
     source: sortBy === 'source' && sortValue ? sortValue : undefined, brand_id: sortBy === 'brand' && sortValue ? sortValue : undefined,

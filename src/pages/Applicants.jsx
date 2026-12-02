@@ -1791,7 +1791,13 @@ function RequirementsPanel({ editing, stage, isAdminRole, isAssignedSales, busy,
                         </React.Fragment>
                       ) : (
                       <Field key={field.key} label={field.label} required={field.required} full>
-                        {field.type === 'select' ? (
+                        {field.key === 'interviewer' ? (
+                          // Recorded as the signed-in user; no picking another Sales user.
+                          <span className="flex flex-col gap-1">
+                            <input type="text" value={`${user?.full_name ?? 'You'} (you)`} readOnly aria-readonly="true" className="opacity-80 cursor-not-allowed" />
+                            <small className="text-muted">Recorded as you. If another Sales user did the interview, they record it from their own account.</small>
+                          </span>
+                        ) : field.type === 'select' ? (
                           <select value={values[field.key] || ''} onChange={(e) => setValues({ ...values, [field.key]: e.target.value })}>
                             <option value="">Choose…</option>
                             {field.options.map((o) => <option key={o.value} value={o.value}>{o.label}{field.key === 'interviewer' && o.value === user?.full_name ? ' (YOU)' : ''}</option>)}

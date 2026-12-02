@@ -39,6 +39,17 @@ const editable = (a: Row) => {
 };
 const daysSince = (d: unknown) => (d ? Math.max(0, Math.floor((Date.now() - new Date(d as string).getTime()) / 86_400_000)) : 0);
 
+/** Each applicant's summary takes a few small queries; run them a few at a time (the pool has 4 connections)
+ * instead of one after another, so the list loads in a fraction of the time. */
+const SUMMARY_CONCURRENCY = 4;
+async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const out: R[] = new Array(items.length);
+  let next = 0;
+  const worker = async () => { while (next < items.length) { const i = next++; out[i] = await fn(items[i]); } };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return out;
+}
+
 /** The row shown in the list and the side panel. */
 async function summary(db: Db, a: Row, thresholds: Row): Promise<Row> {
   const stage = stageOf(a);
@@ -73,8 +84,7 @@ redesignRoutes.get('/pipeline/applicants', staff, async (c) => {
   if (q.q) { params.push(`%${String(q.q).trim()}%`); where.push(`(a.full_name ilike $${params.length} or a.applicant_code ilike $${params.length} or a.email ilike $${params.length} or a.phone ilike $${params.length})`); }
   const rows = await db.query(`${LIST_SQL} where ${where.join(' and ')} order by a.stage_entered_at asc nulls last, a.id`, params);
   const thresholds = await followUpSettings(db);
-  const all = [];
-  for (const a of rows) all.push(await summary(db, a, thresholds));
+  const all = await mapLimit(rows, SUMMARY_CONCURRENCY, (a) => summary(db, a, thresholds));
   // Active franchisees live in the Franchisees view; "All" is everyone still in the pipeline.
   const counts: Row = { all: all.filter((r) => r.stage !== 'active').length };
   for (const s of STAGES) counts[s] = all.filter((r) => r.stage === s).length;
@@ -405,11 +415,17 @@ redesignRoutes.get('/pipeline/sessions/summary', staff, async (c) => {
   return ok(c, { needs_log: rows.filter((r) => ['Needs log', 'Log overdue'].includes(r.live_status)).length });
 });
 
-/** The blue numbers on the Inquiries, Applicants and Activities nav items: work waiting on this user. */
+/** The blue numbers on the Inquiries, Applicants and Activities nav items: work waiting on this user.
+ * Polled every 30 s by every open tab, so one answer is reused for a few seconds per user. */
+const NAV_TTL_MS = 15_000;
+const navCache = new Map<string, { at: number; data: Row }>();
 redesignRoutes.get('/pipeline/nav-counts', role('admin', 'sales', 'marketing'), async (c) => {
   const { db } = c.get('deps');
   const who = roleName(c);
   const me = c.get('user').id;
+  const cacheKey = `${who}:${me}`;
+  const hit = navCache.get(cacheKey);
+  if (hit && Date.now() - hit.at < NAV_TTL_MS && !c.req.query('fresh')) return ok(c, hit.data);
   const counts: Row = { inquiries: 0, applicants: 0, activities: 0 };
   if (who === 'admin') {
     counts.inquiries = (await db.query(`select count(*)::int as n from franchise_inquiries where archived_at is null and status = 'endorsed'
@@ -425,10 +441,12 @@ redesignRoutes.get('/pipeline/nav-counts', role('admin', 'sales', 'marketing'), 
     const rows = await db.query(`${LIST_SQL} where a.archived_at is null and a.status <> 'rejected' and coalesce(a.stage, '') <> 'active' ${mine}`, params);
     const thresholds = await followUpSettings(db);
     const mine2 = who === 'admin' ? 'Admin' : 'Sales';
-    for (const a of rows) if ((await summary(db, a, thresholds)).waiting_on === mine2) counts.applicants += 1;
+    counts.applicants = (await mapLimit(rows, SUMMARY_CONCURRENCY, (a) => summary(db, a, thresholds))).filter((r) => r.waiting_on === mine2).length;
     counts.activities = (await sessionRows(c)).filter((r) => ['Needs log', 'Log overdue'].includes(r.live_status)
       || (who === 'admin' && ['Waiting for Admin', 'Awaiting approval'].includes(r.live_status))).length;
   }
+  navCache.set(cacheKey, { at: Date.now(), data: counts });
+  if (navCache.size > 500) navCache.delete(navCache.keys().next().value!);
   return ok(c, counts);
 });
 

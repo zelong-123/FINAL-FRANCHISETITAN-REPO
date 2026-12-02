@@ -41,7 +41,7 @@ import FirstPasswordGate from './components/FirstPasswordGate';
 
 function RoleRedirect() {
   const { loading, role, isAuthenticated } = useAuth();
-  if (loading) return <AppLoader label="Loading Herald…" />;
+  if (loading) return <AppLoader label="Loading Franchise Titan…" />;
   return <Navigate to={isAuthenticated ? (role === 'franchisee' ? '/branch-portal' : ROLE_HOME[role] || '/') : '/'} replace />;
 }
 

@@ -51,7 +51,7 @@ function resolveRoute(pathname) {
 }
 
 export function getRouteTitle(pathname) {
-  return routeTitles[resolveRoute(pathname).base] || ['Herald workspace', 'Franchise operations'];
+  return routeTitles[resolveRoute(pathname).base] || ['Franchise Titan', 'Franchise operations'];
 }
 
 /** Breadcrumb trail, e.g. [{ label: 'Analytics and Forecasting', path: '/estimated-requirement' }, { label: 'Network requirement' }]. */
@@ -63,7 +63,7 @@ export function getBreadcrumbs(rawPathname, search = '') {
     trail.unshift({ label: routeTitles[current][0], path: current });
     current = routeParents[current];
   }
-  if (trail.length === 0) trail.push({ label: 'Herald workspace', path: null });
+  if (trail.length === 0) trail.push({ label: 'Franchise Titan', path: null });
   if (crumb) {
     trail[trail.length - 1] = { label: trail[trail.length - 1].label, path: pathname };
     trail.push({ label: crumb });

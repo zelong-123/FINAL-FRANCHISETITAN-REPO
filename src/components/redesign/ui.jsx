@@ -189,6 +189,13 @@ export function MetricCard({ icon: Icon, label, count, color, hint, on = false, 
   );
 }
 
+/** The value, once it has stopped changing for `ms` (search boxes: one request after typing, not one per key). */
+export function useDebounced(value, ms = 300) {
+  const [settled, setSettled] = useState(value);
+  useEffect(() => { const t = setTimeout(() => setSettled(value), ms); return () => clearTimeout(t); }, [value, ms]);
+  return settled;
+}
+
 /** 10 rows a page, client-side. The page goes back to 1 when `resetKey` (the filters) changes. */
 export function usePaged(items, resetKey = '', perPage = 10) {
   const [page, setPage] = useState(1);
