@@ -10,7 +10,7 @@ import { api, firstValidationMessage } from '../lib/api';
 import useRemote from '../lib/useRemote';
 import { useAuth } from '../context/AuthContext';
 import { LoadingState, Notice } from '../components/ApiUi';
-import { Button, Chip, MetricCard, Pager, SectionTitle, fmtDateTime, usePaged } from '../components/redesign/ui';
+import { Button, Chip, MetricCard, Pager, SectionTitle, fmtDateTime, usePaged, PANEL_STICKY, usePanelInView } from '../components/redesign/ui';
 import { FaCalendarDay, FaClipboardList, FaClock, FaHourglassHalf, FaTriangleExclamation } from 'react-icons/fa6';
 
 const TYPE_COLOR = { orientation: '#818cf8', training: '#f472b6' };
@@ -149,6 +149,7 @@ export default function SessionsBoard() {
 }
 
 function SessionPanel({ session, role, onDone, onClose }) {
+  const panelRef = usePanelInView(session.key);
   const [brands, setBrands] = useState([]);
   const [marks, setMarks] = useState({});
   const [busy, setBusy] = useState(false);
@@ -180,7 +181,7 @@ function SessionPanel({ session, role, onDone, onClose }) {
   const pill = (on, color) => `min-h-[32px] px-[10px] rounded-full border text-[12px] font-bold cursor-pointer ${on ? '' : 'border-line text-muted bg-transparent'}`
     + (on ? ` border-[${color}]` : '');
   return (
-    <aside aria-label="Session detail" className="flex-[1_1_380px] max-w-[440px] min-w-0 border border-line rounded-[14px] bg-panel flex flex-col animate-[panel-in_.22s_ease-out]">
+    <aside ref={panelRef} aria-label="Session detail" className={`flex-[1_1_380px] max-w-[440px] min-w-0 border border-line rounded-[14px] bg-panel flex flex-col animate-[panel-in_.22s_ease-out] ${PANEL_STICKY}`}>
       <div className="p-[18px] border-b border-line flex flex-col gap-2">
         <span className="flex items-center gap-2"><button type="button" aria-label="Close details" title="Close (Esc)" onClick={onClose} className="order-last ml-auto flex-none w-[32px] h-[32px] rounded-[9px] border border-line bg-transparent text-muted text-[18px] leading-none cursor-pointer hover:text-text hover:bg-hover">×</button><span className="w-[10px] h-[10px] rounded-full" style={{ background: TYPE_COLOR[session.type] }} /><span className="text-[18px] font-extrabold text-text">{session.label}</span></span>
         <span className="text-[13px] text-muted">{fmtDateTime(session.starts_at)} – {time(session.ends_at)}</span>

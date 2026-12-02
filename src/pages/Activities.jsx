@@ -1048,6 +1048,8 @@ export default function Activities() {
 
       {/* Unified toolbar: the view tabs, the search field and the activity filter
           all live inside one bordered box (same structure as Applicant pipeline). */}
+      {/* Master schedule: its two buttons sit on the calendar's own filter row (below), not in a box. */}
+      {view !== 'master' && (
       <div className="unified-toolbar-container flex items-center flex-nowrap gap-[10px] w-full [box-sizing:border-box] m-0 p-[10px_14px] border border-[#252b3b] rounded-[14px] [background:#101421] light:border-line light:[background:var(--panel)] max-[721px]:later:flex-wrap max-[721px]:later:gap-2 max-[721px]:later:p-[8px_10px] max-[721px]:later:rounded-[12px] [.activities-page_&]:m-0">
         {/* Table / Master Schedule are the page tabs above now (SectionTabs). */}
 
@@ -1088,6 +1090,7 @@ export default function Activities() {
           </button>
         )}
       </div>
+      )}
 
       {view === 'table' && viewFocus && (
         <div className="flex items-center justify-between gap-3 m-[0_0_10px] p-[10px_14px] border border-[rgba(96,_165,_250,_.45)] rounded-[10px] [background:rgba(59,_130,_246,_.12)] text-[#dbe7ff] text-[13px]" role="status">
@@ -1313,7 +1316,29 @@ export default function Activities() {
 
       {/* Master Schedule tab: the full session calendar (views, filters, session
           panel, form, live rule check, drag-and-merge, role actions). */}
-      {view === 'master' && <MasterSchedule embedded refreshKey={masterRefreshKey} sessionRequest={sessionRequest} />}
+      {view === 'master' && (
+        <MasterSchedule
+          embedded
+          refreshKey={masterRefreshKey}
+          sessionRequest={sessionRequest}
+          actions={(
+            <>
+              {canManage && (
+                <button type="button" onClick={() => { setScheduleGlow(false); openCreate(); }}
+                  className={`inline-flex items-center gap-2 h-[36px] px-[14px] rounded-[9px] border border-transparent text-white text-[12.5px] font-bold cursor-pointer [background:linear-gradient(135deg,_var(--accent),_var(--accent-2))] hover:[filter:saturate(1.08)] ${scheduleGlow ? 'text-[#39ffb0]! border-[#39ffb0]! [animation:schedule-rotate-glow_1.4s_linear_infinite]' : ''}`}>
+                  <FaCalendarPlus aria-hidden="true" /> Schedule activity
+                </button>
+              )}
+              {can(role, 'schedule_sessions.schedule') && (
+                <button type="button" onClick={() => setSessionRequest((count) => count + 1)}
+                  className="inline-flex items-center gap-2 h-[36px] px-[14px] rounded-[9px] border border-transparent text-white text-[12.5px] font-bold cursor-pointer [background:linear-gradient(135deg,_var(--accent),_var(--accent-2))] hover:[filter:saturate(1.08)]">
+                  <FaPlus aria-hidden="true" /> Schedule session
+                </button>
+              )}
+            </>
+          )}
+        />
+      )}
 
 
       {(showCreate || editing) && createPortal(

@@ -189,6 +189,28 @@ export function MetricCard({ icon: Icon, label, count, color, hint, on = false, 
   );
 }
 
+/** The side panel's classes: on wide screens it stays in view while the table scrolls (sticky under
+ * the header) and scrolls inside itself when it is taller than the window. */
+export const PANEL_STICKY = 'lg:sticky lg:top-[calc(var(--header-height,72px)+12px)] lg:max-h-[calc(100vh-var(--header-height,72px)-24px)] lg:overflow-y-auto';
+
+/** Brings a side panel's top into view whenever a new row is picked (even the 10th, far down the
+ * table), and starts its own content at the top, so nobody scrolls up to read it. */
+export function usePanelInView(key) {
+  const ref = useRef(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.scrollTop = 0;
+    const header = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--header-height')) || 72;
+    const top = el.getBoundingClientRect().top;
+    if (top < header + 8 || top > window.innerHeight - 160) {
+      const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      window.scrollTo({ top: Math.max(0, window.scrollY + top - header - 12), behavior: reduce ? 'auto' : 'smooth' });
+    }
+  }, [key]);
+  return ref;
+}
+
 /** The value, once it has stopped changing for `ms` (search boxes: one request after typing, not one per key). */
 export function useDebounced(value, ms = 300) {
   const [settled, setSettled] = useState(value);
@@ -205,10 +227,11 @@ export function usePaged(items, resetKey = '', perPage = 10) {
   return { page: current, pages, total: items.length, perPage, setPage, slice: items.slice((current - 1) * perPage, current * perPage) };
 }
 
-/** Showing 1–10 of 42 · Previous · page numbers · Next. Hidden when everything fits on one page. */
+/** Showing 1–10 of 42 · Previous · page numbers · Next. Always shown when there are rows, so every
+ * table has the same footer; the buttons are disabled when everything fits on one page. */
 export function Pager({ paged, label = 'rows' }) {
   const { page, pages, total, perPage, setPage } = paged;
-  if (total <= perPage) return null;
+  if (!total) return null;
   const nums = [...new Set([1, page - 1, page, page + 1, pages].filter((n) => n >= 1 && n <= pages))].sort((a, b) => a - b);
   const btn = 'min-w-[34px] min-h-[34px] px-[10px] rounded-[9px] border text-[12.5px] font-bold cursor-pointer disabled:opacity-40 disabled:cursor-default';
   return (
