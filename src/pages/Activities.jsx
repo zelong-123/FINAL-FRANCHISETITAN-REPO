@@ -1342,13 +1342,13 @@ export default function Activities() {
             <>
               {canManage && (
                 <button type="button" onClick={() => { setScheduleGlow(false); openCreate(); }}
-                  className={`inline-flex items-center gap-2 h-[36px] px-[14px] rounded-[9px] border border-transparent text-white text-[12.5px] font-bold cursor-pointer [background:linear-gradient(135deg,_var(--accent),_var(--accent-2))] hover:[filter:saturate(1.08)] ${scheduleGlow ? 'text-[#39ffb0]! border-[#39ffb0]! [animation:schedule-rotate-glow_1.4s_linear_infinite]' : ''}`}>
+                  className={`inline-flex items-center gap-2 h-[34px] px-[13px] rounded-[8px] border border-line text-text text-[12.5px] font-semibold cursor-pointer [background:var(--surface-strong)] hover:border-line-strong ${scheduleGlow ? 'text-[#39ffb0]! border-[#39ffb0]! [animation:schedule-rotate-glow_1.4s_linear_infinite]' : ''}`}>
                   <FaCalendarPlus aria-hidden="true" /> Schedule activity
                 </button>
               )}
               {can(role, 'schedule_sessions.schedule') && (
                 <button type="button" onClick={() => setSessionRequest((count) => count + 1)}
-                  className="inline-flex items-center gap-2 h-[36px] px-[14px] rounded-[9px] border border-transparent text-white text-[12.5px] font-bold cursor-pointer [background:linear-gradient(135deg,_var(--accent),_var(--accent-2))] hover:[filter:saturate(1.08)]">
+                  className="inline-flex items-center gap-2 h-[34px] px-[14px] rounded-[8px] border border-transparent text-white text-[12.5px] font-semibold cursor-pointer bg-[#6366f1] hover:bg-[#5458e8]">
                   <FaPlus aria-hidden="true" /> Schedule session
                 </button>
               )}

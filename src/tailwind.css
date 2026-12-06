@@ -392,6 +392,39 @@
 .activities-page:has(.master-schedule.is-embedded) { width: 100%; max-width: none; padding-left: 12px; padding-right: 12px; }
 @media (max-width: 640px) { .ms-calendar .fc .fc-toolbar-title { flex: 1 1 100%; margin: 0; text-align: center; } }
 
+/* Master schedule, minimalist pass (Dec 2026): layered dark surfaces, hairline borders, sentence case,
+   tabular numbers. Later rules on purpose: they override the older look above. The session cards keep
+   their colour system (status accent on the left, red all around while an applicant did not attend). */
+.ms-calendar .fc { --fc-border-color: color-mix(in srgb, var(--border) 70%, transparent); --ms-hair: color-mix(in srgb, var(--border) 70%, transparent); padding: 0; font-size: 12.5px; }
+.ms-calendar .fc .fc-scrollgrid { border: 0; border-radius: 0; }
+.ms-calendar .fc .fc-scrollgrid, .ms-calendar .fc .fc-scrollgrid td, .ms-calendar .fc .fc-scrollgrid th, .ms-calendar .fc .fc-daygrid-day, .ms-calendar .fc .fc-timegrid-axis { border-color: var(--ms-hair); }
+.ms-calendar .fc .fc-daygrid-day { border: 1px solid var(--ms-hair); }
+.ms-calendar .fc .fc-col-header, .ms-calendar .fc .fc-timegrid-axis { background: var(--surface-subtle); }
+.ms-calendar .fc .fc-col-header-cell-cushion { padding: 10px 10px; color: var(--text-secondary); font-size: 12.5px; font-weight: 650; letter-spacing: 0; text-transform: none; }
+.ms-calendar .fc .fc-day-today .fc-col-header-cell-cushion { color: var(--text); }
+.ms-calendar .fc .fc-timegrid-body, .ms-calendar .fc .fc-timegrid-slots { background: transparent; }
+.ms-calendar .fc .fc-timegrid-slot { height: 40px; border-color: var(--ms-hair); }
+.ms-calendar .fc .fc-timegrid-slot-minor { border-top-color: transparent; }
+.ms-calendar .fc .fc-timegrid-slot-lane.fc-timegrid-slot-minor { background: transparent; }
+.ms-calendar .fc .fc-timegrid-slot-label-cushion { padding: 0 10px 0 6px; color: var(--muted); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-variant-numeric: tabular-nums; font-size: 11.5px; font-weight: 500; }
+.ms-calendar .fc .fc-timegrid-col.fc-day-today { background: color-mix(in srgb, var(--accent) 4%, transparent); }
+.ms-calendar .fc .fc-daygrid-day-frame { min-height: 104px; }
+.ms-calendar .fc .fc-daygrid-day-number { padding: 8px 10px; color: var(--text-secondary); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-variant-numeric: tabular-nums; font-size: 12.5px; font-weight: 600; }
+.ms-calendar .fc .fc-day-other .fc-daygrid-day-number { color: var(--muted); opacity: .5; }
+.ms-calendar .fc .fc-daygrid-day.fc-day-today { background: transparent; }
+.ms-calendar .fc .fc-daygrid-day.fc-day-today .fc-daygrid-day-number { display: grid; place-items: center; width: 24px; height: 24px; margin: 6px 6px 0; padding: 0; border-radius: 50%; background: #6366f1; color: #fff; font-weight: 700; }
+.ms-calendar .fc .fc-daygrid-more-link { margin: 2px 8px; color: var(--muted); font-size: 11.5px; font-weight: 600; }
+.ms-calendar .fc .fc-daygrid-more-link:hover { color: var(--text); background: transparent; }
+.ms-calendar .fc-event { border-width: 1px; border-left-width: 2px; border-radius: 6px; box-shadow: none; }
+.ms-calendar .fc-event:hover { filter: none; box-shadow: 0 4px 14px rgba(0, 0, 0, .35); }
+.ms-calendar .fc .fc-event.ms-event:hover { transform: none; }
+.ms-calendar .fc-daygrid-event { margin: 3px 6px; border-left-width: 2px; border-radius: 5px; }
+.ms-calendar .fc-daygrid-event .ms-event-body.ms-chip { display: block; padding: 3px 8px; }
+.ms-calendar .fc-timegrid-event .ms-event-body strong { font-size: 12px; font-weight: 650; }
+.ms-calendar .ms-mode-day .fc .fc-timegrid-event-harness { right: 0 !important; width: auto !important; padding: 0 8px; }
+.ms-calendar .ms-mode-day .fc .fc-col-header-cell-cushion { padding: 10px 14px; }
+
+
 /* Schedule form (Set Again / create / edit): the native date and time pickers sit on the page's
    darkest surface, and the native picker popup + icon follow the dark scheme. Light mode keeps
    the normal input surface so the text stays readable. */
