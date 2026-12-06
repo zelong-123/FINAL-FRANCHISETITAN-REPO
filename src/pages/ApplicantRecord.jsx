@@ -4,6 +4,7 @@
 //  - stage 7: Admin creates the branch and sends the franchisee invite.
 // Canvas: "Applicant — full record", "Sales view", "7. Branch account & activation".
 import React, { useCallback, useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Link, useParams } from 'react-router-dom';
 import { jsPDF } from 'jspdf';
 import { api, fetchBlob, firstValidationMessage } from '../lib/api';
@@ -517,7 +518,8 @@ function SignedViewer({ applicantId, doc, onClose }) {
     p.save(`${full.reference}.pdf`);
   };
   return (
-    <div className="fixed inset-0 z-50 bg-black/50 grid place-items-center p-4" role="dialog" aria-modal="true" aria-label={full?.title ?? 'Signed document'} onClick={onClose}>
+    // On document.body (portal): centred on the whole window, above the side menu and header.
+    createPortal(<div className="fixed inset-0 z-[200] bg-black/60 grid place-items-center p-4" role="dialog" aria-modal="true" aria-label={full?.title ?? 'Signed document'} onClick={onClose}>
       <div className="w-full max-w-[760px] max-h-[90vh] overflow-y-auto bg-white text-[#161a2b] rounded-[8px] p-6 flex flex-col gap-3" onClick={(e) => e.stopPropagation()}>
         <div className="flex justify-between items-center gap-2"><b className="text-[17px]">{full?.title ?? 'Loading…'} · v{doc.version}</b><button type="button" className="border-0 bg-transparent text-[22px] cursor-pointer" aria-label="Close" onClick={onClose}>×</button></div>
         {full && (
@@ -533,7 +535,7 @@ function SignedViewer({ applicantId, doc, onClose }) {
           </>
         )}
       </div>
-    </div>
+    </div>, document.body)
   );
 }
 
