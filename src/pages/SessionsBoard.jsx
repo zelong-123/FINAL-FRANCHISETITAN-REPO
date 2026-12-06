@@ -14,16 +14,17 @@ import { api, firstValidationMessage } from '../lib/api';
 import useRemote from '../lib/useRemote';
 import { useAuth } from '../context/AuthContext';
 import { LoadingState, Notice } from '../components/ApiUi';
-import { Button, Chip, MetricCard, Pager, usePaged, PANEL_STICKY, usePanelInView } from '../components/redesign/ui';
+import { Button, MetricCard, Pager, usePaged, PANEL_STICKY, usePanelInView } from '../components/redesign/ui';
 import { FaCalendarDay, FaCalendarCheck, FaClipboardList, FaClock, FaHourglassHalf, FaTriangleExclamation } from 'react-icons/fa6';
 
 const TYPE_COLOR = { orientation: '#818cf8', training: '#f472b6' };
+/** Status as coloured text, no background. */
 const STATUS_STYLE = {
-  Scheduled: 'bg-[rgba(148,163,184,.18)] text-muted', 'In session': 'bg-[rgba(56,189,248,.15)] text-[#0ea5e9]',
-  'Needs log': 'bg-[rgba(251,191,36,.16)] text-[#d97706]', 'Log overdue': 'bg-[rgba(239,68,68,.18)] text-[#ef4444]',
-  'Waiting for Admin': 'bg-[rgba(99,102,241,.18)] text-[#6366f1]', Verified: 'bg-[rgba(34,197,94,.15)] text-[#16a34a]',
-  'Did Not Attend': 'bg-[rgba(248,113,113,.15)] text-[#ef4444]',
-  'Awaiting approval': 'bg-[rgba(168,85,247,.16)] text-[#a855f7]',
+  Scheduled: 'text-text-secondary', 'In session': 'text-[#38bdf8]',
+  'Needs log': 'text-[#fbbf24]', 'Log overdue': 'text-[#f87171]',
+  'Waiting for Admin': 'text-[#8b8cff]', Verified: 'text-[#4ade80]',
+  'Did Not Attend': 'text-[#f87171]',
+  'Awaiting approval': 'text-[#c084fc]',
 };
 const RANK = ['Log overdue', 'Needs log', 'In session', 'Waiting for Admin', 'Awaiting approval', 'Scheduled', 'Did Not Attend', 'Verified'];
 const NEEDS_ACTION = ['Needs log', 'Log overdue', 'Waiting for Admin'];
@@ -110,16 +111,14 @@ export default function SessionsBoard() {
   return (
     <div className="page-container w-full max-w-[1680px] mx-auto box-border px-[clamp(6px,0.7vw,12px)] pt-[4px] pb-[24px] flex flex-col gap-[18px]">
       {toast && <div role="status" className="fixed bottom-5 right-5 z-50 px-4 py-3 rounded-[8px] bg-[#16a34a] text-white text-[14px] font-semibold shadow-xl">{toast}</div>}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="m-0 text-[26px] font-extrabold text-text uppercase tracking-[.02em]">Pipeline sessions</h1>
-        <div className="flex gap-2 flex-wrap items-center">
-          <Button variant="primary" onClick={() => navigate('/activities/older?view=master-schedule&book=1')}>Book a session</Button>
-        </div>
+      <div className="flex flex-col gap-[6px]">
+        <h1 className="m-0 text-[26px] leading-tight font-extrabold text-text uppercase tracking-[.02em]">Pipeline sessions</h1>
+        <SectionTabs set="activities" extra={{ Pipeline: dot }} />
       </div>
-      <SectionTabs set="activities" extra={{ Pipeline: dot }} />
 
-      <section aria-label="Session summary" className="flex flex-wrap gap-[10px]">
+      <section aria-label="Session summary" className="flex flex-wrap items-center gap-[10px]">
         {queues.map((x) => <MetricCard quiet key={x.key} icon={x.icon} label={x.label} count={x.count} color={x.color} hint={x.hint} on={!showDone && queue === x.key} onClick={() => { setShowDone(false); setQueue(queue === x.key ? '' : x.key); }} />)}
+        <Button variant="primary" className="ml-auto" onClick={() => navigate('/activities/older?view=master-schedule&book=1')}>Book a session</Button>
       </section>
 
       <div className="flex gap-[6px] flex-wrap items-center">
@@ -152,8 +151,8 @@ export default function SessionsBoard() {
       <div className="flex flex-wrap gap-4 items-start">
         <div className="flex-[999_1_640px] min-w-0 border border-line rounded-[8px] bg-panel overflow-x-auto">
           <div className="min-w-[860px]">
-            <div className="grid grid-cols-[1.8fr_1.6fr_1.3fr_1.4fr_1.2fr_1.7fr] gap-3 px-4 py-3 border-b border-line text-[11px] font-bold tracking-[.08em] uppercase text-muted">
-              <span>Applicants</span><span>Session</span><span>When</span><span>Where</span><span>Handler</span><span>Status</span>
+            <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,1.8fr)_minmax(0,1.5fr)_minmax(0,1.4fr)] gap-x-8 px-5 py-3 border-b border-line text-[11px] font-bold tracking-[.08em] uppercase text-muted">
+              <span>Applicants</span><span>Session</span><span>When</span><span>Status</span>
             </div>
             {listLoading ? <LoadingState label="Loading sessions…" /> : groups.length === 0 ? <div className="p-6 text-[14px] text-muted">{showDone ? 'No completed sessions in this period.' : 'No sessions here.'}</div> : groups.map((g) => (
               <div key={g.label}>
@@ -165,14 +164,12 @@ export default function SessionsBoard() {
                   const shown = focusApplicant ? s.people.filter((p) => p.applicant_id === focusApplicant) : s.people;
                   return (
                     <button key={s.key} type="button" aria-pressed={on} onClick={() => setPicked(on ? null : s.key)}
-                      className={`w-full text-left grid grid-cols-[1.8fr_1.6fr_1.3fr_1.4fr_1.2fr_1.7fr] gap-3 items-center px-4 py-3 border-0 border-b border-line cursor-pointer text-text ${on ? 'bg-surface-strong' : 'bg-transparent hover:bg-hover'}`}
+                      className={`w-full text-left grid grid-cols-[minmax(0,2fr)_minmax(0,1.8fr)_minmax(0,1.5fr)_minmax(0,1.4fr)] gap-x-8 items-center px-5 py-[14px] border-0 border-b border-line cursor-pointer text-text ${on ? 'bg-surface-strong' : 'bg-transparent hover:bg-hover'}`}
                       style={{ borderLeft: `3px solid ${on ? '#6366f1' : 'transparent'}` }}>
                       <span className="flex flex-col gap-[2px]"><span className="text-[13px] font-extrabold uppercase tracking-[.02em]">{shown[0].full_name}{!focusApplicant && s.people.length > 1 ? <span className="font-semibold normal-case text-muted">, +{s.people.length - 1}</span> : ''}</span><span className="text-[11.5px] text-muted">{focusApplicant ? (shown[0].live_status) : `${s.people.length} applicant${s.people.length > 1 ? 's' : ''}`}</span></span>
                       <span className="flex items-center gap-2"><span className="flex-none w-[9px] h-[9px] rounded-full" style={{ background: TYPE_COLOR[s.type] }} /><span className="flex flex-col gap-[2px]"><span className="text-[13px] font-normal">{s.label}</span><span className="text-[11.5px] text-muted">{s.brand || '—'}</span></span></span>
                       <span className="flex flex-col gap-[2px]"><span className="text-[13.5px] font-bold">{time(s.starts_at)} – {time(s.ends_at)}</span><span className="text-[11.5px] text-muted">{mins >= 60 ? `${Math.round(mins / 60)} hour${mins >= 120 ? 's' : ''}` : `${mins} min`}</span></span>
-                      <span className="text-[12.5px] text-text-secondary">{s.venue ?? '—'}</span>
-                      <span className="text-[12.5px] text-muted">{s.handler ?? '—'}</span>
-                      <span><Chip className={STATUS_STYLE[focusApplicant ? shown[0].live_status : s.status]}>{focusApplicant ? shown[0].live_status : s.status}</Chip></span>
+                      <span className={`text-[13px] font-bold ${STATUS_STYLE[focusApplicant ? shown[0].live_status : s.status] ?? 'text-muted'}`}>{focusApplicant ? shown[0].live_status : s.status}</span>
                     </button>
                   );
                 })}
@@ -309,7 +306,7 @@ function SessionPanel({ session, role, focusApplicant, onDone, onClose }) {
                     <Link to={`/applicants/${p.applicant_id}`} className="text-[15px] font-bold text-text hover:text-accent no-underline">{p.full_name}</Link>
                     <span className="font-mono text-[12px] text-muted tracking-[.02em]">{p.applicant_code}</span>
                   </span>
-                  <span className={`flex-none px-[10px] py-[4px] rounded-[6px] text-[12px] font-bold ${STATUS_STYLE[p.live_status] ?? 'bg-surface-strong text-muted'}`}>{p.live_status}</span>
+                  <span className={`flex-none text-[12.5px] font-bold ${STATUS_STYLE[p.live_status] ?? 'text-muted'}`}>{p.live_status}</span>
                 </div>
                 {p.live_status === 'Did Not Attend' && (p.no_show_reason || p.rebooked) && <span className="text-[13px] text-muted">{p.no_show_reason}{p.rebooked ? `${p.no_show_reason ? ' · ' : ''}new date booked` : ''}</span>}
                 {overdue && loggable && <span className="text-[13.5px] text-text-secondary">More than 1 hour after the session ended: it can only be logged as Did Not Attend, then moved to a new date.</span>}

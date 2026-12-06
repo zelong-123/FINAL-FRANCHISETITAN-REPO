@@ -31,7 +31,7 @@ export const WHO_STYLE = {
 export function Chip({ children, className = '' }) {
   return <span className={`inline-flex items-center px-[9px] py-[3px] rounded-[6px] text-[11.5px] font-bold whitespace-nowrap ${className}`}>{children}</span>;
 }
-export const WaitingChip = ({ who }) => <span className={`text-[13px] font-bold whitespace-nowrap ${who ? WHO_STYLE[who] ?? 'text-text' : 'text-muted'}`}>{who ?? '—'}</span>;
+export const WaitingChip = ({ who, size = 'text-[13px]' }) => <span className={`${size} font-bold whitespace-nowrap ${who ? WHO_STYLE[who] ?? 'text-text' : 'text-muted'}`}>{who ?? '—'}</span>;
 
 /** 7 short bars: done green, current indigo, rest grey. */
 export function StageBar({ index, total = 7, height = 5 }) {
@@ -178,13 +178,13 @@ export function SignaturePad({ onChange, height = 150 }) {
 /** "Accepted: … · up to 5 MB" shown beside every upload. */
 /** A compact metric card, the size of Warehouse inventory's: icon, label, count in the card's color.
  * The hint shows on hover. Clicking filters the table; clicking again clears it. */
-/** `quiet`: the number in the plain text colour and a slightly smaller icon (the icon keeps its colour). */
+/** `quiet`: plain colours (number and icon) and a smaller icon without a background. */
 export function MetricCard({ icon: Icon, label, count, color, hint, on = false, onClick, quiet = false }) {
   return (
     <button type="button" onClick={onClick} aria-pressed={on} title={hint ? `${hint}${on ? ' — click to clear the filter' : ''}` : undefined}
       className={`relative isolate overflow-hidden flex items-center gap-3 min-w-[190px] p-[9px_14px] border rounded-[6px] bg-panel text-left cursor-pointer transition-[border-color,box-shadow] duration-150 hover:border-[#6366f1] after:content-[''] after:absolute after:-top-[34px] after:-right-[34px] after:w-[84px] after:h-[84px] after:rounded-full after:[background:radial-gradient(circle_at_30%_30%,_color-mix(in_srgb,_var(--tile-tone)_12%,_transparent),_color-mix(in_srgb,_var(--tile-tone)_3%,_transparent)_70%)] after:-z-10 ${on ? 'border-[#6366f1] shadow-[0_0_0_3px_rgba(99,102,241,.18)]' : 'border-line'}`}
       style={{ '--tile-tone': color }}>
-      <span aria-hidden="true" className={`flex-none grid place-items-center rounded-[6px] ${quiet ? 'w-[22px] h-[22px] text-[14px]' : 'w-[34px] h-[34px] text-[15px]'}`} style={{ color }}>{Icon && <Icon />}</span>
+      <span aria-hidden="true" className={`flex-none grid place-items-center rounded-[6px] ${quiet ? 'w-[22px] h-[22px] text-[14px] text-text-secondary' : 'w-[34px] h-[34px] text-[15px]'}`} style={quiet ? undefined : { color }}>{Icon && <Icon />}</span>
       <span className="flex flex-col min-w-0">
         <span className="text-text-secondary text-[12px] font-semibold whitespace-nowrap">{label}</span>
         <strong className={`text-[20px] font-extrabold leading-[1.1] tabular-nums ${quiet ? 'text-text' : ''}`} style={quiet ? undefined : { color }}>{count}</strong>

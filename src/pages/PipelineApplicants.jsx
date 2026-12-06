@@ -114,11 +114,11 @@ export default function PipelineApplicants() {
                 <button key={r.id} type="button" aria-pressed={on} onClick={() => setPicked(on ? null : r.id)} onDoubleClick={() => navigate(`/applicants/${r.id}`)}
                   className={`w-full text-left grid ${cols} gap-x-8 items-center px-5 py-[14px] border-0 border-b border-line cursor-pointer text-text ${on ? 'bg-surface-strong' : 'bg-transparent hover:bg-hover'}`}
                   style={{ borderLeft: `3px solid ${on ? '#6366f1' : 'transparent'}` }}>
-                  <span className="flex flex-col gap-[2px] min-w-0"><span className="text-[14px] font-bold truncate">{r.name}</span><span className="text-[11.5px] text-muted">{r.code} · {r.brand ?? 'No brand yet'}</span></span>
-                  <span className="flex flex-col gap-[2px]"><span className="text-[13.5px] text-text"><b className="font-bold">{r.days_in_stage}</b><span className="font-normal text-muted"> d</span></span>{r.flag && <span className={`text-[10px] font-semibold tracking-[.04em] uppercase ${FLAG[r.flag]}`}>{r.flag}</span>}</span>
-                  <span className="flex flex-col gap-[5px] max-w-[190px]"><span className="text-[12px] font-semibold text-text-secondary">{r.stage_number ? `${r.stage_number}. ` : ''}{r.stage_short}</span><StageBar index={r.stage_index} height={4} /></span>
-                  <span><WaitingChip who={r.waiting_on} /></span>
-                  {showSales && <span className="text-[12.5px] text-muted">{r.sales ?? 'Unassigned'}</span>}
+                  <span className="flex flex-col gap-[2px] min-w-0"><span className="text-[15px] font-bold truncate">{r.name}</span><span className="text-[12.5px] text-muted">{r.code} · {r.brand ?? 'No brand yet'}</span></span>
+                  <span className="flex flex-col gap-[2px]"><span className="text-[14.5px] font-bold text-text">{r.days_in_stage} d</span>{r.flag && <span className={`text-[10.5px] font-semibold tracking-[.04em] uppercase ${FLAG[r.flag]}`}>{r.flag}</span>}</span>
+                  <span className="flex flex-col gap-[5px] max-w-[190px]"><span className="text-[13px] font-semibold text-text-secondary">{r.stage_number ? `${r.stage_number}. ` : ''}{r.stage_short}</span><StageBar index={r.stage_index} height={4} /></span>
+                  <span><WaitingChip who={r.waiting_on} size="text-[14px]" /></span>
+                  {showSales && <span className="text-[13.5px] text-muted">{r.sales ?? 'Unassigned'}</span>}
                 </button>
               );
             })}
