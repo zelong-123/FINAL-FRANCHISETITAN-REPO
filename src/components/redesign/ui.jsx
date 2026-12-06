@@ -175,15 +175,16 @@ export function SignaturePad({ onChange, height = 150 }) {
 /** "Accepted: … · up to 5 MB" shown beside every upload. */
 /** A compact metric card, the size of Warehouse inventory's: icon, label, count in the card's color.
  * The hint shows on hover. Clicking filters the table; clicking again clears it. */
-export function MetricCard({ icon: Icon, label, count, color, hint, on = false, onClick }) {
+/** `quiet`: the number in the plain text colour and a slightly smaller icon (the icon keeps its colour). */
+export function MetricCard({ icon: Icon, label, count, color, hint, on = false, onClick, quiet = false }) {
   return (
     <button type="button" onClick={onClick} aria-pressed={on} title={hint ? `${hint}${on ? ' — click to clear the filter' : ''}` : undefined}
       className={`relative isolate overflow-hidden flex items-center gap-3 min-w-[190px] p-[9px_14px] border rounded-[6px] bg-panel text-left cursor-pointer transition-[border-color,box-shadow] duration-150 hover:border-[#6366f1] after:content-[''] after:absolute after:-top-[34px] after:-right-[34px] after:w-[84px] after:h-[84px] after:rounded-full after:[background:radial-gradient(circle_at_30%_30%,_color-mix(in_srgb,_var(--tile-tone)_12%,_transparent),_color-mix(in_srgb,_var(--tile-tone)_3%,_transparent)_70%)] after:-z-10 ${on ? 'border-[#6366f1] shadow-[0_0_0_3px_rgba(99,102,241,.18)]' : 'border-line'}`}
       style={{ '--tile-tone': color }}>
-      <span aria-hidden="true" className="flex-none grid place-items-center w-[34px] h-[34px] rounded-[6px] text-[15px]" style={{ color, background: `color-mix(in srgb, ${color} 12%, transparent)` }}>{Icon && <Icon />}</span>
+      <span aria-hidden="true" className={`flex-none grid place-items-center rounded-[6px] ${quiet ? 'w-[30px] h-[30px] text-[13px]' : 'w-[34px] h-[34px] text-[15px]'}`} style={{ color, background: `color-mix(in srgb, ${color} 12%, transparent)` }}>{Icon && <Icon />}</span>
       <span className="flex flex-col min-w-0">
         <span className="text-text-secondary text-[12px] font-semibold whitespace-nowrap">{label}</span>
-        <strong className="text-[20px] font-extrabold leading-[1.1] tabular-nums" style={{ color }}>{count}</strong>
+        <strong className={`text-[20px] font-extrabold leading-[1.1] tabular-nums ${quiet ? 'text-text' : ''}`} style={quiet ? undefined : { color }}>{count}</strong>
       </span>
     </button>
   );

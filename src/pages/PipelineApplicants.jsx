@@ -67,7 +67,7 @@ export default function PipelineApplicants() {
       <SectionTabs set="applicants" />
 
       <section aria-label="Applicant summary" className="flex flex-wrap gap-[10px]">
-        {queues.map((x) => <MetricCard key={x.label} icon={x.icon} label={x.label} count={x.count} color={x.color} hint={x.hint} on={x.on} onClick={x.pick} />)}
+        {queues.map((x) => <MetricCard quiet key={x.label} icon={x.icon} label={x.label} count={x.count} color={x.color} hint={x.hint} on={x.on} onClick={x.pick} />)}
       </section>
 
       {!board && <div className="flex gap-[6px] flex-wrap border-b border-line pb-[10px]" role="tablist" aria-label="Stages">

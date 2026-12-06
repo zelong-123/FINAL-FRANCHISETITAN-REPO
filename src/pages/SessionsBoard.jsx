@@ -119,7 +119,7 @@ export default function SessionsBoard() {
       <SectionTabs set="activities" extra={{ Pipeline: dot }} />
 
       <section aria-label="Session summary" className="flex flex-wrap gap-[10px]">
-        {queues.map((x) => <MetricCard key={x.key} icon={x.icon} label={x.label} count={x.count} color={x.color} hint={x.hint} on={!showDone && queue === x.key} onClick={() => { setShowDone(false); setQueue(queue === x.key ? '' : x.key); }} />)}
+        {queues.map((x) => <MetricCard quiet key={x.key} icon={x.icon} label={x.label} count={x.count} color={x.color} hint={x.hint} on={!showDone && queue === x.key} onClick={() => { setShowDone(false); setQueue(queue === x.key ? '' : x.key); }} />)}
       </section>
 
       <div className="flex gap-[6px] flex-wrap items-center">
