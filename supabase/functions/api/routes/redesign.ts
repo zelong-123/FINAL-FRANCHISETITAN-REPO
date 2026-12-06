@@ -380,7 +380,7 @@ const SESSION_STATUS = (r: Row, now = Date.now()) => {
   if (r.status === 'completed') return r.review_status === 'approved' ? 'Verified' : 'Waiting for Admin';
   if (now < start) return 'Scheduled';
   if (now < end) return 'In session';
-  return now - end > 24 * 3600_000 ? 'Log overdue' : 'Needs log';
+  return now - end > 3600_000 ? 'Log overdue' : 'Needs log'; // 1 hour after the end (LOG_WINDOW_MS)
 };
 
 async function sessionRows(c: Context<AppEnv>): Promise<Row[]> {

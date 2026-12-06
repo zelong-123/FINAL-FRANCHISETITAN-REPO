@@ -51,7 +51,7 @@ async function applicant(status = 'scheduled', brandId = brandA.id) {
 async function started(applicantId: number) {
   const res = await call('POST', '/activities', { token: admin, body: { applicant_id: applicantId, activity_type: 'orientation', title: 'Orientation/Tasting', starts_at: nextSlot(), duration_minutes: 60, venue: 'Virtual' } });
   assert.equal(res.status, 201, JSON.stringify(res.json));
-  await q(`update activity_schedules set starts_at = now() - interval '2 hours', ends_at = now() - interval '1 hour' where id = $1`, [res.json.data.id]);
+  await q(`update activity_schedules set starts_at = now() - interval '90 minutes', ends_at = now() - interval '30 minutes' where id = $1`, [res.json.data.id]);
   return res.json.data.id as number;
 }
 const complete = (id: number, form: FormData, token = sales) => call('POST', `/activities/${id}/complete`, { token, form });
@@ -62,7 +62,7 @@ test('completion rules: only the assigned Sales user, not before the start, 1–
   const res = await call('POST', '/activities', { token: admin, body: { applicant_id: id, activity_type: 'orientation', title: 'Orientation/Tasting', starts_at: nextSlot(), duration_minutes: 60, venue: 'Virtual' } });
   const activity = res.json.data.id;
   assert.match((await complete(activity, orientationForm({ brandId: brandA.id }))).json.errors.complete[0], /^Available on/, 'not before the session start');
-  await q(`update activity_schedules set starts_at = now() - interval '2 hours', ends_at = now() - interval '1 hour' where id = $1`, [activity]);
+  await q(`update activity_schedules set starts_at = now() - interval '90 minutes', ends_at = now() - interval '30 minutes' where id = $1`, [activity]);
 
   assert.equal((await complete(activity, orientationForm({ brandId: brandA.id }), otherSales)).status, 403, 'another Sales user cannot complete it');
   assert.equal((await complete(activity, orientationForm({ brandId: brandA.id }), admin)).status, 403, 'Admin does not complete it');
@@ -445,7 +445,7 @@ test('Activities & Schedules table: fully done people leave it; include_complete
   assert.equal((await call('POST', `/activities/${orientation}/attended`, { token: admin })).status, 200);
   const training = await call('POST', `/applicants/${done}/activities/set-again`, { token: admin, body: { starts_at: nextSlot(), duration_minutes: 60 } });
   assert.equal(training.status, 201, JSON.stringify(training.json));
-  await q(`update activity_schedules set starts_at = now() - interval '2 hours', ends_at = now() - interval '1 hour' where id = $1`, [training.json.data.id]);
+  await q(`update activity_schedules set starts_at = now() - interval '90 minutes', ends_at = now() - interval '30 minutes' where id = $1`, [training.json.data.id]);
   const trainingForm = orientationForm({ attendance: 0, brandDocs: 0 });
   trainingForm.set('proof', pdf('training.pdf'));
   assert.equal((await complete(training.json.data.id, trainingForm)).status, 200);

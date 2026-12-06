@@ -73,8 +73,10 @@ export async function seedRedesignDemo(db: Db, api: Api, { tokenFor, origin = 'h
      values ($1, $2, $3, now() - ($4 || ' hours')::interval, now() - ($4 || ' hours')::interval + interval '2 hours', 'confirmed', $5, $5, 'Head office') returning id`,
     [a.id, type, type === 'orientation' ? 'Orientation/Tasting' : 'Crew training', String(hoursAgo), salesUser.id]))[0].id;
   const orientationDone = async (a: { id: number; brandId: number }) => {
-    const act = await session(a, 'orientation', 72);
+    // Logged while it was fresh (the log window closes 1 hour after the end), then dated 3 days back.
+    const act = await session(a, 'orientation', 1.5);
     await call('POST', `/activities/${act}/log`, sales, { attended: 'yes', selected_brand_id: a.brandId });
+    await q(`update activity_schedules set starts_at = now() - interval '72 hours', ends_at = now() - interval '70 hours' where id = $1`, [act]);
     await call('POST', `/pipeline/applicants/${a.id}/submit`, sales);
     await call('POST', `/pipeline/applicants/${a.id}/review`, admin, { decision: 'approve' });
   };
@@ -103,7 +105,7 @@ export async function seedRedesignDemo(db: Db, api: Api, { tokenFor, origin = 'h
   await q(`insert into activity_schedules (applicant_id, activity_type, title, starts_at, ends_at, status, scheduled_by_user_id, assigned_to_user_id, venue)
     values ($1, 'orientation', 'Orientation/Tasting', date_trunc('day', now() + interval '1 day') + interval '2 hours', date_trunc('day', now() + interval '1 day') + interval '4 hours', 'confirmed', $2, $2, 'Head office')`, [carlo.id, salesUser.id]);
   const pamela = await applicant('Pamela', 'Cruz', 'Daily Dash', 'Cabuyao City', 'Pulo', '09171230012');
-  const pAct = await session(pamela, 'orientation', 5);
+  const pAct = await session(pamela, 'orientation', 2.5);
   await call('POST', `/activities/${pAct}/log`, sales, { attended: 'yes', selected_brand_id: pamela.brandId });
   await call('POST', `/pipeline/applicants/${pamela.id}/submit`, sales);
   const wendy = await applicant('Wendy', 'Chua', 'GoDo', 'Calamba City', 'Real', '09171230013');

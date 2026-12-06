@@ -75,7 +75,9 @@ test('endorse needs a logged contact; Admin creates the applicant at Orientation
 test('orientation: Sales logs attendance (no photo), submits once, Admin approves', async () => {
   const [act] = await q(
     `insert into activity_schedules (applicant_id, activity_type, title, starts_at, ends_at, status, scheduled_by_user_id, assigned_to_user_id)
-     values ($1, 'orientation', 'Orientation/Tasting', now() - interval '3 hours', now() - interval '1 hour', 'confirmed', $2, $2) returning id`, [applicantId, salesUser.id]);
+     values ($1, 'orientation', 'Orientation/Tasting', now() - interval '2 hours', now() - interval '30 minutes', 'confirmed', $2, $2) returning id`, [applicantId, salesUser.id]);
+  const byAdmin = await call('POST', `/activities/${act.id}/log`, { token: admin, body: { attended: 'yes', selected_brand_id: brand.id } });
+  assert.equal(byAdmin.status, 403, 'only the assigned Sales user logs attendance');
   const logged = await call('POST', `/activities/${act.id}/log`, { token: sales, body: { attended: 'yes', selected_brand_id: brand.id } });
   assert.equal(logged.status, 200, JSON.stringify(logged.json));
   const submitted = await call('POST', `/pipeline/applicants/${applicantId}/submit`, { token: sales });
@@ -198,7 +200,7 @@ test('sessions: live statuses, no automatic Did Not Attend; Sales logs after the
     [applicantId, String(startHours), String(endHours), salesUser.id]))[0].id;
   const future = await mk(24, 27);
   const live = await mk(-1, 2);
-  const ended = await mk(-5, -3);
+  const ended = await mk(-2, -0.5);
   const overdue = await mk(-50, -48);
   const list = await call('GET', '/pipeline/sessions', { token: sales });
   assert.equal(list.status, 200, JSON.stringify(list.json));
@@ -208,10 +210,14 @@ test('sessions: live statuses, no automatic Did Not Attend; Sales logs after the
   assert.equal(early.status, 422);
   const noReason = await call('POST', `/activities/${ended}/log`, { token: sales, body: { attended: 'no' } });
   assert.equal(noReason.status, 422);
+  const late = await call('POST', `/activities/${overdue}/log`, { token: sales, body: { attended: 'yes' } });
+  assert.equal(late.status, 422, 'Attended is refused once the session is Log overdue');
+  const lateNo = await call('POST', `/activities/${overdue}/log`, { token: sales, body: { attended: 'no', reason: 'Did not come; asked to move the date.' } });
+  assert.equal(lateNo.status, 200, JSON.stringify(lateNo.json));
   const dna = await call('POST', `/activities/${ended}/log`, { token: sales, body: { attended: 'no', reason: 'Called twice, no answer.' } });
   assert.equal(dna.status, 200, JSON.stringify(dna.json));
   const summary = await call('GET', '/pipeline/sessions/summary', { token: sales });
-  assert.equal(summary.json.data.needs_log, 1);
+  assert.equal(summary.json.data.needs_log, 0, 'the ended and the overdue sessions are both logged now');
   await q(`delete from activity_schedules where id = any($1::bigint[])`, [`{${[future, live, ended, overdue].join(',')}}`]);
 });
 

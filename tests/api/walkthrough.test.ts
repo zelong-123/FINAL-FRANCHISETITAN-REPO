@@ -34,7 +34,7 @@ const okay = (label: string, res: { status: number; json: any }, status = 200) =
 };
 const PDF = new TextEncoder().encode('%PDF-1.4 SAMPLE - NOT A REAL DOCUMENT');
 const pdf = (name: string) => new File([PDF], name, { type: 'application/pdf' });
-const past = (activityId: number) => q(`update activity_schedules set starts_at = now() - interval '2 hours', ends_at = now() - interval '1 hour' where id = $1`, [activityId]);
+const past = (activityId: number) => q(`update activity_schedules set starts_at = now() - interval '90 minutes', ends_at = now() - interval '30 minutes' where id = $1`, [activityId]);
 let day = 30;
 function slot() {
   day += 1;
