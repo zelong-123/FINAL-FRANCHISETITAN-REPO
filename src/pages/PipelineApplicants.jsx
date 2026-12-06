@@ -43,7 +43,7 @@ export default function PipelineApplicants() {
   const q = data?.queues;
   // Sales only sees their own applicants: no Sales column. Next action shows in the side panel.
   const showSales = role !== 'sales';
-  const cols = showSales ? 'grid-cols-[2.2fr_1.8fr_1.2fr_.9fr_1.3fr]' : 'grid-cols-[2.4fr_2fr_1.3fr_1fr]';
+  const cols = showSales ? 'grid-cols-[minmax(0,2.2fr)_minmax(0,.8fr)_minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,1.2fr)]' : 'grid-cols-[minmax(0,2.4fr)_minmax(0,.9fr)_minmax(0,1.6fr)_minmax(0,1.1fr)]';
   const setStage = (s) => setParams(s === 'all' ? {} : { stage: s });
   const setView = (v) => { setPicked(null); setParams(v === 'board' ? { view: 'board' } : {}); };
 
@@ -103,8 +103,8 @@ export default function PipelineApplicants() {
       <div className="flex flex-wrap gap-4 items-start">
         <div className="flex-[999_1_640px] min-w-0 border border-line rounded-[8px] bg-panel overflow-x-auto">
           <div className="min-w-[620px]">
-            <div className={`grid ${cols} gap-3 px-4 py-3 border-b border-line text-[11px] font-bold tracking-[.08em] uppercase text-muted`}>
-              <span>Applicant</span><span>Stage</span><span>Waiting on</span><span>Days</span>{showSales && <span>Sales</span>}
+            <div className={`grid ${cols} gap-x-8 px-5 py-3 border-b border-line text-[11px] font-bold tracking-[.08em] uppercase text-muted`}>
+              <span>Applicant</span><span>Days</span><span>Stage</span><span>Waiting on</span>{showSales && <span>Sales</span>}
             </div>
             {loading && !data ? <LoadingState label="Loading applicants…" /> : rows.length === 0 ? (
               <div className="p-6 text-[14px] text-muted">No applicants here. New applicants appear when Admin creates them from endorsed inquiries.</div>
@@ -112,12 +112,12 @@ export default function PipelineApplicants() {
               const on = selected?.id === r.id;
               return (
                 <button key={r.id} type="button" aria-pressed={on} onClick={() => setPicked(on ? null : r.id)} onDoubleClick={() => navigate(`/applicants/${r.id}`)}
-                  className={`w-full text-left grid ${cols} gap-3 items-center px-4 py-3 border-0 border-b border-line cursor-pointer text-text ${on ? 'bg-surface-strong' : 'bg-transparent hover:bg-hover'}`}
+                  className={`w-full text-left grid ${cols} gap-x-8 items-center px-5 py-[14px] border-0 border-b border-line cursor-pointer text-text ${on ? 'bg-surface-strong' : 'bg-transparent hover:bg-hover'}`}
                   style={{ borderLeft: `3px solid ${on ? '#6366f1' : 'transparent'}` }}>
                   <span className="flex flex-col gap-[2px] min-w-0"><span className="text-[14px] font-bold truncate">{r.name}</span><span className="text-[11.5px] text-muted">{r.code} · {r.brand ?? 'No brand yet'}</span></span>
-                  <span className="flex flex-col gap-[6px]"><span className="text-[12.5px] font-semibold text-text-secondary">{r.stage_number ? `${r.stage_number}. ` : ''}{r.stage_short}</span><StageBar index={r.stage_index} /></span>
+                  <span className="flex flex-col gap-[2px]"><span className="text-[13.5px] text-text"><b className="font-bold">{r.days_in_stage}</b><span className="font-normal text-muted"> d</span></span>{r.flag && <span className={`text-[10px] font-semibold tracking-[.04em] uppercase ${FLAG[r.flag]}`}>{r.flag}</span>}</span>
+                  <span className="flex flex-col gap-[5px] max-w-[190px]"><span className="text-[12px] font-semibold text-text-secondary">{r.stage_number ? `${r.stage_number}. ` : ''}{r.stage_short}</span><StageBar index={r.stage_index} height={4} /></span>
                   <span><WaitingChip who={r.waiting_on} /></span>
-                  <span className="flex flex-col gap-[3px]"><span className="text-[13px] font-bold">{r.days_in_stage} d</span>{r.flag && <span className={`text-[10.5px] font-extrabold uppercase ${FLAG[r.flag]}`}>{r.flag}</span>}</span>
                   {showSales && <span className="text-[12.5px] text-muted">{r.sales ?? 'Unassigned'}</span>}
                 </button>
               );
