@@ -15,7 +15,7 @@ import ContactLog, { CHANNEL_LABEL, OUTCOME_LABEL } from '../components/redesign
 import SectionTabs from '../components/redesign/SectionTabs';
 import PaymentStage from '../components/redesign/PaymentStage';
 import HistoryCard from '../components/redesign/HistoryCard';
-import { FaCircleCheck, FaClipboardCheck, FaLock, FaRegCalendar, FaRegCalendarPlus, FaRegCircle, FaRegCircleDot, FaRegPenToSquare } from 'react-icons/fa6';
+import { FaArrowRightArrowLeft, FaCameraRetro, FaCircleCheck, FaClipboardCheck, FaLock, FaRegCalendar, FaRegCalendarPlus, FaRegCircle, FaRegCircleDot, FaRegEye, FaRegImage, FaRegImages, FaRegPenToSquare } from 'react-icons/fa6';
 
 const refCache = { ref: null, brgy: new Map() };
 const staffLocations = () => (refCache.ref ??= api.get('/ph-locations').then((r) => r.data));
@@ -317,6 +317,45 @@ async function openDocument(applicantId, documentId) {
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
+/** A small preview of a site photo. Loaded as a thumbnail: it does not count as "opened" for Admin. */
+function SiteThumb({ applicantId, documentId, alt }) {
+  const [url, setUrl] = useState('');
+  useEffect(() => {
+    let gone = false; let made = '';
+    fetchBlob(`/applicants/${applicantId}/documents/${documentId}/download?thumbnail=1`)
+      .then((blob) => { if (!gone) { made = URL.createObjectURL(blob); setUrl(made); } }).catch(() => {});
+    return () => { gone = true; if (made) URL.revokeObjectURL(made); };
+  }, [applicantId, documentId]);
+  return url ? <img src={url} alt={alt} className="absolute inset-0 w-full h-full object-cover" /> : <span className="absolute inset-0 grid place-items-center text-muted text-[12px]">Loading…</span>;
+}
+
+/** Full view of one site photo, centred on the window. Opening it counts as "opened" (Admin review). */
+function PhotoViewer({ applicantId, slot, photo, onClose }) {
+  const [url, setUrl] = useState('');
+  const [error, setError] = useState('');
+  useEffect(() => {
+    let made = '';
+    fetchBlob(`/applicants/${applicantId}/documents/${photo.id}/download`)
+      .then((blob) => { made = URL.createObjectURL(blob); setUrl(made); }).catch((e) => setError(firstValidationMessage(e)));
+    const onKey = (e) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => { window.removeEventListener('keydown', onKey); if (made) URL.revokeObjectURL(made); };
+  }, [applicantId, photo.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  return createPortal(
+    <div className="fixed inset-0 z-[200] bg-black/75 grid place-items-center p-4" role="dialog" aria-modal="true" aria-label={`${slot.label} photo`} onClick={onClose}>
+      <figure className="m-0 max-w-[min(1100px,94vw)] flex flex-col gap-2" onClick={(e) => e.stopPropagation()}>
+        <span className="flex justify-between items-center gap-3 text-white">
+          <span className="flex flex-col"><b className="text-[15px]">{slot.label}</b><span className="font-mono text-[12px] text-white/60">{photo.original_name}</span></span>
+          <button type="button" aria-label="Close" onClick={onClose} className="w-[34px] h-[34px] rounded-[6px] border-0 bg-white/10 text-white text-[20px] cursor-pointer hover:bg-white/20">×</button>
+        </span>
+        {error ? <span className="text-[#fca5a5] text-[13px]">{error}</span>
+          : url ? <img src={url} alt={slot.label} className="max-h-[80vh] max-w-full rounded-[8px] object-contain" />
+            : <span className="text-white/70 text-[13px] p-10">Loading…</span>}
+      </figure>
+    </div>, document.body,
+  );
+}
+
 function LoiSite({ data, canEdit, role, onChanged, reload }) {
   const site = data.site;
   const [loc, setLoc] = useState(site.location ?? null);
@@ -327,6 +366,7 @@ function LoiSite({ data, canEdit, role, onChanged, reload }) {
   const [busy, setBusy] = useState('');
   const [link, setLink] = useState(null);
   const [msg, setMsg] = useState('');
+  const [viewing, setViewing] = useState(null); // { slot, photo } in the full-view window
   const loi = data.signed.find((s) => s.kind === 'loi');
   const lastLink = data.links.find((l) => l.stage === 'loi_site');
   const save = async (patch) => {
@@ -379,55 +419,96 @@ function LoiSite({ data, canEdit, role, onChanged, reload }) {
         ) : <p className="m-0 text-[13px] text-muted">Not signed yet{lastLink ? ` · link sent ${fmtDateTime(lastLink.created_at)}${lastLink.opened_at ? ', opened' : ', not opened'}` : ''}.</p>}
       </Card>
 
-      <Card>
-        <SectionTitle right={<span className={`text-[12px] font-bold ${site.complete ? 'text-[#16a34a]' : 'text-[#d97706]'}`}>{site.complete ? 'Complete' : `Missing ${site.missing.join(', ')}`}</span>}>2 · Proposed site</SectionTitle>
-        {canEdit ? (
-          <>
-            <PsgcAddress value={loc} errors={errors} loadReference={staffLocations} loadBarangays={staffBarangays}
-              onChange={(l) => { setLoc(l); if (fullLoc(l)) save({ location: l }); }} />
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <label className="flex flex-col gap-[6px] text-[12px] font-semibold text-muted">Site type
-                <select value={type} onChange={(e) => { setType(e.target.value); save({ site_type: e.target.value }); }} className="min-h-[44px] px-3 rounded-[6px] border border-input-line bg-input-bg text-text text-[14px]">
-                  <option value="">Choose</option>{site.types.map((t) => <option key={t}>{t}</option>)}</select></label>
-              <label className="flex flex-col gap-[6px] text-[12px] font-semibold text-muted">Floor area (sqm)
-                <input inputMode="decimal" value={area} onChange={(e) => setArea(e.target.value)} onBlur={() => area !== '' && save({ floor_area_sqm: area })} className="min-h-[44px] px-3 rounded-[6px] border border-input-line bg-input-bg text-text text-[14px]" />
-                <span className={`text-[11px] font-medium ${site.min_area && Number(area) >= site.min_area ? 'text-[#16a34a]' : 'text-muted'}`}>{site.min_area ? `${data.brand} needs at least ${site.min_area} sqm${Number(area) >= site.min_area ? ' ✓' : ''}` : 'No minimum set for this brand'}</span>
-                {errors.floor_area_sqm && <span className="text-[12px] text-[#ef4444]">{errors.floor_area_sqm[0]}</span>}</label>
-              <div className="flex flex-col gap-[6px] text-[12px] font-semibold text-muted">{data.brand ?? 'Same-brand'} branches nearby
-                <span className="min-h-[44px] flex items-center px-3 rounded-[6px] border border-line bg-surface-subtle text-text text-[13px] font-medium">{nearby ? `${nearby.barangay ? nearby.barangay : 'None'} in ${nearby.barangay_name ?? 'this barangay'} · ${nearby.city} in ${nearby.city_name}` : 'Shown after the barangay is picked'}</span>
-                <span className="text-[11px] font-medium">From the PSGC codes</span></div>
-            </div>
-            <span className="text-[11.5px] text-muted">{saved || 'Changes save automatically.'}</span>
-          </>
-        ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-[18px] gap-y-[10px]">
-            {[['Address', site.text ?? '—'], ['Site type', site.site_type ?? '—'], ['Floor area', site.floor_area_sqm ? `${site.floor_area_sqm} sqm${site.min_area ? ` (${data.brand} minimum: ${site.min_area})` : ''}` : '—'],
-              [`${data.brand ?? 'Same-brand'} branches nearby`, nearby ? `${nearby.barangay || 'None'} in ${nearby.barangay_name} · ${nearby.city} in ${nearby.city_name}` : '—']].map(([k, v]) => (
-              <span key={k} className="flex flex-col gap-[3px]"><span className="text-[11px] font-bold tracking-[.06em] uppercase text-muted">{k}</span><span className="text-[13.5px] text-text">{v}</span></span>
-            ))}
-            {data.applicant.site_visited !== null && data.applicant.site_visited !== undefined && <span className="text-[12.5px] text-muted sm:col-span-2">Site visited by the franchisor: {data.applicant.site_visited ? `Yes${data.applicant.site_visited_on ? ` · ${fmtDate(data.applicant.site_visited_on)}` : ''}` : 'Not recorded as visited'}</span>}
+      <section className="flex flex-col gap-[12px]">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex flex-col gap-[2px]">
+            <h3 className="m-0 text-[17px] font-extrabold text-text">2 · Proposed site</h3>
+            {canEdit && <span className="text-[12px] text-muted">{saved || 'Changes save automatically'}</span>}
           </div>
-        )}
-        <span className="text-[13px] font-bold text-text">Site photos <span className="font-medium text-muted">· one slot per required angle · JPG or PNG, up to 5 MB</span></span>
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-[10px]">
-          {site.slots.map((s) => {
-            const docId = site.photo_ids?.[s.key];
-            const photo = site.photos.find((p) => Number(p.id) === Number(docId)) ?? null;
-            const has = Boolean(photo);
-            return (
-              <div key={s.key} className={`min-h-[118px] rounded-[8px] border-[1.5px] p-[10px] flex flex-col justify-end gap-1 ${has ? 'border-[#2f6b47] bg-[rgba(34,197,94,.08)]' : 'border-dashed border-line-strong bg-surface-subtle'}`}>
-                <b className="text-[12.5px] text-text">{s.label}</b>
-                <span className="text-[11px] text-muted">{has ? `${photo.original_name}${role === 'admin' ? (photo.opened_by_me ? ' · opened' : ' · not opened yet') : ''}` : s.tip}</span>
-                <span className="flex gap-2 flex-wrap">
-                  {has && <button type="button" className="bg-transparent border-0 p-0 text-[12px] font-bold text-accent cursor-pointer" onClick={() => openDocument(data.id, photo.id).then(reload)}>Open</button>}
-                  {canEdit && <label className="text-[12px] font-bold text-accent cursor-pointer">{busy === s.key ? 'Uploading…' : has ? 'Replace' : '+ Add photo'}<input type="file" accept="image/png,image/jpeg" capture="environment" className="hidden" onChange={(e) => upload(s.key, e.target.files?.[0])} /></label>}
-                </span>
-              </div>
-            );
-          })}
+          <span className={`inline-flex items-center gap-[6px] px-[10px] py-[4px] rounded-[6px] text-[12px] font-bold ${site.complete ? 'bg-[rgba(34,197,94,.12)] text-[#4ade80]' : 'bg-[rgba(239,68,68,.12)] text-[#f87171]'}`}>
+            {site.complete ? <FaCircleCheck aria-hidden="true" /> : <FaRegImages aria-hidden="true" />}{site.complete ? 'Complete' : `Missing ${site.missing.join(', ')}`}
+          </span>
         </div>
-        {msg && <span className="text-[12.5px] text-muted">{msg}</span>}
-      </Card>
+
+        <div className="border border-line rounded-[8px] bg-panel p-[16px_18px] flex flex-col gap-[14px]">
+          <span className="flex justify-between items-baseline gap-2"><b className="text-[14px] text-text">Site location &amp; specifications</b>{site.site_type && <span className="text-[12px] text-muted">{site.site_type}</span>}</span>
+          {canEdit ? (
+            <>
+              <PsgcAddress value={loc} errors={errors} loadReference={staffLocations} loadBarangays={staffBarangays}
+                onChange={(l) => { setLoc(l); if (fullLoc(l)) save({ location: l }); }} />
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <label className="flex flex-col gap-[6px] text-[12px] font-semibold text-muted">Site type
+                  <select value={type} onChange={(e) => { setType(e.target.value); save({ site_type: e.target.value }); }} className="min-h-[42px] px-3 rounded-[6px] border border-input-line bg-input-bg text-text text-[14px]">
+                    <option value="">Choose</option>{site.types.map((t) => <option key={t}>{t}</option>)}</select></label>
+                <label className="flex flex-col gap-[6px] text-[12px] font-semibold text-muted">Floor area (sqm)
+                  <input inputMode="decimal" value={area} onChange={(e) => setArea(e.target.value)} onBlur={() => area !== '' && save({ floor_area_sqm: area })} className="min-h-[42px] px-3 rounded-[6px] border border-input-line bg-input-bg text-text text-[14px]" />
+                  <span className={`inline-flex items-center gap-[5px] text-[11.5px] font-medium ${site.min_area && Number(area) >= site.min_area ? 'text-[#4ade80]' : 'text-muted'}`}>{site.min_area && Number(area) >= site.min_area && <FaCircleCheck aria-hidden="true" className="text-[10px]" />}{site.min_area ? `${data.brand} needs at least ${site.min_area} sqm` : 'No minimum set for this brand'}</span>
+                  {errors.floor_area_sqm && <span className="text-[12px] text-[#ef4444]">{errors.floor_area_sqm[0]}</span>}</label>
+                <div className="flex flex-col gap-[6px] text-[12px] font-semibold text-muted">{data.brand ?? 'Same-brand'} branches nearby
+                  <span className="min-h-[42px] flex items-center px-3 rounded-[6px] border border-line bg-surface-subtle text-text text-[13.5px] font-medium">{nearby ? `${nearby.barangay ? nearby.barangay : 'None'} in ${nearby.barangay_name ?? 'this barangay'} · ${nearby.city} in ${nearby.city_name}` : 'Shown after the barangay is picked'}</span>
+                  <span className="text-[11.5px] font-medium text-[#818cf8]">From the PSGC codes</span></div>
+              </div>
+            </>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-[18px] gap-y-[12px]">
+              {[['Address', site.text ?? '—'], ['Site type', site.site_type ?? '—'], ['Floor area', site.floor_area_sqm ? `${site.floor_area_sqm} sqm${site.min_area ? ` (${data.brand} minimum: ${site.min_area})` : ''}` : '—'],
+                [`${data.brand ?? 'Same-brand'} branches nearby`, nearby ? `${nearby.barangay || 'None'} in ${nearby.barangay_name} · ${nearby.city} in ${nearby.city_name}` : '—']].map(([k, v]) => (
+                <span key={k} className="flex flex-col gap-[3px]"><span className="text-[12px] font-semibold text-muted">{k}</span><span className="text-[13.5px] text-text">{v}</span></span>
+              ))}
+              {data.applicant.site_visited !== null && data.applicant.site_visited !== undefined && <span className="text-[12.5px] text-muted sm:col-span-2">Site visited by the franchisor: {data.applicant.site_visited ? `Yes${data.applicant.site_visited_on ? ` · ${fmtDate(data.applicant.site_visited_on)}` : ''}` : 'Not recorded as visited'}</span>}
+            </div>
+          )}
+        </div>
+
+        <div className="border border-line rounded-[8px] bg-panel p-[16px_18px] flex flex-col gap-[14px]">
+          <div className="flex flex-wrap justify-between items-start gap-2">
+            <span className="flex flex-col gap-[2px]"><b className="text-[14px] text-text">Site photos</b><span className="text-[12px] text-muted">Click any uploaded photo to open full view · JPG or PNG, up to 5 MB</span></span>
+            <span className="font-mono tabular-nums px-[9px] py-[3px] rounded-[6px] bg-surface-strong text-[12px] text-text-secondary">{site.slots.filter((s) => site.photos.some((p) => Number(p.id) === Number(site.photo_ids?.[s.key]))).length} / {site.slots.length} uploaded</span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-[12px]">
+            {site.slots.map((s) => {
+              const photo = site.photos.find((p) => Number(p.id) === Number(site.photo_ids?.[s.key])) ?? null;
+              const pick = canEdit && (
+                <input type="file" accept="image/png,image/jpeg" capture="environment" className="hidden" onChange={(e) => upload(s.key, e.target.files?.[0])} />
+              );
+              return photo ? (
+                <div key={s.key} className="rounded-[8px] border border-line bg-surface-subtle overflow-hidden flex flex-col">
+                  <button type="button" onClick={() => setViewing({ slot: s, photo })} className="relative block w-full aspect-[16/10] p-0 border-0 bg-[#0b0f19] cursor-zoom-in" aria-label={`Open ${s.label} photo`}>
+                    <SiteThumb applicantId={data.id} documentId={photo.id} alt={s.label} />
+                    <span className="absolute top-[8px] right-[8px] inline-flex items-center gap-[5px] px-[8px] py-[3px] rounded-[6px] bg-[rgba(10,14,24,.78)] text-[#4ade80] text-[11px] font-bold"><FaCircleCheck aria-hidden="true" /> Uploaded</span>
+                  </button>
+                  <div className="flex items-center justify-between gap-2 p-[10px_12px]">
+                    <span className="flex flex-col gap-[2px] min-w-0"><b className="text-[13px] text-text">{s.label}</b><span className="font-mono text-[11.5px] text-muted truncate">{photo.original_name}{role === 'admin' ? (photo.opened_by_me ? ' · opened' : ' · not opened yet') : ''}</span></span>
+                    <span className="flex gap-[6px] flex-none">
+                      <button type="button" onClick={() => setViewing({ slot: s, photo })} className="inline-flex items-center gap-[6px] h-[30px] px-[10px] rounded-[6px] border border-line bg-panel text-text text-[12px] font-semibold cursor-pointer hover:border-line-strong"><FaRegEye aria-hidden="true" /> View</button>
+                      {canEdit && <label className="inline-flex items-center gap-[6px] h-[30px] px-[10px] rounded-[6px] text-accent text-[12px] font-semibold cursor-pointer hover:bg-hover"><FaArrowRightArrowLeft aria-hidden="true" className="text-[10px]" />{busy === s.key ? 'Uploading…' : 'Replace'}{pick}</label>}
+                    </span>
+                  </div>
+                </div>
+              ) : (
+                <div key={s.key} className="rounded-[8px] border border-dashed border-line-strong bg-surface-subtle overflow-hidden flex flex-col">
+                  {canEdit ? (
+                    <label className="aspect-[16/10] flex flex-col items-center justify-center gap-[6px] cursor-pointer hover:bg-hover transition-colors">
+                      <span className="w-[38px] h-[38px] rounded-[8px] grid place-items-center bg-surface-strong text-[#818cf8]"><FaCameraRetro aria-hidden="true" /></span>
+                      <span className="text-[12.5px] font-bold text-[#818cf8]">{busy === s.key ? 'Uploading…' : '+ Add photo'}</span>
+                      <span className="text-[12px] text-muted">{s.tip}</span>
+                      {pick}
+                    </label>
+                  ) : (
+                    <div className="aspect-[16/10] flex flex-col items-center justify-center gap-[6px] text-muted text-[12px]"><FaRegImage aria-hidden="true" className="text-[18px]" />{s.tip}</div>
+                  )}
+                  <div className="flex items-center justify-between gap-2 p-[10px_12px] border-t border-dashed border-line-strong">
+                    <span className="flex flex-col gap-[2px]"><b className="text-[13px] text-text">{s.label}</b><span className="text-[11.5px] text-muted">Required angle</span></span>
+                    <span className="text-[12px] font-bold text-[#f87171]">Pending</span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+          {msg && <span className="text-[12.5px] text-muted">{msg}</span>}
+        </div>
+      </section>
+      {viewing && <PhotoViewer applicantId={data.id} slot={viewing.slot} photo={viewing.photo} onClose={() => { setViewing(null); reload(); }} />}
     </>
   );
 }
