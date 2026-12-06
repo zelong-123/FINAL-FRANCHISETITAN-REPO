@@ -156,18 +156,44 @@ function StageView({ data, stage, role, canEdit, onChanged, reload }) {
           </div>
         ))}
       </Card>
-      {stage.state !== 'locked' && stage.key === 'orientation' && stage.state === 'current' && (
-        <Card><SectionTitle>Session</SectionTitle><p className="m-0 text-[13px] text-muted">Book Orientation &amp; Tasting and log attendance in Activities.</p>
-          <span className="flex gap-2 flex-wrap"><Link to={`/activities?applicant=${data.id}`}><Button variant="primary">Log attendance</Button></Link><Link to={`/activities/older?view=master-schedule&applicant_id=${data.id}&activity_type=orientation`}><Button variant="outline">Book in the Master schedule</Button></Link></span></Card>
-      )}
+      {stage.key === 'orientation' && stage.state === 'current' && <SessionCard data={data} stage={stage} what="Orientation & Tasting" />}
       {stage.key === 'loi_site' && stage.state !== 'locked' && <LoiSite data={data} canEdit={canEdit} role={role} onChanged={onChanged} reload={reload} />}
       {stage.key === 'application' && stage.state !== 'locked' && <Application data={data} canEdit={canEdit} onChanged={onChanged} />}
       {stage.key === 'payment' && stage.state !== 'locked' && <PaymentStage applicantId={data.id} active={stage.state === 'current'} onChanged={reload} />}
-      {stage.key === 'training' && stage.state === 'current' && (
-        <Card><SectionTitle>Crew training</SectionTitle><p className="m-0 text-[13px] text-muted">Book crew training (same brand) in Activities, then log attendance after it starts.</p>
-          <span className="flex gap-2 flex-wrap"><Link to={`/activities?applicant=${data.id}`}><Button variant="primary">Log attendance</Button></Link><Link to={`/activities/older?view=master-schedule&applicant_id=${data.id}&activity_type=training`}><Button variant="outline">Book in the Master schedule</Button></Link></span></Card>
-      )}
+      {stage.key === 'training' && stage.state === 'current' && <SessionCard data={data} stage={stage} what="Crew training" />}
     </>
+  );
+}
+
+/** The Session card of stages 2 and 6. One open booking at a time: "Book in the Master schedule" shows
+ * only when nothing is booked yet or the last booking was logged Did Not Attend; "Log attendance" only
+ * once the session has started (it opens Activities on this applicant alone). */
+function SessionCard({ data, stage, what }) {
+  const s = stage.session ?? { status: 'Not booked', can_book: true, can_log: false };
+  const type = stage.key === 'training' ? 'training' : 'orientation';
+  const book = `/activities/older?view=master-schedule&applicant_id=${data.id}&activity_type=${type}&applicant_name=${encodeURIComponent(data.full_name ?? '')}`;
+  const focus = `/activities?applicant=${data.id}`;
+  const at = s.starts_at ? fmtDateTime(s.starts_at) : '';
+  const note = {
+    'Not booked': `No ${what} booking yet.`,
+    'Did Not Attend': `Logged Did Not Attend${at ? ` (${at})` : ''}. Book a new date.`,
+    'Awaiting approval': `Booked for ${at}, waiting for Admin to approve it. A new booking opens only if it is logged Did Not Attend.`,
+    Scheduled: `Booked for ${at}. Attendance can be logged once it starts; move it with Adjust schedule in Activities.`,
+    'In session': `In session now (${at}). Log attendance when it ends.`,
+    'Needs log': `Ended (${at}): log attendance within 1 hour after the end.`,
+    'Log overdue': `More than 1 hour after the end (${at}): log Did Not Attend, then adjust the schedule.`,
+    'Waiting for Admin': `Attendance logged (${at}); Admin verifies it in the stage review.`,
+    Verified: `Attendance verified (${at}).`,
+  }[s.status] ?? '';
+  return (
+    <Card><SectionTitle right={<span className="text-[12px] font-bold text-muted">{s.status}</span>}>Session</SectionTitle>
+      <p className="m-0 text-[13px] text-muted">{note}</p>
+      <span className="flex gap-2 flex-wrap">
+        {s.can_log && <Link to={focus}><Button variant="primary">Log attendance</Button></Link>}
+        {!s.can_log && s.id && !s.can_book && <Link to={focus}><Button variant="outline">View in Activities</Button></Link>}
+        {s.can_book && <Link to={book}><Button variant={s.status === 'Did Not Attend' || !s.id ? 'primary' : 'outline'}>Book in the Master schedule</Button></Link>}
+      </span>
+    </Card>
   );
 }
 

@@ -18,7 +18,7 @@ import { followUpSettings } from '../services/followUp.ts';
 import { readLocation, formatLocation, branchNameFromSite } from '../services/psgc.ts';
 import { inviteAccount, inviteDelivery } from '../services/accounts.ts';
 import {
-  checklist, enterStage, latestSigned, REVIEWED_STAGES, reviewFiles, reviewStage, SITE_PHOTOS, SITE_TYPES, siteState, STAGE_INFO, STAGES,
+  checklist, enterStage, latestActivity, latestSigned, REVIEWED_STAGES, sessionActions, sessionStatus, reviewFiles, reviewStage, SITE_PHOTOS, SITE_TYPES, siteState, STAGE_INFO, STAGES,
   stageOf, submissionOf, submitStage, unopened, waitingOn, type Stage,
 } from '../services/redesign/stages.ts';
 import { KIND_LABEL, preview, storeSigned } from '../services/redesign/documents.ts';
@@ -135,6 +135,7 @@ redesignRoutes.get('/pipeline/applicants/:applicant', staff, async (c) => {
     stages.push({
       key: s, ...STAGE_INFO[s], state, submission: sub,
       items: state === 'locked' ? describeLocked[s].map((label) => ({ label, done: false, detail: '' })) : await checklist(db, a, s),
+      ...((s === 'orientation' || s === 'training') && state === 'current' ? { session: sessionActions(await latestActivity(db, a.id, s)) } : {}),
     });
   }
   const signed = await db.query(
@@ -371,17 +372,7 @@ redesignRoutes.post('/pipeline/applicants/:applicant/activate', admin, async (c)
 });
 
 // ---- Activities & Schedule · Pipeline: sessions with live statuses (no automatic Did Not Attend) ----
-const SESSION_STATUS = (r: Row, now = Date.now()) => {
-  const start = new Date(r.starts_at).getTime();
-  const end = new Date(r.ends_at).getTime();
-  if (r.status === 'no_show') return 'Did Not Attend';
-  // A session Sales booked waits for Admin's approval before it counts (Master schedule rules).
-  if (r.approval_status === 'pending_admin' && ['pending', 'confirmed'].includes(r.status) && now < start) return 'Awaiting approval';
-  if (r.status === 'completed') return r.review_status === 'approved' ? 'Verified' : 'Waiting for Admin';
-  if (now < start) return 'Scheduled';
-  if (now < end) return 'In session';
-  return now - end > 3600_000 ? 'Log overdue' : 'Needs log'; // 1 hour after the end (LOG_WINDOW_MS)
-};
+const SESSION_STATUS = sessionStatus; // one rule for the record checklist and the Pipeline list
 
 /** The Pipeline list: everything still open (Verified sessions are left out). With `completed`, only the
  * verified sessions whose day falls in [from, to] (Manila dates), for "Show completed". */
@@ -399,6 +390,7 @@ async function sessionRows(c: Context<AppEnv>, completed: { from: string; to: st
   const rows = await db.query(
     `select s.id, s.applicant_id, s.activity_type, s.starts_at, s.ends_at, s.status, s.review_status, s.approval_status, s.venue, s.no_show_reason, s.session_key,
        s.completed_at, a.full_name, a.applicant_code, a.stage, a.preferred_brand_id,
+       exists (select 1 from activity_schedules x where x.applicant_id = s.applicant_id and x.activity_type = s.activity_type and x.id > s.id and x.status <> 'cancelled' and x.approval_status <> 'rejected') as rebooked,
        (select name from brands b where b.id = coalesce(s.selected_brand_id, a.preferred_brand_id)) as brand,
        (select full_name from users u where u.id = coalesce(s.assigned_to_user_id, a.assigned_sales_user_id)) as handler
      from activity_schedules s join applicants a on a.id = s.applicant_id

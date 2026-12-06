@@ -45,7 +45,8 @@ export type Item = { key: string; label: string; done: boolean; detail: string; 
 const fmt = new Intl.DateTimeFormat('en-PH', { timeZone: 'Asia/Manila', month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
 const when = (d: unknown) => (d ? fmt.format(new Date(d as string)) : '');
 
-async function latestActivity(db: Db, applicantId: number, type: string): Promise<Row | null> {
+/** The applicant's latest Orientation or Crew training booking (rejected and cancelled ones left out). */
+export async function latestActivity(db: Db, applicantId: number, type: string): Promise<Row | null> {
   const [row] = await db.query(
     `select s.*, (select name from brands b where b.id = s.selected_brand_id) as selected_brand_name from activity_schedules s
      where s.applicant_id = $1 and s.activity_type = $2 and s.approval_status <> 'rejected' and s.status <> 'cancelled' order by s.starts_at desc, s.id desc limit 1`,
@@ -54,12 +55,44 @@ async function latestActivity(db: Db, applicantId: number, type: string): Promis
   return row ?? null;
 }
 
+/** 1 hour after a session ends, Attended can no longer be logged (Did Not Attend only). */
+export const LOG_WINDOW_MS = 60 * 60_000;
+
+/** The one live status of a booking, used by both the Applicant record checklist and Activities & Schedule,
+ * so the two always say the same thing. */
+export function sessionStatus(r: Row, now = Date.now()): string {
+  const start = new Date(r.starts_at).getTime();
+  const end = new Date(r.ends_at ?? r.starts_at).getTime();
+  if (r.status === 'no_show') return 'Did Not Attend';
+  if (r.approval_status === 'pending_admin' && ['pending', 'confirmed'].includes(r.status) && now < start) return 'Awaiting approval';
+  if (r.status === 'completed') return r.review_status === 'approved' ? 'Verified' : 'Waiting for Admin';
+  if (now < start) return 'Scheduled';
+  if (now < end) return 'In session';
+  return now - end > LOG_WINDOW_MS ? 'Log overdue' : 'Needs log';
+}
+
+/** What the Applicant record's Session card may offer: a new booking only when there is none yet or the
+ * last one was logged Did Not Attend; logging only once the session has started. */
+export function sessionActions(row: Row | null) {
+  if (!row) return { id: null, status: 'Not booked', starts_at: null, can_book: true, can_log: false };
+  const status = sessionStatus(row);
+  return { id: Number(row.id), status, starts_at: row.starts_at, can_book: status === 'Did Not Attend', can_log: ['In session', 'Needs log', 'Log overdue'].includes(status) };
+}
+
 function sessionItem(row: Row | null, what: string): Item {
-  if (!row) return { key: 'session', label: `${what} booked`, done: false, detail: 'Not booked yet', by: 'sales' };
-  if (row.status === 'completed') return { key: 'session', label: `${what} attended`, done: true, detail: `Logged Attended · ${when(row.starts_at)}`, by: 'sales' };
-  if (row.status === 'no_show') return { key: 'session', label: `${what} attended`, done: false, detail: `Did Not Attend · ${row.no_show_reason ?? ''}. Reschedule it.`, by: 'sales' };
-  const started = new Date(row.starts_at).getTime() <= Date.now();
-  return { key: 'session', label: `${what} attended`, done: false, detail: started ? `Needs log · ${when(row.starts_at)}` : `Booked · ${when(row.starts_at)}`, by: 'sales' };
+  if (!row) return { key: 'session', label: `${what} booked`, done: false, detail: 'Not booked yet: book it in the Master schedule', by: 'sales' };
+  const status = sessionStatus(row);
+  const at = when(row.starts_at);
+  switch (status) {
+    case 'Verified': return { key: 'session', label: `${what} attended`, done: true, detail: `Attended · ${at} · verified by Admin`, by: 'sales' };
+    case 'Waiting for Admin': return { key: 'session', label: `${what} attended`, done: true, detail: `Attended · ${at} · waiting for Admin to verify`, by: 'sales' };
+    case 'Did Not Attend': return { key: 'session', label: `${what}: Did Not Attend`, done: false, detail: `${at}${row.no_show_reason ? ` · ${row.no_show_reason}` : ''}. Book a new date.`, by: 'sales' };
+    case 'Awaiting approval': return { key: 'session', label: `${what} booked`, done: false, detail: `Awaiting Admin approval · ${at}`, by: 'sales' };
+    case 'Scheduled': return { key: 'session', label: `${what} booked`, done: false, detail: `Scheduled · ${at}`, by: 'sales' };
+    case 'In session': return { key: 'session', label: `${what} attendance`, done: false, detail: `In session · ${at}`, by: 'sales' };
+    case 'Needs log': return { key: 'session', label: `${what} attendance`, done: false, detail: `Needs log · ${at}`, by: 'sales' };
+    default: return { key: 'session', label: `${what} attendance`, done: false, detail: `Log overdue · ${at} · log Did Not Attend, then book a new date`, by: 'sales' };
+  }
 }
 
 export async function latestSigned(db: Db, applicantId: number, kind: string): Promise<Row | null> {
@@ -98,7 +131,7 @@ export async function checklist(db: Db, a: Row, stage: Stage = stageOf(a)): Prom
       const [brand] = a.preferred_brand_id ? await db.query(`select name from brands where id = $1`, [a.preferred_brand_id]) : [];
       return [
         sessionItem(session, 'Orientation & Tasting'),
-        { key: 'brand', label: 'Chosen brand', done: Boolean(brand && session?.status === 'completed'), detail: brand ? brand.name : 'Recorded when attendance is logged', by: 'sales' },
+        { key: 'brand', label: 'Chosen brand', done: Boolean(brand && session?.status === 'completed'), detail: !brand ? 'Recorded when attendance is logged' : session?.status === 'completed' ? brand.name : `${brand.name} (interest at inquiry) · confirmed when Attended is logged`, by: 'sales' },
       ];
     }
     case 'loi_site': {

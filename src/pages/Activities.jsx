@@ -334,6 +334,9 @@ function ActivityFormFields({ form, setForm, applicants, highlightApplicant, blo
         >
           <option value="">{hasActivity ? 'Select applicant' : 'Select an activity first'}</option>
           {eligible.map((applicant) => <option key={applicant.id} value={applicant.id}>{applicant.full_name}</option>)}
+          {/* Opened for one applicant before the list has loaded (or beyond its first page): keep that name. */}
+          {fixedPerson && form.applicant_id && !eligible.some((item) => String(item.id) === String(form.applicant_id))
+            && <option value={form.applicant_id}>{form.attendee || byId(form.applicant_id)?.full_name || 'Selected applicant'}</option>}
         </select>
       </Field>
       {smartOn && availability.data?.handler && (
@@ -646,14 +649,18 @@ export default function Activities() {
 
   // Arriving from the Update modal's "Set Schedule": pre-select the applicant
   // and activity in a fresh create form, glow the header button, clean the URL.
+  // The form opens at once with the name from the link (?applicant_name=…), without waiting for the
+  // applicants list; the list fills in behind it.
   useEffect(() => {
-    if (preselectHandled.current || !applicants.length) return;
+    if (preselectHandled.current) return;
     const params = new URLSearchParams(window.location.search);
     const applicantId = params.get('applicant_id');
     const activityType = params.get('activity_type');
+    const linkName = params.get('applicant_name') || '';
     if (!applicantId) return;
+    if (!linkName && !applicants.length) return; // older links: wait for the list for the name
     preselectHandled.current = true;
-    setSearchParams((current) => { current.delete('applicant_id'); current.delete('activity_type'); return current; }, { replace: true });
+    setSearchParams((current) => { current.delete('applicant_id'); current.delete('activity_type'); current.delete('applicant_name'); return current; }, { replace: true });
     if (!canManage) return;
     const person = applicants.find((item) => String(item.id) === String(applicantId));
     setActionError('');
@@ -663,13 +670,23 @@ export default function Activities() {
       ...blankForm(),
       activity_type: activityType || '',
       applicant_id: String(applicantId),
-      attendee: person?.full_name || '',
+      attendee: person?.full_name || linkName,
     });
-    setHighlightApplicant(Boolean(person));
-    setLockedApplicantId(person ? String(person.id) : null);
+    setHighlightApplicant(true);
+    setLockedApplicantId(String(applicantId));
     setShowCreate(true);
     setScheduleGlow(true);
   }, [applicants, canManage, navigate]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Adjust Schedule from Activities · Pipeline (?edit=<activity id>): the Edit form of that booking,
+  // loaded on its own so it opens without waiting for the whole list.
+  useEffect(() => {
+    const editId = searchParams.get('edit');
+    if (!editId) return;
+    setSearchParams((current) => { current.delete('edit'); return current; }, { replace: true });
+    if (!canManage) return;
+    api.get(`/activities/${editId}`).then((r) => openEdit(r.data)).catch((e) => setActionError(firstValidationMessage(e)));
+  }, [searchParams]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Activities & Schedule has two tabs now: Pipeline (/activities) and the Master schedule. Staff
   // asking for the old table land on the Master schedule, where booking lives; ?book=1 opens it.
@@ -1349,7 +1366,7 @@ export default function Activities() {
           footer={(
             <>
               <button onClick={closeForm}>Cancel</button>
-              <button className="primary-button [-webkit-tap-highlight-color:transparent] min-h-[42px] inline-flex items-center justify-center gap-2 p-[0_16px] border border-transparent rounded-[12px] text-[#fff] [background:linear-gradient(135deg,_var(--accent),_var(--accent-2))] [box-shadow:0_12px_28px_color-mix(in_srgb,_var(--accent)_20%,_transparent)] text-[12px] font-[760] tracking-[.01em] [transition:transform_.18s_ease,_box-shadow_.18s_ease,_filter_.18s_ease] [&:hover:not(:disabled)]:[transform:translateY(-2px)] [&:hover:not(:disabled)]:[box-shadow:0_17px_34px_color-mix(in_srgb,_var(--accent)_27%,_transparent)] [&:hover:not(:disabled)]:[filter:saturate(1.08)] later:[&:active:not(:disabled)]:[transform:translateY(0)]" form="activity-form" disabled={saving || !applicants.length}>
+              <button className="primary-button [-webkit-tap-highlight-color:transparent] min-h-[42px] inline-flex items-center justify-center gap-2 p-[0_16px] border border-transparent rounded-[12px] text-[#fff] [background:linear-gradient(135deg,_var(--accent),_var(--accent-2))] [box-shadow:0_12px_28px_color-mix(in_srgb,_var(--accent)_20%,_transparent)] text-[12px] font-[760] tracking-[.01em] [transition:transform_.18s_ease,_box-shadow_.18s_ease,_filter_.18s_ease] [&:hover:not(:disabled)]:[transform:translateY(-2px)] [&:hover:not(:disabled)]:[box-shadow:0_17px_34px_color-mix(in_srgb,_var(--accent)_27%,_transparent)] [&:hover:not(:disabled)]:[filter:saturate(1.08)] later:[&:active:not(:disabled)]:[transform:translateY(0)]" form="activity-form" disabled={saving || (!applicants.length && !lockedApplicantId && !editing)}>
                 {saving ? 'Saving…' : editing ? (role === 'sales' ? 'Request adjustment' : 'Save activity') : 'Schedule activity'}
               </button>
             </>
