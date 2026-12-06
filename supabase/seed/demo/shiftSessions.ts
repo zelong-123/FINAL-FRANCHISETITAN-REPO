@@ -56,3 +56,28 @@ export async function fixStageDates(db: Db) {
   );
   return rows.length;
 }
+
+/** The demo's own examples of a follow-up that is late: they keep their dates (2 Overdue, 1 Stalled). */
+export const LATE_EXAMPLES = ['Ramon Del Rosario', 'Cristina Manalo', 'Wendy Chua'];
+
+/** Demo data: an applicant is Overdue (7 days) or Stalled (14 days) when Sales logged no contact for that
+ * long. The older demo logged its last contacts in November, so nearly every demo applicant turned late.
+ * This adds one recent contact (Viber · Reached, within the last 2 days, by the assigned Sales user,
+ * marked "demo data") to each open demo applicant that is late, except the LATE_EXAMPLES. Active
+ * franchisees, closed applicants and applicants without a Sales user are left alone. */
+export async function freshenDemoContacts(db: Db, keep: string[] = LATE_EXAMPLES, lateAfterDays = 5) {
+  const kept = `{${keep.map((n) => `"${n.replace(/"/g, '')}"`).join(',')}}`;
+  const rows = await db.query(
+    `insert into follow_ups (followable_type, followable_id, user_id, actor_role, contacted_at, channel, outcome, notes)
+     select 'applicant', a.id, a.assigned_sales_user_id, 'sales', now() - ((a.id % 3) || ' days')::interval - interval '2 hours', 'viber', 'reached',
+       'Checked in with the applicant about the next step (demo data).'
+     from applicants a
+     where a.archived_at is null and coalesce(a.status, '') <> 'rejected' and a.stage is not null and a.stage <> 'active'
+       and a.assigned_sales_user_id is not null and not (a.full_name = any($1::text[]))
+       -- the same clock as Applicant monitoring: the last contact, else the day the stage was entered
+       and coalesce((select max(f.contacted_at) from follow_ups f where f.followable_type = 'applicant' and f.followable_id = a.id), a.stage_entered_at, a.created_at)
+           < now() - ($2 || ' days')::interval
+     returning followable_id`, [kept, String(lateAfterDays)],
+  );
+  return rows.length;
+}

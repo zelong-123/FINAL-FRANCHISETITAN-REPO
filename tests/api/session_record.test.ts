@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ADMIN, SALES, setup } from '../support/harness.ts';
 import { sessionActions, sessionStatus } from '../../supabase/functions/api/services/redesign/stages.ts';
-import { fixStageDates, shiftOpenSessions } from '../../supabase/seed/demo/shiftSessions.ts';
+import { fixStageDates, freshenDemoContacts, shiftOpenSessions } from '../../supabase/seed/demo/shiftSessions.ts';
 
 const { pg, call, login } = await setup();
 const admin = await login(ADMIN);
@@ -110,4 +110,22 @@ test('demo: days in stage of older-way rows count from their creation, not from 
   const [after] = await q(`select stage_entered_at from applicants where id = $1`, [a.id]);
   assert.ok(Date.now() - new Date(after.stage_entered_at).getTime() > 19 * 24 * H, 'now counted from creation');
   assert.equal(new Date((await q(`select stage_entered_at from applicants where id = $1`, [id]))[0].stage_entered_at).getTime(), new Date(before.stage_entered_at).getTime(), 'moved by the flow: unchanged');
+});
+
+test('demo: late applicants get one recent contact; the Overdue/Stalled examples and active franchisees stay as they are', async () => {
+  const late = await person('Late Demo');
+  await q(`update applicants set stage_entered_at = now() - interval '30 days' where id = $1`, [late]);
+  const example = await person('Ramon Del Rosario');
+  await q(`update applicants set stage_entered_at = now() - interval '30 days' where id = $1`, [example]);
+  const recent = await person('Recent Demo');
+  const added = await freshenDemoContacts(db);
+  assert.ok(added >= 1);
+  const contacts = async (id: number) => (await q(`select contacted_at, notes from follow_ups where followable_type = 'applicant' and followable_id = $1`, [id]));
+  const [c] = await contacts(late);
+  assert.ok(Date.now() - new Date(c.contacted_at).getTime() < 3 * 24 * H, 'within the last 2 days');
+  assert.match(c.notes, /demo data/);
+  assert.equal((await contacts(example)).length, 0, 'the example stays late');
+  assert.equal((await contacts(recent)).length, 0, 'not late: nothing added');
+  const again = await freshenDemoContacts(db);
+  assert.equal((await contacts(late)).length, 1, `running it again adds nothing to the same applicant (${again})`);
 });
