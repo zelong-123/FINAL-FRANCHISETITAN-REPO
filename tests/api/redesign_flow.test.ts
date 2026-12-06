@@ -261,3 +261,18 @@ test('nav counts: the blue numbers on Inquiries, Applicants and Activities', asy
     for (const key of ['inquiries', 'applicants', 'activities']) assert.equal(typeof res.json.data[key], 'number');
   }
 });
+
+test('sessions: verified ones leave the list; "Show completed" lists them by date or month', async () => {
+  const [row] = await q(`select id, (starts_at at time zone 'Asia/Manila')::date::text as day from activity_schedules
+    where applicant_id = $1 and activity_type = 'orientation' and status = 'completed' and review_status = 'approved' order by id desc limit 1`, [applicantId]);
+  assert.ok(row, 'the orientation verified earlier in this file');
+  const open = await call('GET', '/pipeline/sessions', { token: admin });
+  assert.ok(!open.json.data.rows.some((r: any) => r.id === row.id), 'a Verified session is not in the open list');
+  const byDay = await call('GET', `/pipeline/sessions?completed=1&from=${row.day}&to=${row.day}`, { token: admin });
+  assert.equal(byDay.status, 200, JSON.stringify(byDay.json));
+  assert.ok(byDay.json.data.rows.some((r: any) => r.id === row.id && r.live_status === 'Verified'));
+  const byMonth = await call('GET', `/pipeline/sessions?completed=1&month=${row.day.slice(0, 7)}`, { token: admin });
+  assert.ok(byMonth.json.data.rows.some((r: any) => r.id === row.id));
+  const other = await call('GET', '/pipeline/sessions?completed=1&month=2020-01', { token: admin });
+  assert.equal(other.json.data.rows.length, 0);
+});

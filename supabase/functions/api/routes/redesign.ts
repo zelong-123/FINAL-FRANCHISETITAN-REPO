@@ -383,11 +383,19 @@ const SESSION_STATUS = (r: Row, now = Date.now()) => {
   return now - end > 3600_000 ? 'Log overdue' : 'Needs log'; // 1 hour after the end (LOG_WINDOW_MS)
 };
 
-async function sessionRows(c: Context<AppEnv>): Promise<Row[]> {
+/** The Pipeline list: everything still open (Verified sessions are left out). With `completed`, only the
+ * verified sessions whose day falls in [from, to] (Manila dates), for "Show completed". */
+async function sessionRows(c: Context<AppEnv>, completed: { from: string; to: string } | null = null): Promise<Row[]> {
   const { db } = c.get('deps');
   const params: unknown[] = [];
   let mine = '';
-  if (roleName(c) === 'sales') { params.push(c.get('user').id); mine = `and a.assigned_sales_user_id = $1`; }
+  if (roleName(c) === 'sales') { params.push(c.get('user').id); mine = `and a.assigned_sales_user_id = $${params.length}`; }
+  let when = `and (s.starts_at > now() - interval '21 days' or (s.status in ('pending', 'confirmed') and s.starts_at < now()))`;
+  if (completed) {
+    params.push(completed.from, completed.to);
+    when = `and s.status = 'completed' and s.review_status = 'approved'
+      and (s.starts_at at time zone 'Asia/Manila')::date between $${params.length - 1}::date and $${params.length}::date`;
+  }
   const rows = await db.query(
     `select s.id, s.applicant_id, s.activity_type, s.starts_at, s.ends_at, s.status, s.review_status, s.approval_status, s.venue, s.no_show_reason, s.session_key,
        s.completed_at, a.full_name, a.applicant_code, a.stage, a.preferred_brand_id,
@@ -396,13 +404,27 @@ async function sessionRows(c: Context<AppEnv>): Promise<Row[]> {
      from activity_schedules s join applicants a on a.id = s.applicant_id
      where s.activity_type in ('orientation', 'training') and s.status <> 'cancelled' and s.approval_status <> 'rejected'
        and a.archived_at is null and coalesce(a.status, '') <> 'rejected' ${mine}
-       and (s.starts_at > now() - interval '21 days' or (s.status in ('pending', 'confirmed') and s.starts_at < now()))
-     order by s.starts_at, s.id`, params,
+       ${when}
+     order by s.starts_at ${completed ? 'desc' : ''}, s.id`, params,
   );
-  return rows.map((r) => ({ ...r, live_status: SESSION_STATUS(r), type_label: r.activity_type === 'orientation' ? 'Orientation & Tasting' : 'Crew training' }));
+  const out = rows.map((r) => ({ ...r, live_status: SESSION_STATUS(r), type_label: r.activity_type === 'orientation' ? 'Orientation & Tasting' : 'Crew training' }));
+  return completed ? out : out.filter((r) => r.live_status !== 'Verified');
 }
 
 redesignRoutes.get('/pipeline/sessions', staff, async (c) => {
+  const q = c.req.query();
+  if (q.completed) {
+    const day = /^\d{4}-\d{2}-\d{2}$/;
+    const month = /^\d{4}-\d{2}$/;
+    let from = String(q.from ?? ''); let to = String(q.to ?? '');
+    if (month.test(String(q.month ?? ''))) {
+      const [y, m] = String(q.month).split('-').map(Number);
+      from = `${q.month}-01`; to = `${q.month}-${String(new Date(Date.UTC(y, m, 0)).getUTCDate()).padStart(2, '0')}`;
+    }
+    if (!day.test(from)) fail('from', 'Choose a month or a date.');
+    if (!day.test(to)) to = from;
+    return ok(c, { rows: await sessionRows(c, { from, to }), counts: null, range: { from, to } });
+  }
   const rows = await sessionRows(c);
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila' }).format(new Date());
   const dayOf = (d: string) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila' }).format(new Date(d));
