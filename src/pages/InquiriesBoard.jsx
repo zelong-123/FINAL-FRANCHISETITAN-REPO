@@ -91,13 +91,6 @@ export default function InquiriesBoard() {
         <div className="flex flex-col gap-1">
           <h1 className="m-0 text-[26px] font-extrabold text-text uppercase tracking-[.02em]">Inquiries</h1>
         </div>
-        <div className="flex gap-2 flex-wrap items-center">
-          <label className="flex items-center gap-2 min-h-[40px] px-3 border border-input-line rounded-[10px] bg-input-bg text-muted text-[12.5px]">From
-            <input type="date" aria-label="From date" value={dateFrom} max={dateTo || undefined} onChange={(e) => setDateFrom(e.target.value)} className="border-0 bg-transparent text-text text-[13px]" /></label>
-          <label className="flex items-center gap-2 min-h-[40px] px-3 border border-input-line rounded-[10px] bg-input-bg text-muted text-[12.5px]">To
-            <input type="date" aria-label="To date" value={dateTo} min={dateFrom || undefined} onChange={(e) => setDateTo(e.target.value)} className="border-0 bg-transparent text-text text-[13px]" /></label>
-          {(dateFrom || dateTo) && <button type="button" onClick={() => { setDateFrom(''); setDateTo(''); }} className="bg-transparent border-0 text-[12.5px] font-semibold text-accent cursor-pointer">Clear dates</button>}
-        </div>
       </div>
 
       {/* Metric cards on the left; Marketing's two actions on the same row, to the right. */}
@@ -107,7 +100,8 @@ export default function InquiriesBoard() {
         </section>
         <div className="flex gap-2 flex-wrap items-center ml-auto">
           {role === 'marketing' && <Button variant="outline" onClick={() => setAdding(true)}>Add walk-in or call</Button>}
-          {['marketing', 'admin'].includes(role) && <Button variant="primary" onClick={() => setSharing(true)}>Share form link / QR</Button>}
+          {/* Only Marketing shares the form link and QR. */}
+          {role === 'marketing' && <Button variant="primary" onClick={() => setSharing(true)}>Share form link / QR</Button>}
         </div>
       </div>
 
@@ -115,6 +109,14 @@ export default function InquiriesBoard() {
         <label className="flex-[1_1_260px] flex items-center gap-2 min-h-[40px] px-3 border border-input-line rounded-[10px] bg-input-bg text-muted text-[13px]">Search
           <input aria-label="Search inquiries" placeholder="Name, code, phone, email" value={search} onChange={(e) => setSearch(e.target.value)} className="flex-1 min-w-0 border-0 bg-transparent text-text text-[14px] outline-none" />
         </label>
+        {/* Date range: "To" appears once "From" is set; clearing "From" clears both. */}
+        <label className="flex items-center gap-2 min-h-[40px] px-3 border border-input-line rounded-[10px] bg-input-bg text-muted text-[12.5px]">From
+          <input type="date" aria-label="From date" value={dateFrom} max={dateTo || undefined} onChange={(e) => { setDateFrom(e.target.value); if (!e.target.value) setDateTo(''); }} className="border-0 bg-transparent text-text text-[13px]" /></label>
+        {dateFrom && (
+          <label className="flex items-center gap-2 min-h-[40px] px-3 border border-input-line rounded-[10px] bg-input-bg text-muted text-[12.5px] animate-[panel-in_.18s_ease-out]">To
+            <input type="date" aria-label="To date" value={dateTo} min={dateFrom} onChange={(e) => setDateTo(e.target.value)} className="border-0 bg-transparent text-text text-[13px]" /></label>
+        )}
+        {dateFrom && <button type="button" onClick={() => { setDateFrom(''); setDateTo(''); }} className="bg-transparent border-0 px-1 text-[12.5px] font-semibold text-accent cursor-pointer">Clear dates</button>}
         <label className="flex items-center gap-[6px] min-h-[40px] px-3 border border-input-line rounded-[10px] bg-input-bg text-muted text-[12.5px]">Sort
           <select aria-label="Sort by" value={sortBy} onChange={(e) => { setSortBy(e.target.value); setSortValue(''); setYear(''); }} className="border-0 bg-transparent text-text text-[13px] font-semibold">
             <option value="default">Default sort</option><option value="date">By year and month</option><option value="source">By source</option><option value="brand">By brand</option>
