@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { FaChevronLeft, FaChevronRight } from 'react-icons/fa6';
+import { FaArrowUpRightFromSquare, FaChevronLeft, FaChevronRight, FaLock } from 'react-icons/fa6';
 import { api, firstValidationMessage } from '../../lib/api';
 import useRemote from '../../lib/useRemote';
 import {
@@ -29,7 +29,6 @@ const formatPickedDay = (date) => {
   const [y, m, d] = date.split('-').map(Number);
   return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
 };
-const chip = 'inline-flex items-center gap-1 h-[24px] px-[9px] rounded-[7px] border text-[11.5px] font-[650]';
 const smallButton = 'inline-flex items-center gap-[6px] h-[30px] px-[11px] rounded-[8px] border border-line text-[12px] font-[650] text-text [background:transparent] cursor-pointer hover:enabled:border-accent disabled:opacity-[0.45] disabled:cursor-not-allowed';
 
 /** Starts: Mon–Fri calendar (dots = this Sales user's sessions of this activity) and hour slots 9:00–5:00 PM. */
@@ -220,63 +219,69 @@ export function LiveScheduleCheck({ form, hours, applicantId, applicantName, act
   );
 }
 
-const STATUS_CHIP = {
-  pending: 'border-[rgba(245,158,11,0.45)] text-[#f59e0b]',
-  confirmed: 'border-[rgba(34,197,94,0.45)] text-[#22c55e]',
-  cancelled: 'border-[rgba(239,68,68,0.45)] text-[#ef4444]',
-  completed: 'border-line text-muted',
-};
+const STATUS_TEXT = { pending: 'text-[#f59e0b]', confirmed: 'text-[#22c55e]', cancelled: 'text-[#ef4444]', completed: 'text-[#a5b4fc]' };
 
-/** [Sessions]: upcoming sessions of the activity by the applicant's Sales user. */
+/** Upcoming sessions of the activity by the applicant's Sales user (Orientation & Tasting only: Crew training is one applicant per session, so the modal shows no list for it). */
 export function SessionsPanel({ applicantId, applicantName, activityType, activityLabel, onJoined, onOpenMaster }) {
-  const [open, setOpen] = useState(false);
   const [joining, setJoining] = useState(null);
-  const remote = useRemote(async () => (open && applicantId && activityType
+  const remote = useRemote(async () => (applicantId && activityType
     ? (await api.get('/schedule-sessions/joinable', { applicant_id: applicantId, activity_type: activityType })).data
-    : null), [open, applicantId, activityType]);
-  const state = {
-    rows: remote.data?.sessions ?? null,
-    handler: remote.data?.handler ?? null,
-    error: remote.error || remote.data?.reason || '',
-    loading: open && remote.loading,
-  };
+    : null), [applicantId, activityType]);
+  const rows = remote.data?.sessions ?? null;
+  const handler = remote.data?.handler ?? null;
+  const error = remote.error || remote.data?.reason || '';
+  const loading = remote.loading && !remote.data;
+
+  // One reason that blocks every session for this applicant (not a full or cancelled session):
+  // shown once above the list instead of on every row.
+  const sessionOnly = (r) => /full|capacity|seat|already in this session|This session is/i.test(r ?? '');
+  const reasons = [...new Set((rows ?? []).filter((r) => !r.joinable && !sessionOnly(r.reason)).map((r) => r.reason))];
+  const locked = rows?.length > 0 && rows.every((r) => !r.joinable) && reasons.length === 1 ? reasons[0] : null;
 
   if (!applicantId || !activityType) return null;
   return (
-    <div className="col-span-full grid gap-[8px]">
-      <div>
-        <button type="button" className={smallButton} aria-expanded={open} onClick={() => { setOpen((value) => !value); setJoining(null); }}>
-          Sessions
-        </button>
-        <small className="ml-2 text-muted text-[11.5px]">Upcoming {activityLabel} sessions of the applicant&apos;s Sales user — join one instead of creating a new session.</small>
-      </div>
-      {open && (
-        <div className="grid gap-[6px] p-[10px] border border-line rounded-[12px]" aria-busy={state.loading} aria-label="Upcoming sessions">
-          {state.loading && <p className="m-0 text-muted text-[12.5px]">Loading sessions…</p>}
-          {state.error && <p className="m-0 text-danger text-[12.5px]" role="alert">{state.error}</p>}
-          {state.rows && !state.loading && !state.rows.length && !state.error && (
-            <p className="m-0 text-muted text-[12.5px]">No upcoming {activityLabel} sessions for {state.handler?.full_name ?? 'this Sales user'}.</p>
-          )}
-          {(state.rows ?? []).map((row) => (
-            <div key={row.id} className="grid gap-[6px] p-[8px_10px] border border-line rounded-[10px]">
-              <div className="flex items-center gap-2 flex-wrap text-[12.5px] text-text">
-                <strong>{row.date_label}</strong>
-                <span>{row.time}</span>
-                <span className="text-muted">{row.venue || 'No venue'}</span>
-                {row.activity_type === 'training' && <span className={`${chip} border-line text-text`}>{row.brand?.name ?? 'No brand'}</span>}
-                <span className={`${chip} border-line text-text`}>{row.occupancy}</span>
-                <span className={`${chip} ${STATUS_CHIP[row.status] ?? 'border-line text-muted'} ${row.status === 'cancelled' ? 'line-through' : ''}`}>{row.status_label}</span>
-              </div>
-              <div className="flex items-center gap-2 flex-wrap">
-                <button type="button" className={smallButton} disabled={!row.joinable} title={row.reason || undefined} onClick={() => setJoining(row)}>Join this session</button>
-                <button type="button" className={smallButton} onClick={() => onOpenMaster(row)}>Open in Master Schedule</button>
-                {!row.joinable && row.reason && <small className="text-muted text-[11.5px]">{row.reason}</small>}
-              </div>
-              {joining?.id === row.id && <JoinConfirm row={row} applicantId={applicantId} applicantName={applicantName} onJoined={onJoined} onCancel={() => setJoining(null)} />}
-            </div>
-          ))}
+    <div className="col-span-full flex flex-col gap-[10px]" aria-busy={loading}>
+      {locked && (
+        <div role="note" className="flex gap-3 p-[12px_14px] rounded-[8px] border border-[rgba(245,158,11,.55)] bg-[rgba(245,158,11,.06)]">
+          <FaLock aria-hidden="true" className="flex-none mt-[2px] text-[#f59e0b] text-[13px]" />
+          <span className="flex flex-col gap-[2px]"><b className="text-[13px] text-text">Joining is locked for {applicantName || 'this applicant'}</b><span className="text-[12.5px] text-text-secondary">{locked}</span></span>
         </div>
       )}
+      <div className="flex justify-between items-baseline gap-3 flex-wrap">
+        <b className="text-[14px] text-text">Upcoming sessions</b>
+        <span className="text-[12px] text-text-secondary">{handler ? `${handler.full_name}'s ` : ''}confirmed {activityLabel} slots</span>
+      </div>
+      <div className="border border-line rounded-[8px] divide-y divide-line overflow-hidden">
+        {loading && <p className="m-0 p-[14px_16px] text-muted text-[12.5px]">Loading sessions…</p>}
+        {error && <p className="m-0 p-[14px_16px] text-danger text-[12.5px]" role="alert">{error}</p>}
+        {rows && !loading && !rows.length && !error && (
+          <p className="m-0 p-[14px_16px] text-muted text-[12.5px]">No upcoming {activityLabel} sessions for {handler?.full_name ?? 'this Sales user'}. Pick a date and time above to start one.</p>
+        )}
+        {(rows ?? []).map((row) => {
+          const full = row.participant_count >= row.capacity;
+          return (
+            <div key={row.id} className="flex flex-col gap-[10px] p-[12px_16px]">
+              <div className="flex items-center gap-3 flex-wrap">
+                <span className="flex-[1_1_260px] min-w-0 flex flex-col gap-[4px]">
+                  <span className="flex items-center gap-2 flex-wrap">
+                    <b className="font-mono text-[13px] text-text tracking-[.01em]">{row.date_label} · {row.time}</b>
+                    <span className={`font-mono px-[7px] py-[1px] rounded-[5px] text-[11px] ${full ? 'bg-[rgba(239,68,68,.12)] text-[#f87171]' : 'bg-surface-strong text-text-secondary'}`}>{row.occupancy} {full ? 'full' : 'seats'}</span>
+                    <span className={`text-[11.5px] font-bold ${STATUS_TEXT[row.status] ?? 'text-muted'} ${row.status === 'cancelled' ? 'line-through' : ''}`}>{row.status_label}</span>
+                    {row.activity_type === 'training' && row.brand?.name && <span className="text-[11.5px] text-muted">{row.brand.name}</span>}
+                  </span>
+                  <span className="text-[12.5px] text-muted">{row.venue || 'No venue'}</span>
+                </span>
+                <span className="flex gap-2 flex-none">
+                  <button type="button" className={smallButton} onClick={() => onOpenMaster(row)}><FaArrowUpRightFromSquare aria-hidden="true" className="text-[11px]" /> Master Schedule</button>
+                  <button type="button" className={smallButton} disabled={!row.joinable} title={row.reason || undefined} onClick={() => setJoining(row)}>{full ? 'Session full' : 'Join session'}</button>
+                </span>
+              </div>
+              {!row.joinable && row.reason && !locked && !full && <small className="text-muted text-[11.5px]">{row.reason}</small>}
+              {joining?.id === row.id && <JoinConfirm row={row} applicantId={applicantId} applicantName={applicantName} onJoined={onJoined} onCancel={() => setJoining(null)} />}
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 }

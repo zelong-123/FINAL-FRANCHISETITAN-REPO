@@ -8,8 +8,8 @@ import { api } from '../lib/api';
 import useRemote from '../lib/useRemote';
 import { useAuth } from '../context/AuthContext';
 import { LoadingState, Notice } from '../components/ApiUi';
-import { Button, Card, Chip, Dot, MetricCard, useDebounced, Pager, SectionTitle, StageBar, WaitingChip, usePaged, PANEL_STICKY, usePanelInView } from '../components/redesign/ui';
-import { FaCalendarDay, FaCircleExclamation, FaTriangleExclamation, FaUserClock } from 'react-icons/fa6';
+import { Button, MetricCard, useDebounced, Pager, StageBar, WaitingChip, WHO_STYLE, usePaged, PANEL_STICKY, usePanelInView } from '../components/redesign/ui';
+import { FaCalendarDay, FaCircleCheck, FaCircleExclamation, FaRegCircle, FaTriangleExclamation, FaUserClock } from 'react-icons/fa6';
 
 const FLAG = { Overdue: 'text-[#d97706]', Stalled: 'text-[#ef4444]' };
 
@@ -41,6 +41,9 @@ export default function PipelineApplicants() {
   const selected = rows.find((r) => r.id === picked) ?? null;
   useEffect(() => { const onKey = (e) => { if (e.key === 'Escape') setPicked(null); }; window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey); }, []);
   const q = data?.queues;
+  // Sales only sees their own applicants: no Sales column. Next action shows in the side panel.
+  const showSales = role !== 'sales';
+  const cols = showSales ? 'grid-cols-[minmax(0,2.2fr)_minmax(0,.8fr)_minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,1.2fr)]' : 'grid-cols-[minmax(0,2.4fr)_minmax(0,.9fr)_minmax(0,1.6fr)_minmax(0,1.1fr)]';
   const setStage = (s) => setParams(s === 'all' ? {} : { stage: s });
   const setView = (v) => { setPicked(null); setParams(v === 'board' ? { view: 'board' } : {}); };
 
@@ -53,21 +56,19 @@ export default function PipelineApplicants() {
 
   return (
     <div className="page-container w-full max-w-[1680px] mx-auto box-border px-[clamp(6px,0.7vw,12px)] pt-[4px] pb-[24px] flex flex-col gap-[18px]">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-col gap-1">
-          <h1 className="m-0 text-[26px] font-extrabold text-text uppercase tracking-[.02em]">{board ? 'Stage board' : 'Applicant monitoring'}</h1>
-        </div>
-        <div className="inline-flex p-[3px] rounded-[11px] border border-line bg-panel" role="group" aria-label="Layout">
+      <div className="flex flex-col gap-[6px]">
+        <h1 className="m-0 text-[26px] leading-tight font-extrabold text-text uppercase tracking-[.02em]">{board ? 'Stage board' : 'Applicant monitoring'}</h1>
+        <SectionTabs set="applicants" />
+      </div>
+
+      <section aria-label="Applicant summary" className="flex flex-wrap items-center gap-[10px]">
+        {queues.map((x) => <MetricCard quiet key={x.label} icon={x.icon} label={x.label} count={x.count} color={x.color} hint={x.hint} on={x.on} onClick={x.pick} />)}
+        <div className="ml-auto inline-flex p-[2px] rounded-[6px] border border-line bg-panel" role="group" aria-label="Layout">
           {[['list', 'List'], ['board', 'Board']].map(([k, l]) => {
             const on = (k === 'board') === board;
-            return <button key={k} type="button" aria-pressed={on} onClick={() => setView(k)} className={`min-h-[36px] px-4 rounded-[8px] border-0 text-[13px] font-semibold cursor-pointer ${on ? 'bg-surface-strong text-text' : 'bg-transparent text-muted hover:text-text'}`}>{l}</button>;
+            return <button key={k} type="button" aria-pressed={on} onClick={() => setView(k)} className={`min-h-[28px] px-3 rounded-[5px] border-0 text-[12px] font-semibold cursor-pointer ${on ? 'bg-surface-strong text-text' : 'bg-transparent text-muted hover:text-text'}`}>{l}</button>;
           })}
         </div>
-      </div>
-      <SectionTabs set="applicants" />
-
-      <section aria-label="Applicant summary" className="flex flex-wrap gap-[10px]">
-        {queues.map((x) => <MetricCard key={x.label} icon={x.icon} label={x.label} count={x.count} color={x.color} hint={x.hint} on={x.on} onClick={x.pick} />)}
       </section>
 
       {!board && <div className="flex gap-[6px] flex-wrap border-b border-line pb-[10px]" role="tablist" aria-label="Stages">
@@ -75,24 +76,24 @@ export default function PipelineApplicants() {
           const on = stage === s.key;
           return (
             <button key={s.key} type="button" role="tab" aria-selected={on} onClick={() => setStage(s.key)}
-              className={`min-h-[36px] px-3 rounded-full border text-[12.5px] font-semibold cursor-pointer inline-flex items-center gap-2 ${on ? 'border-[#6366f1] bg-surface-strong text-text' : 'border-line text-muted bg-transparent'}`}>
-              {s.number ? `${s.number}. ` : ''}{s.short}<span className="min-w-[22px] px-[7px] py-[1px] rounded-full bg-surface-subtle text-text-secondary text-[11px]">{data?.counts?.[s.key] ?? 0}</span>
+              className={`min-h-[36px] px-3 rounded-[6px] border text-[12.5px] font-semibold cursor-pointer inline-flex items-center gap-2 ${on ? 'border-[#6366f1] bg-surface-strong text-text' : 'border-line text-muted bg-transparent'}`}>
+              {s.number ? `${s.number}. ` : ''}{s.short}<span className="min-w-[22px] px-[7px] py-[1px] rounded-[6px] bg-surface-subtle text-text-secondary text-[11px]">{data?.counts?.[s.key] ?? 0}</span>
             </button>
           );
         })}
       </div>}
 
       <div className="flex flex-wrap gap-2">
-        <label className="flex-[1_1_260px] flex items-center gap-2 min-h-[40px] px-3 border border-input-line rounded-[10px] bg-input-bg text-muted text-[13px]">Search
+        <label className="flex-[1_1_260px] flex items-center gap-2 min-h-[40px] px-3 border border-input-line rounded-[6px] bg-input-bg text-muted text-[13px]">Search
           <input aria-label="Search applicants" placeholder="Name, code, phone, email" value={query} onChange={(e) => setQuery(e.target.value)} className="flex-1 min-w-0 border-0 bg-transparent text-text text-[14px] outline-none" />
         </label>
-        <label className="flex items-center gap-[6px] min-h-[40px] px-3 border border-input-line rounded-[10px] bg-input-bg text-muted text-[12.5px]">Brand
+        <label className="flex items-center gap-[6px] min-h-[40px] px-3 border border-input-line rounded-[6px] bg-input-bg text-muted text-[12.5px]">Brand
           <select value={brand} onChange={(e) => setBrand(e.target.value)} className="border-0 bg-transparent text-text text-[13px] font-semibold"><option value="">All brands</option>{brands.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select>
         </label>
-        <label className="flex items-center gap-[6px] min-h-[40px] px-3 border border-input-line rounded-[10px] bg-input-bg text-muted text-[12.5px]">Waiting on
+        <label className="flex items-center gap-[6px] min-h-[40px] px-3 border border-input-line rounded-[6px] bg-input-bg text-muted text-[12.5px]">Waiting on
           <select value={waiting} onChange={(e) => setWaiting(e.target.value)} className="border-0 bg-transparent text-text text-[13px] font-semibold"><option value="">Anyone</option><option>Admin</option><option>Sales</option><option>Applicant</option></select>
         </label>
-        <label className="flex items-center gap-[6px] min-h-[40px] px-3 border border-input-line rounded-[10px] bg-input-bg text-muted text-[12.5px]">Follow-up
+        <label className="flex items-center gap-[6px] min-h-[40px] px-3 border border-input-line rounded-[6px] bg-input-bg text-muted text-[12.5px]">Follow-up
           <select value={flag} onChange={(e) => setFlag(e.target.value)} className="border-0 bg-transparent text-text text-[13px] font-semibold"><option value="">Any</option><option value="overdue">Overdue</option><option value="stalled">Stalled</option></select>
         </label>
       </div>
@@ -100,10 +101,10 @@ export default function PipelineApplicants() {
       {error && <Notice type="error">{error}</Notice>}
       {board ? <StageBoard data={data} rows={rows} loading={loading} onOpen={(id) => navigate(`/applicants/${id}`)} /> : (
       <div className="flex flex-wrap gap-4 items-start">
-        <div className="flex-[999_1_640px] min-w-0 border border-line rounded-[14px] bg-panel overflow-x-auto">
-          <div className="min-w-[880px]">
-            <div className="grid grid-cols-[2.1fr_1.6fr_2.4fr_1.1fr_.8fr_1.1fr] gap-3 px-4 py-3 border-b border-line text-[11px] font-bold tracking-[.08em] uppercase text-muted">
-              <span>Applicant</span><span>Stage</span><span>Next action</span><span>Waiting on</span><span>Days</span><span>Sales</span>
+        <div className="flex-[999_1_640px] min-w-0 border border-line rounded-[8px] bg-panel overflow-x-auto">
+          <div className="min-w-[620px]">
+            <div className={`grid ${cols} gap-x-8 px-5 py-3 border-b border-line text-[11px] font-bold tracking-[.08em] uppercase text-muted`}>
+              <span>Applicant</span><span>Days</span><span>Stage</span><span>Waiting on</span>{showSales && <span>Sales</span>}
             </div>
             {loading && !data ? <LoadingState label="Loading applicants…" /> : rows.length === 0 ? (
               <div className="p-6 text-[14px] text-muted">No applicants here. New applicants appear when Admin creates them from endorsed inquiries.</div>
@@ -111,14 +112,13 @@ export default function PipelineApplicants() {
               const on = selected?.id === r.id;
               return (
                 <button key={r.id} type="button" aria-pressed={on} onClick={() => setPicked(on ? null : r.id)} onDoubleClick={() => navigate(`/applicants/${r.id}`)}
-                  className={`w-full text-left grid grid-cols-[2.1fr_1.6fr_2.4fr_1.1fr_.8fr_1.1fr] gap-3 items-center px-4 py-3 border-0 border-b border-line cursor-pointer text-text ${on ? 'bg-surface-strong' : 'bg-transparent hover:bg-hover'}`}
+                  className={`w-full text-left grid ${cols} gap-x-8 items-center px-5 py-[14px] border-0 border-b border-line cursor-pointer text-text ${on ? 'bg-surface-strong' : 'bg-transparent hover:bg-hover'}`}
                   style={{ borderLeft: `3px solid ${on ? '#6366f1' : 'transparent'}` }}>
-                  <span className="flex flex-col gap-[2px] min-w-0"><span className="text-[14px] font-bold truncate">{r.name}</span><span className="text-[11.5px] text-muted">{r.code} · {r.brand ?? 'No brand yet'}</span></span>
-                  <span className="flex flex-col gap-[6px]"><span className="text-[12.5px] font-semibold text-text-secondary">{r.stage_number ? `${r.stage_number}. ` : ''}{r.stage_short}</span><StageBar index={r.stage_index} /></span>
-                  <span className="text-[13px]">{r.submission?.state === 'returned' && <Chip className="bg-[rgba(251,191,36,.14)] text-[#d97706] mr-1">Returned</Chip>}{r.next_action}</span>
-                  <span><WaitingChip who={r.waiting_on} /></span>
-                  <span className="flex flex-col gap-[3px]"><span className="text-[13px] font-bold">{r.days_in_stage} d</span>{r.flag && <span className={`text-[10.5px] font-extrabold uppercase ${FLAG[r.flag]}`}>{r.flag}</span>}</span>
-                  <span className="text-[12.5px] text-muted">{r.sales ?? 'Unassigned'}</span>
+                  <span className="flex flex-col gap-[2px] min-w-0"><span className="text-[15px] font-bold truncate">{r.name}</span><span className="text-[12.5px] text-muted">{r.code} · {r.brand ?? 'No brand yet'}</span></span>
+                  <span className="flex flex-col gap-[2px]"><span className="text-[14.5px] font-bold text-text">{r.days_in_stage} d</span>{r.flag && <span className={`text-[10.5px] font-semibold tracking-[.04em] uppercase ${FLAG[r.flag]}`}>{r.flag}</span>}</span>
+                  <span className="flex flex-col gap-[5px] max-w-[190px]"><span className="text-[13px] font-semibold text-text-secondary">{r.stage_number ? `${r.stage_number}. ` : ''}{r.stage_short}</span><StageBar index={r.stage_index} height={4} /></span>
+                  <span><WaitingChip who={r.waiting_on} size="text-[14px]" /></span>
+                  {showSales && <span className="text-[13.5px] text-muted">{r.sales ?? 'Unassigned'}</span>}
                 </button>
               );
             })}
@@ -130,7 +130,7 @@ export default function PipelineApplicants() {
       </div>
       )}
 
-      <div className="flex flex-wrap gap-[14px] items-center px-4 py-3 border border-dashed border-line-strong rounded-[12px] text-[12px] text-muted">
+      <div className="flex flex-wrap gap-[14px] items-center px-4 py-3 border border-dashed border-line-strong rounded-[8px] text-[12px] text-muted">
         <b className="text-text">Button colors</b>
         {[['#6366f1', 'Primary: submit, save, next'], ['#22c55e', 'Approve / verify'], ['#fbbf24', 'Return for correction'], ['#f87171', 'Reject / delete']].map(([c, t]) => (
           <span key={t} className="inline-flex items-center gap-[6px]"><span className="w-[14px] h-[14px] rounded-[4px]" style={{ background: c }} />{t}</span>
@@ -145,13 +145,13 @@ export default function PipelineApplicants() {
 // and open the record; a card moves only when Admin verifies its stage.
 const GOALS = {
   orientation: 'Attend, taste, choose a brand',
+  application: 'E-signed application form, valid ID',
   loi_site: 'Signed LOI, site details and photos',
-  application: 'E-signed form, valid ID, agreement',
-  payment: 'Every required payment verified',
+  payment: 'Agreement signed, every required payment verified',
   training: 'Kiosk set up, crew trained',
   activation: 'Branch created, invite accepted',
 };
-const WHO_CHIP = { Admin: 'bg-[rgba(99,102,241,.18)] text-[#6366f1]', Sales: 'bg-[rgba(56,189,248,.15)] text-[#0ea5e9]', Applicant: 'bg-[rgba(148,163,184,.18)] text-muted' };
+const WHO_CHIP = { Admin: WHO_STYLE.Admin, Sales: WHO_STYLE.Sales, Marketing: WHO_STYLE.Marketing, Applicant: WHO_STYLE.Applicant };
 
 function StageBoard({ data, rows, loading, onOpen }) {
   if (loading && !data) return <LoadingState label="Loading the stage board…" />;
@@ -162,10 +162,10 @@ function StageBoard({ data, rows, loading, onOpen }) {
         {cols.map((col) => {
           const cards = rows.filter((r) => r.stage === col.key);
           return (
-            <section key={col.key} aria-label={col.label} className="flex flex-col gap-[10px] p-3 border border-line rounded-[14px] bg-surface-subtle min-h-[220px]">
+            <section key={col.key} aria-label={col.label} className="flex flex-col gap-[10px] p-3 border border-line rounded-[8px] bg-surface-subtle min-h-[220px]">
               <div className="flex justify-between items-center gap-2">
                 <span className="text-[13px] font-extrabold text-text">{col.number}. {col.label}</span>
-                <span className="px-2 py-[1px] rounded-full bg-surface-strong text-text-secondary text-[11.5px] font-bold">{cards.length}</span>
+                <span className="px-2 py-[1px] rounded-[6px] bg-surface-strong text-text-secondary text-[11.5px] font-bold">{cards.length}</span>
               </div>
               <span className="text-[11.5px] text-muted">{GOALS[col.key]}</span>
               {cards.length === 0 && <span className="text-[12px] text-muted italic py-2">No applicants in this stage.</span>}
@@ -173,15 +173,15 @@ function StageBoard({ data, rows, loading, onOpen }) {
                 const edge = c.flag === 'Stalled' ? '#ef4444' : c.flag ? '#d97706' : c.waiting_on === 'Admin' ? '#6366f1' : 'var(--border)';
                 return (
                   <button key={c.id} type="button" onClick={() => onOpen(c.id)}
-                    className="text-left flex flex-col gap-[6px] p-[11px_12px] rounded-[11px] border border-line bg-panel cursor-pointer hover:bg-hover text-text"
+                    className="text-left flex flex-col gap-[6px] p-[11px_12px] rounded-[6px] border border-line bg-panel cursor-pointer hover:bg-hover text-text"
                     style={{ borderLeft: `3px solid ${edge}` }}>
                     <span className="flex justify-between gap-[6px]"><span className="text-[13.5px] font-bold">{c.name}</span><span className="text-[11px] text-muted whitespace-nowrap">{c.days_in_stage} d</span></span>
                     <span className="text-[11.5px] text-muted">{c.brand ?? 'No brand yet'} · {c.sales ?? 'Unassigned'}</span>
                     <span className="text-[12px] text-text">{c.next_action}</span>
                     <span className="flex gap-[6px] flex-wrap">
-                      {c.waiting_on && <span className={`px-2 py-[2px] rounded-full text-[10.5px] font-extrabold ${WHO_CHIP[c.waiting_on] ?? WHO_CHIP.Applicant}`}>{c.waiting_on}</span>}
-                      {c.submission?.state === 'returned' && <span className="px-2 py-[2px] rounded-full text-[10.5px] font-extrabold bg-[rgba(251,191,36,.14)] text-[#d97706]">RETURNED</span>}
-                      {c.flag && <span className={`px-2 py-[2px] rounded-full text-[10.5px] font-extrabold bg-[rgba(248,113,113,.14)] ${c.flag === 'Stalled' ? 'text-[#ef4444]' : 'text-[#d97706]'}`}>{c.flag.toUpperCase()}</span>}
+                      {c.waiting_on && <span className={`text-[11px] font-extrabold ${WHO_CHIP[c.waiting_on] ?? WHO_CHIP.Applicant}`}>{c.waiting_on}</span>}
+                      {c.submission?.state === 'returned' && <span className="px-2 py-[2px] rounded-[6px] text-[10.5px] font-extrabold bg-[rgba(251,191,36,.14)] text-[#d97706]">RETURNED</span>}
+                      {c.flag && <span className={`px-2 py-[2px] rounded-[6px] text-[10.5px] font-extrabold bg-[rgba(248,113,113,.14)] ${c.flag === 'Stalled' ? 'text-[#ef4444]' : 'text-[#d97706]'}`}>{c.flag.toUpperCase()}</span>}
                     </span>
                   </button>
                 );
@@ -196,41 +196,63 @@ function StageBoard({ data, rows, loading, onOpen }) {
 
 function SidePanel({ row, role, onOpen, onClose }) {
   const panelRef = usePanelInView(row.id);
-  const labels = ['Orientation', 'LOI & Site', 'Application', 'Payment', 'Training', 'Activation', 'Active'];
+  const navigate = useNavigate();
   const done = row.checklist.filter((i) => i.done).length;
+  const total = 7;
+  const at = row.stage_index + 1; // 1. Inquiry is always done: Orientation is the 2nd of 7 segments
+  const primary = role === 'admin' && row.waiting_on === 'Admin' ? 'Open to review' : 'Open stage page';
   return (
-    <aside ref={panelRef} aria-label="Applicant detail" className={`flex-[1_1_380px] max-w-[440px] min-w-0 border border-line rounded-[14px] bg-panel flex flex-col animate-[panel-in_.22s_ease-out] ${PANEL_STICKY}`}>
-      <div className="p-[18px_18px_14px] border-b border-line flex flex-col gap-[6px]">
-        <div className="flex justify-between items-start gap-2">
-          <div className="flex flex-col gap-[3px]"><span className="text-[18px] font-extrabold text-text">{row.name}</span><span className="text-[12px] text-muted">{row.code} · {row.brand ?? 'No brand yet'} · {row.sales ?? 'Unassigned'}</span></div>
-          <span className="flex items-start gap-2"><button type="button" onClick={onOpen} className="bg-transparent border-0 p-0 mt-[6px] text-[12.5px] font-semibold text-accent cursor-pointer whitespace-nowrap">Open full record</button><button type="button" aria-label="Close details" title="Close (Esc)" onClick={onClose} className="flex-none w-[32px] h-[32px] rounded-[9px] border border-line bg-transparent text-muted text-[18px] leading-none cursor-pointer hover:text-text hover:bg-hover">×</button></span>
+    <aside ref={panelRef} aria-label="Applicant detail" className={`flex-[1_1_340px] max-w-[420px] min-w-0 border border-line rounded-[8px] bg-panel flex flex-col animate-[panel-in_.22s_ease-out] ${PANEL_STICKY}`}>
+      <div className="p-[20px_22px] border-b border-line flex justify-between items-start gap-3">
+        <div className="flex flex-col gap-[6px] min-w-0">
+          <span className="flex flex-wrap items-center gap-[10px]">
+            <span className="text-[19px] font-extrabold text-text">{row.name}</span>
+            {row.flag && <span className={`px-[10px] py-[3px] rounded-[6px] text-[12px] font-bold ${row.flag === 'Stalled' ? 'bg-[rgba(239,68,68,.14)] text-[#f87171]' : 'bg-[rgba(239,68,68,.12)] text-[#fca5a5]'}`}>{row.flag}</span>}
+          </span>
+          <span className="font-mono text-[12.5px] text-muted tracking-[.03em]">{row.code} · {row.brand ?? 'No brand'}</span>
         </div>
-        <div className="grid grid-cols-7 gap-1 mt-2">
-          {labels.map((l, i) => (
-            <span key={l} className="flex flex-col gap-[5px]"><span className="h-[6px] rounded-[3px]" style={{ background: i < row.stage_index ? '#22c55e' : i === row.stage_index ? '#6366f1' : 'var(--border)' }} />
-              <span className={`text-[9.5px] leading-[1.25] font-semibold ${i === row.stage_index ? 'text-text' : 'text-muted'}`}>{l}</span></span>
-          ))}
-        </div>
+        <button type="button" aria-label="Close details" title="Close (Esc)" onClick={onClose} className="flex-none w-[32px] h-[32px] rounded-[6px] border-0 bg-transparent text-muted text-[20px] leading-none cursor-pointer hover:text-text hover:bg-hover">×</button>
       </div>
-      <div className="p-[16px_18px] flex flex-col gap-3 border-b border-line">
-        <SectionTitle right={<span className="text-[12px] text-muted">{done} of {row.checklist.length} ready</span>}>Current stage · {row.stage_short}</SectionTitle>
-        {row.checklist.map((c) => (
-          <div key={c.key} className="flex gap-[10px] items-start px-3 py-[10px] rounded-[10px] border border-line bg-surface-subtle">
-            <Dot state={c.done ? 'done' : 'todo'} />
-            <span className="flex flex-col gap-[2px] min-w-0"><span className="text-[13px] font-bold text-text">{c.label}</span><span className="text-[12px] text-muted">{c.detail}</span></span>
+      <div className="p-[18px_22px] flex flex-col gap-4">
+        <div className="flex flex-col gap-[10px]">
+          <span className="flex justify-between items-baseline gap-2">
+            <b className="text-[14.5px] text-text">{row.stage_number ? `Stage ${row.stage_number} of ${total} · ` : ''}{row.stage_short}</b>
+            <span className="text-[12px] font-semibold text-muted">{row.days_in_stage}d in stage</span>
+          </span>
+          <span className="grid grid-cols-7 gap-[6px]" aria-label={`Stage ${Math.min(at + 1, total)} of ${total}`}>
+            {Array.from({ length: total }, (_, i) => <span key={i} className="h-[6px] rounded-full" style={{ background: i < at ? '#34d399' : i === at ? '#6366f1' : 'var(--border)' }} />)}
+          </span>
+        </div>
+        {row.checklist.length > 0 && (
+          <div className="flex flex-col gap-[10px]">
+            <span className="flex justify-between items-baseline gap-2"><span className="text-[11.5px] font-extrabold tracking-[.06em] uppercase text-muted">Current checklist</span><span className="text-[12px] font-semibold text-muted">{done} of {row.checklist.length} ready</span></span>
+            <ul className="m-0 p-0 list-none border border-line rounded-[8px] divide-y divide-line">
+              {row.checklist.map((c) => {
+                const Icon = c.done ? FaCircleCheck : FaRegCircle;
+                const text = c.brief ?? c.detail;
+                return (
+                  <li key={c.key} className="flex items-center gap-[12px] p-[12px_14px]">
+                    <Icon aria-hidden="true" className={`flex-none text-[16px] ${c.done ? 'text-[#22c55e]' : 'text-muted'}`} />
+                    <span className="flex flex-col gap-[2px] min-w-0"><span className="text-[13.5px] font-bold text-text">{c.title ?? c.label}</span>{text && <span title={c.detail} className="text-[12.5px] text-muted truncate">{text}</span>}</span>
+                  </li>
+                );
+              })}
+            </ul>
           </div>
-        ))}
-        {row.submission?.state === 'returned' && <Notice type="warning">Returned by Admin: {row.submission.remarks}</Notice>}
-        <div className="flex gap-2 flex-wrap mt-1">
-          {role === 'admin' && row.waiting_on === 'Admin' ? <Button variant="primary" className="flex-1" onClick={onOpen}>Open to review</Button>
-            : <Button variant="primary" className="flex-1" onClick={onOpen}>{role === 'sales' && row.waiting_on === 'Sales' ? 'Open stage page' : 'Open full record'}</Button>}
+        )}
+        {row.next_action && (
+          <div className="flex flex-col gap-[4px] p-[12px_14px] rounded-[6px] border border-line bg-surface-subtle">
+            <span className="flex justify-between items-baseline gap-2"><span className="text-[11.5px] font-extrabold tracking-[.06em] uppercase text-muted">Next action</span>{row.waiting_on && <WaitingChip who={row.waiting_on} />}</span>
+            <span className="text-[13.5px] text-text">{row.next_action}</span>
+          </div>
+        )}
+        {row.submission?.state === 'returned' && <span className="text-[12.5px] font-semibold text-[#fbbf24]">Returned by Admin: {row.submission.remarks}</span>}
+        <div className="flex flex-col gap-2">
+          <Button variant="primary" className="w-full" onClick={onOpen}>{primary}</Button>
+          <Button variant="outline" className="w-full" onClick={() => navigate(`/applicants/${row.id}/detail`)}>Open full record</Button>
         </div>
-        <span className="text-[11.5px] text-muted">One review for the whole stage. Every file must be opened first; every decision is logged with name and time.</span>
-      </div>
-      <div className="p-[16px_18px] flex flex-col gap-2 text-[12.5px] text-muted">
-        <span>Next: <b className="text-text">{row.next_action}</b></span>
-        <span>In this stage for {row.days_in_stage} day{row.days_in_stage === 1 ? '' : 's'}{row.flag ? ` · ${row.flag}` : ''}</span>
       </div>
     </aside>
   );
 }
+

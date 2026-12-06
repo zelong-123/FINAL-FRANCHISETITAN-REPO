@@ -52,7 +52,7 @@ const label = (type: string) => ({ orientation: 'Orientation/Tasting', training:
 async function booked(applicantId: number, type: string) {
   const res = await call('POST', '/activities', { token: admin, body: { applicant_id: applicantId, activity_type: type, title: label(type), starts_at: nextSlot(), duration_minutes: 60, venue: 'Virtual' } });
   assert.equal(res.status, 201, JSON.stringify(res.json));
-  await q(`update activity_schedules set starts_at = now() - interval '2 hours', ends_at = now() - interval '1 hour' where id = $1`, [res.json.data.id]);
+  await q(`update activity_schedules set starts_at = now() - interval '90 minutes', ends_at = now() - interval '30 minutes' where id = $1`, [res.json.data.id]);
   return res.json.data.id as number;
 }
 /** Booked, completed by Sales with proof, marked Attended by Admin. */

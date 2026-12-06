@@ -18,10 +18,10 @@ import { SignedRow } from './ApplicantRecord';
 
 const SOURCE_LABEL = { gmail: 'Email', walk_in: 'Walk-in', call: 'SMS / call', other: 'Other', facebook: 'Facebook', viber: 'Viber', referral: 'Referral', instagram: 'Instagram', telegram: 'Telegram' };
 const TABS = [
-  ['inquiry', 'Inquiry'], ['orientation', 'Orientation & Tasting'], ['loi_site', 'LOI & Site'], ['application', 'Application & Contract'],
-  ['payment', 'Payment'], ['training', 'Setup & Training'], ['activation', 'Branch & Activation'], ['history', 'History'],
+  ['inquiry', 'Inquiry'], ['orientation', 'Orientation & Tasting'], ['application', 'Application'], ['loi_site', 'LOI & Site'],
+  ['payment', 'Agreement & Payment'], ['training', 'Setup & Training'], ['activation', 'Branch & Activation'], ['history', 'History'],
 ];
-const FORM_SECTION = { personal: 'Personal details', contact: 'Contact', valid_id: 'Valid ID', site: 'Proposed site', experience: 'Business experience', funds: 'Source of funds', ownership: 'Ownership type', references: 'Character references', declaration: 'Declaration' };
+const FORM_SECTION = { personal: 'Personal details', contact: 'Contact', valid_id: 'Valid ID', site: 'Preferred location', experience: 'Business experience', funds: 'Source of funds', ownership: 'Ownership type', references: 'Character references', declaration: 'Declaration' };
 const ID_TYPE = { philsys: 'PhilSys National ID', passport: 'Passport', drivers_license: "Driver's license", umid: 'UMID', prc: 'PRC ID', postal: 'Postal ID', voters: "Voter's ID", sss: 'SSS ID' };
 const human = (k) => String(k).replace(/_/g, ' ').replace(/^\w/, (c) => c.toUpperCase());
 const show = (v) => {
@@ -99,6 +99,18 @@ function buildStages(rec, report) {
       ],
     },
     {
+      key: 'application', label: 'Application', status: status('application'),
+      signed: rec.signed.filter((d) => d.kind === 'application'),
+      groups: [
+        vid ? { title: 'Valid ID', rows: [['ID type', ID_TYPE[vid.id_type] ?? human(vid.id_type ?? '')], ['ID number', vid.id_number], ['Name on the ID', [vid.first_name, vid.middle_name, vid.last_name].filter(Boolean).join(' ')], ['Birthdate', vid.birthdate], ['Read from', vid.source === 'qr' ? 'PhilSys QR (automatic)' : 'Typed by the applicant'], ['Name matches the record', vid.name_matches]], files: vid.document_id ? [{ name: 'ID photo', path: `/applicants/${rec.id}/documents/${vid.document_id}/download` }] : [] }
+          : oldId && oldId.status !== 'pending' && { title: 'Valid ID (older process)', rows: Object.entries(oldId.data ?? {}).map(([k, v]) => [human(k), show(v)]), files: reqFiles('government_id') },
+        ...(form ? Object.entries(form).filter(([k]) => FORM_SECTION[k] && k !== 'valid_id').map(([k, v]) => ({
+          title: `Application form · ${FORM_SECTION[k]}`, rows: typeof v === 'object' && v ? Object.entries(v).map(([f, x]) => [human(f), show(x)]) : [[FORM_SECTION[k], show(v)]],
+        })) : []),
+        !form && req('application_form')?.files?.length && { title: 'Application form (older process)', rows: [], files: reqFiles('application_form') },
+      ].filter(Boolean),
+    },
+    {
       key: 'loi_site', label: 'LOI & Site', status: status('loi_site'),
       signed: rec.signed.filter((d) => d.kind === 'loi'),
       groups: [
@@ -118,19 +130,12 @@ function buildStages(rec, report) {
       ].filter(Boolean),
     },
     {
-      key: 'application', label: 'Application & Contract', status: status('application'),
-      signed: rec.signed.filter((d) => d.kind !== 'loi'),
+      key: 'payment', label: 'Agreement & Payment', status: status('payment'), payment: true,
+      signed: rec.signed.filter((d) => d.kind === 'agreement'),
       groups: [
-        vid ? { title: 'Valid ID', rows: [['ID type', ID_TYPE[vid.id_type] ?? human(vid.id_type ?? '')], ['ID number', vid.id_number], ['Name on the ID', [vid.first_name, vid.middle_name, vid.last_name].filter(Boolean).join(' ')], ['Birthdate', vid.birthdate], ['Read from', vid.source === 'qr' ? 'PhilSys QR (automatic)' : 'Typed by the applicant'], ['Name matches the record', vid.name_matches]], files: vid.document_id ? [{ name: 'ID photo', path: `/applicants/${rec.id}/documents/${vid.document_id}/download` }] : [] }
-          : oldId && oldId.status !== 'pending' && { title: 'Valid ID (older process)', rows: Object.entries(oldId.data ?? {}).map(([k, v]) => [human(k), show(v)]), files: reqFiles('government_id') },
-        ...(form ? Object.entries(form).filter(([k]) => FORM_SECTION[k] && k !== 'valid_id').map(([k, v]) => ({
-          title: `Application form · ${FORM_SECTION[k]}`, rows: typeof v === 'object' && v ? Object.entries(v).map(([f, x]) => [human(f), show(x)]) : [[FORM_SECTION[k], show(v)]],
-        })) : []),
-        !form && req('application_form')?.files?.length && { title: 'Application form (older process)', rows: [], files: reqFiles('application_form') },
         req('franchise_agreement')?.files?.length && { title: 'Signed franchise agreement (older process)', rows: [], files: reqFiles('franchise_agreement') },
       ].filter(Boolean),
     },
-    { key: 'payment', label: 'Payment', status: status('payment'), payment: true, groups: [] },
     { key: 'training', label: 'Setup & Training', status: status('training'), groups: sessionGroups(['training'], 'Crew training') },
     {
       key: 'activation', label: 'Branch & Activation', status: rec.stage === 'active' ? 'Active franchisee' : status('activation'),

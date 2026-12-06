@@ -464,7 +464,12 @@ activityRoutes.post('/activities/:activity/complete', role('sales'), async (c) =
  * Orientation & Tasting) or Did Not Attend with a reason. No photo or sheet is uploaded; Admin
  * verifies the log in the stage review. Nothing is marked Did Not Attend automatically.
  */
-activityRoutes.post('/activities/:activity/log', role('sales', 'admin'), async (c) => {
+/** How long after a session ENDS its attendance can still be logged as Attended. After that it is
+ * "Log overdue": only Did Not Attend (with a reason) is accepted, then the applicant is rescheduled. */
+export const LOG_WINDOW_MS = 60 * 60_000;
+
+// Only the applicant's assigned Sales user logs attendance; Admin verifies it in the stage review.
+activityRoutes.post('/activities/:activity/log', role('sales'), async (c) => {
   const { db } = c.get('deps');
   const user = c.get('user');
   const loaded = await load(c);
@@ -473,7 +478,7 @@ activityRoutes.post('/activities/:activity/log', role('sales', 'admin'), async (
   if (!applicant || applicant.archived_at) fail('applicant', 'An archived applicant cannot be updated.');
   if (!['pending', 'confirmed', 'completed', 'no_show'].includes(activity.status) || activity.approval_status === 'rejected') fail('status', 'This session cannot be logged.');
   if (activity.status === 'completed' && activity.review_status === 'approved') fail('status', 'Admin already verified this attendance.');
-  if (roleName(c) === 'sales') await assertAssignedSales(c, applicant);
+  await assertAssignedSales(c, applicant);
   const startsAt = new Date(activity.starts_at);
   const now = new Date();
   if (now.getTime() < startsAt.getTime()) fail('attended', `Attendance can be logged once the session starts (${rules.availableLabel(startsAt)}).`);
@@ -485,6 +490,10 @@ activityRoutes.post('/activities/:activity/log', role('sales', 'admin'), async (
   });
   const attended = ['yes', 'true', '1'].includes(String(v.attended));
   const type = activity.activity_type;
+  const endsAt = activity.ends_at ? new Date(activity.ends_at) : new Date(startsAt.getTime() + Number(activity.duration_minutes ?? 0) * 60_000);
+  if (attended && now.getTime() > endsAt.getTime() + LOG_WINDOW_MS) {
+    fail('attended', 'This session is Log overdue (more than 1 hour after it ended). Log it as Did Not Attend with a reason, then adjust the schedule.');
+  }
   let changes: Row;
   if (attended) {
     if (type === 'orientation' && !v.selected_brand_id) fail('selected_brand_id', 'Choose the brand the applicant picked.');

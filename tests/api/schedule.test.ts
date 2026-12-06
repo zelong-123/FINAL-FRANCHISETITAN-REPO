@@ -253,7 +253,7 @@ test('Activities API: Sales booking waits for approval, the Complete and Attende
   assert.match((await call('POST', `/activities/${activity.id}/complete`, { token: sales, form: forced })).json.errors.complete[0], /^Available on/, 'the old early path is gone');
 
   // The scheduled start passes (simulated by moving the row into the past).
-  await q(`update activity_schedules set starts_at = now() - interval '2 hours', ends_at = now() - interval '1 hour' where id = $1`, [activity.id]);
+  await q(`update activity_schedules set starts_at = now() - interval '90 minutes', ends_at = now() - interval '30 minutes' where id = $1`, [activity.id]);
   const form = (o: any = {}) => orientationForm({ brandId: brandA.id, ...o });
   assert.ok((await call('POST', `/activities/${activity.id}/complete`, { token: sales, form: form({ attendance: 0 }) })).json.errors.attendance, 'attendance proof required');
   assert.ok((await call('POST', `/activities/${activity.id}/complete`, { token: sales, form: form({ brandDocs: 0 }) })).json.errors.brand_document, 'brand document required');

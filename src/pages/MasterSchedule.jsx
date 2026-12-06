@@ -4,7 +4,7 @@ import FullCalendar from '@fullcalendar/react';
 import dayGridPlugin from '@fullcalendar/daygrid';
 import timeGridPlugin from '@fullcalendar/timegrid';
 import interactionPlugin from '@fullcalendar/interaction';
-import { FaChevronDown, FaRotateLeft } from 'react-icons/fa6';
+import { FaChevronLeft, FaChevronRight, FaRegCalendar, FaRotateLeft, FaThumbtack } from 'react-icons/fa6';
 import { api, firstValidationMessage } from '../lib/api';
 import { Notice } from '../components/ApiUi';
 import useRemote from '../lib/useRemote';
@@ -12,7 +12,7 @@ import { useAuth } from '../context/AuthContext';
 import { can } from '../lib/roleAccess';
 import SessionForm from '../components/schedule/SessionForm';
 import { MiniCalendar, MonthYearWheel, StatusPanel, WeekSidePanels } from '../components/schedule/MasterSchedulePanels';
-import { addDays, isOutsideHours, manilaToday, mondayOf, monthOf, panelCounts, panelRange, sessionsInRange, shiftBusinessDay } from '../lib/masterScheduleDays';
+import { addDays, isOutsideHours, manilaToday, mondayOf, monthOf, panelCounts, panelRange, sessionsInRange, shiftBusinessDay, shiftMonth } from '../lib/masterScheduleDays';
 import SessionDetail from '../components/schedule/SessionDetail';
 import DropDialog from '../components/schedule/DropDialog';
 import { ACTIVITY_TYPES, SESSION_STATUSES, STATUS_COLORS, activityLabel, formatSessionRange, sessionDidNotAttend, statusLabel } from '../lib/scheduleSessions';
@@ -31,6 +31,11 @@ import { ACTIVITY_TYPES, SESSION_STATUSES, STATUS_COLORS, activityLabel, formatS
  * (/activities?view=master-schedule). Same features; only the outer page
  * frame is dropped and the heading becomes a section heading.
  */
+/** Toolbar controls: compact, sentence case, hairline border on the input surface. */
+const TOOL_BUTTON = 'inline-flex items-center h-[34px] px-[12px] border border-line rounded-[8px] [background:var(--input-bg)] text-text text-[12.5px] font-semibold whitespace-nowrap cursor-pointer transition-colors hover:border-line-strong';
+const TOOL_SELECT = 'h-[34px] pl-[12px] pr-[30px] border border-line rounded-[8px] outline-none text-text text-[12.5px] font-semibold cursor-pointer [appearance:none] [background-color:var(--input-bg)] [background-image:var(--image-1)] [background-repeat:no-repeat] [background-position:right_10px_center] [background-size:13px] transition-colors hover:border-line-strong focus:border-accent';
+const NAV_BUTTON = 'inline-flex items-center justify-center min-w-[32px] border-0 [background:transparent] text-text-secondary text-[11px] cursor-pointer hover:text-text hover:[background:var(--hover)]';
+
 export default function MasterSchedule({ embedded = false, refreshKey = 0, sessionRequest = 0, actions = null }) {
   const { role } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -166,9 +171,13 @@ export default function MasterSchedule({ embedded = false, refreshKey = 0, sessi
   const [weekSlide, setWeekSlide] = useState('');
   const shiftView = (step) => {
     setWeekSlide(step > 0 ? 'ms-cal-grid-next' : 'ms-cal-grid-prev');
-    if (mode === 'week') pickDay(addDays(weekStart, step * 7));
+    if (mode === 'month') setMiniMonth((current) => shiftMonth(current, step));
+    else if (mode === 'week') pickDay(addDays(weekStart, step * 7));
     else pickDay(shiftBusinessDay(dayDate, step));
   };
+  // The calendar skips weekends: on a Saturday or Sunday the title names the Monday shown.
+  const shownDay = shiftBusinessDay(addDays(dayDate, -1), 1);
+  const goToday = () => { pickDay(todayDate); setMiniMonth(monthOf(todayDate)); };
 
   const hasFilters = Boolean(filters.activity_type || filters.brand_id || filters.handler_id || filters.status || filters.merge_suggested);
   const resetFilters = () => setFilters({ activity_type: '', brand_id: '', handler_id: '', status: '', merge_suggested: false });
@@ -220,7 +229,7 @@ export default function MasterSchedule({ embedded = false, refreshKey = 0, sessi
       end: session.end_at,
       // Dark pinned cards (EventBody); the status colour stays as the left edge accent only.
       // One stroke only: red replaces the status colour completely while an applicant did not attend.
-      backgroundColor: '#1f2533',
+      backgroundColor: 'var(--surface-strong, #1f2533)',
       borderColor: didNotAttend ? DID_NOT_ATTEND_RED : color,
       classNames: ['ms-event', `is-${session.status}`, ...(didNotAttend ? ['is-did-not-attend'] : [])],
       // Only live sessions can be dragged (reschedule; Admin may also merge).
@@ -376,41 +385,48 @@ export default function MasterSchedule({ embedded = false, refreshKey = 0, sessi
       <Notice type="error">{error || feed.error}</Notice>
       <Notice type="success">{notice}</Notice>
 
-      <div className="flex flex-wrap items-center gap-[10px_16px] mb-[14px]" role="group" aria-label="Calendar filters">
-          <label className="flex flex-col gap-[5px] min-w-[138px] [&>span]:text-muted [&>span]:text-[9px] [&>span]:font-[750] [&>span]:tracking-[.07em] [&>span]:uppercase [&_select]:w-full [&_select]:h-[36px] [&_select]:p-[0_30px_0_10px] [&_select]:border [&_select]:border-input-line [&_select]:rounded-[9px] [&_select]:[outline:none] [&_select]:text-text-secondary [&_select]:[background-color:var(--input-bg)] [&_select]:[background-image:var(--image-1)] [&_select]:[background-repeat:no-repeat] [&_select]:[background-position:right_9px_center] [&_select]:[background-size:14px] [&_select]:[appearance:none] [&_select]:text-[12px] [&_select]:font-[550] [&_select]:[transition:border-color_.16s_ease,_background-color_.16s_ease,_box-shadow_.16s_ease,_color_.16s_ease] [&_select:hover]:border-line-strong [&_select:hover]:text-text later:[&_select:focus]:border-accent [&_select:focus]:[box-shadow:0_0_0_3px_color-mix(in_srgb,_var(--accent)_12%,_transparent)] [&_select:focus]:[background-color:var(--input-focus-bg)] max-[901px]:flex-[1_1_150px] max-[641px]:later:flex-[1_1_100%]">
-            <select value={filters.activity_type} onChange={(event) => setFilters({ ...filters, activity_type: event.target.value, brand_id: '' })} aria-label="Filter by activity">
-              <option value="">All activities</option>
-              {ACTIVITY_TYPES.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
-            </select>
-          </label>
+      <div className="flex flex-wrap items-center gap-[8px_10px] mb-[14px]" role="group" aria-label="Calendar filters">
+          <div className="inline-flex gap-[2px] p-[3px] border border-line rounded-[10px] [background:var(--input-bg)]" role="group" aria-label="Calendar view">
+            {[['month', 'Month'], ['week', 'Week'], ['day', 'Day']].map(([value, text]) => (
+              <button
+                key={value}
+                type="button"
+                aria-pressed={mode === value}
+                onClick={() => setMode(value)}
+                className={`h-[28px] px-[13px] rounded-[7px] border-0 text-[12.5px] font-semibold whitespace-nowrap cursor-pointer transition-colors ${mode === value ? 'bg-surface-strong text-text shadow-[0_1px_2px_rgba(0,0,0,.35)]' : 'bg-transparent text-muted hover:text-text'}`}
+              >
+                {text}
+              </button>
+            ))}
+          </div>
+          <select className={TOOL_SELECT} value={filters.activity_type} onChange={(event) => setFilters({ ...filters, activity_type: event.target.value, brand_id: '' })} aria-label="Filter by activity">
+            <option value="">All activities</option>
+            {ACTIVITY_TYPES.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
+          </select>
           {filters.activity_type === 'training' && (
-          <label className="flex flex-col gap-[5px] min-w-[138px] [&>span]:text-muted [&>span]:text-[9px] [&>span]:font-[750] [&>span]:tracking-[.07em] [&>span]:uppercase [&_select]:w-full [&_select]:h-[36px] [&_select]:p-[0_30px_0_10px] [&_select]:border [&_select]:border-input-line [&_select]:rounded-[9px] [&_select]:[outline:none] [&_select]:text-text-secondary [&_select]:[background-color:var(--input-bg)] [&_select]:[background-image:var(--image-1)] [&_select]:[background-repeat:no-repeat] [&_select]:[background-position:right_9px_center] [&_select]:[background-size:14px] [&_select]:[appearance:none] [&_select]:text-[12px] [&_select]:font-[550] [&_select]:[transition:border-color_.16s_ease,_background-color_.16s_ease,_box-shadow_.16s_ease,_color_.16s_ease] [&_select:hover]:border-line-strong [&_select:hover]:text-text later:[&_select:focus]:border-accent [&_select:focus]:[box-shadow:0_0_0_3px_color-mix(in_srgb,_var(--accent)_12%,_transparent)] [&_select:focus]:[background-color:var(--input-focus-bg)] max-[901px]:flex-[1_1_150px] max-[641px]:later:flex-[1_1_100%]">
-            <span>Brand</span>
-            <select value={filters.brand_id} onChange={(event) => setFilters({ ...filters, brand_id: event.target.value })} aria-label="Filter by brand">
+            <select className={TOOL_SELECT} value={filters.brand_id} onChange={(event) => setFilters({ ...filters, brand_id: event.target.value })} aria-label="Filter by brand">
               <option value="">All brands</option>
               {brands.map((brand) => <option key={brand.id} value={brand.id}>{brand.name}</option>)}
             </select>
-          </label>
           )}
-          <label className="flex flex-col gap-[5px] min-w-[138px] [&>span]:text-muted [&>span]:text-[9px] [&>span]:font-[750] [&>span]:tracking-[.07em] [&>span]:uppercase [&_select]:w-full [&_select]:h-[36px] [&_select]:p-[0_30px_0_10px] [&_select]:border [&_select]:border-input-line [&_select]:rounded-[9px] [&_select]:[outline:none] [&_select]:text-text-secondary [&_select]:[background-color:var(--input-bg)] [&_select]:[background-image:var(--image-1)] [&_select]:[background-repeat:no-repeat] [&_select]:[background-position:right_9px_center] [&_select]:[background-size:14px] [&_select]:[appearance:none] [&_select]:text-[12px] [&_select]:font-[550] [&_select]:[transition:border-color_.16s_ease,_background-color_.16s_ease,_box-shadow_.16s_ease,_color_.16s_ease] [&_select:hover]:border-line-strong [&_select:hover]:text-text later:[&_select:focus]:border-accent [&_select:focus]:[box-shadow:0_0_0_3px_color-mix(in_srgb,_var(--accent)_12%,_transparent)] [&_select:focus]:[background-color:var(--input-focus-bg)] max-[901px]:flex-[1_1_150px] max-[641px]:later:flex-[1_1_100%]">
-            <select value={filters.handler_id} onChange={(event) => setFilters({ ...filters, handler_id: event.target.value })} aria-label="Filter by handler">
-              <option value="">All handlers</option>
-              {/* Filter only: admins are not listed here (the session form still uses every handler). */}
-              {handlers.filter((user) => user.role !== 'admin').map((user) => <option key={user.id} value={user.id}>{user.full_name}</option>)}
-            </select>
-          </label>
-          <div className="relative min-w-[138px]" ref={pinnedRef}>
+          <select className={TOOL_SELECT} value={filters.handler_id} onChange={(event) => setFilters({ ...filters, handler_id: event.target.value })} aria-label="Filter by handler">
+            <option value="">All handlers</option>
+            {/* Filter only: admins are not listed here (the session form still uses every handler). */}
+            {handlers.filter((user) => user.role !== 'admin').map((user) => <option key={user.id} value={user.id}>{user.full_name}</option>)}
+          </select>
+          <div className="relative" ref={pinnedRef}>
             <button
               type="button"
-              className="w-full min-h-[36px] p-[0_12px] border border-line rounded-[9px] [background:var(--input-bg,_var(--surface-subtle))] text-text text-[12px] font-[600] [outline:none] cursor-pointer hover:border-line-strong focus:border-accent inline-flex items-center justify-between gap-[10px]"
+              className={`${TOOL_BUTTON} gap-[7px]`}
               onClick={() => setPinnedOpen((open) => !open)}
               aria-expanded={pinnedOpen}
               aria-haspopup="true"
+              title="Show pinned activity"
             >
-              Show Pinned Activity <FaChevronDown aria-hidden="true" className="text-[10px]" />
+              <FaThumbtack aria-hidden="true" className="text-[11px] text-muted" /> Pinned
             </button>
             {pinnedOpen && (
-              <div className="absolute left-0 top-[calc(100%_+_6px)] z-[30] min-w-[200px] grid gap-[2px] p-[8px] border border-line-strong rounded-[10px] [background:var(--panel)] [box-shadow:var(--shadow-md)]" role="group" aria-label="Show pinned activity">
+              <div className="absolute left-0 top-[calc(100%_+_6px)] z-[30] min-w-[200px] grid gap-[2px] p-[6px] border border-line rounded-[8px] [background:var(--panel)] [box-shadow:var(--shadow-md)]" role="group" aria-label="Show pinned activity">
                 {[['completed', 'Completed'], ['scheduled', 'Scheduled'], ['cancelled', 'Cancelled']].map(([key, label]) => (
                   <label key={key} className="flex items-center gap-[9px] p-[6px_8px] rounded-[6px] text-text text-[13px] cursor-pointer hover:[background:var(--hover)]">
                     <input type="checkbox" className="[accent-color:var(--accent)]" checked={pinnedShown[key]} onChange={() => togglePinned(key)} />
@@ -421,30 +437,17 @@ export default function MasterSchedule({ embedded = false, refreshKey = 0, sessi
             )}
           </div>
           {isAdmin && (
-            <label className="inline-flex items-center gap-[10px] h-[36px] p-[0_12px] border border-input-line rounded-[9px] [background:var(--input-bg)] text-text-secondary text-[12px] font-[600] whitespace-nowrap cursor-pointer select-none [transition:border-color_.16s_ease,_background-color_.16s_ease,_color_.16s_ease,_box-shadow_.16s_ease] hover:border-line-strong hover:[background:var(--hover)] hover:text-text has-[:checked]:border-[color:color-mix(in_srgb,_var(--accent)_55%,_transparent)] has-[:checked]:text-text has-[:checked]:[background:color-mix(in_srgb,_var(--accent)_12%,_var(--input-bg))] has-[:focus-visible]:[box-shadow:0_0_0_3px_color-mix(in_srgb,_var(--accent)_14%,_transparent)] [&_input]:[appearance:none] [&_input]:relative [&_input]:w-[30px] [&_input]:h-[18px] [&_input]:flex-[0_0_auto] [&_input]:m-0 [&_input]:border [&_input]:border-line-strong [&_input]:rounded-[999px] [&_input]:[background:var(--surface-strong)] [&_input]:[transition:background_.18s_ease,_border-color_.18s_ease] [&_input::after]:[content:''] [&_input::after]:absolute [&_input::after]:top-[2px] [&_input::after]:left-[2px] [&_input::after]:w-[12px] [&_input::after]:h-[12px] [&_input::after]:rounded-[50%] [&_input::after]:[background:var(--muted)] [&_input::after]:[transition:transform_.18s_ease,_background_.18s_ease] [&_input:checked]:border-[color:color-mix(in_srgb,_var(--accent)_55%,_transparent)] [&_input:checked]:[background:color-mix(in_srgb,_var(--accent)_30%,_transparent)] [&_input:checked::after]:[transform:translateX(12px)] [&_input:checked::after]:[background:var(--accent-text)]">
-              <input type="checkbox" checked={filters.merge_suggested} onChange={(event) => setFilters({ ...filters, merge_suggested: event.target.checked })} />
+            <label className={`${TOOL_BUTTON} gap-[8px] select-none has-[:checked]:border-[color:color-mix(in_srgb,_var(--accent)_55%,_transparent)] has-[:checked]:text-text`}>
+              <input type="checkbox" className="[accent-color:var(--accent)]" checked={filters.merge_suggested} onChange={(event) => setFilters({ ...filters, merge_suggested: event.target.checked })} />
               <span>Merge suggested only</span>
             </label>
           )}
           {hasFilters && (
-            <button type="button" className="inline-flex items-center gap-[6px] min-h-[34px] p-[0_11px] border border-line rounded-[9px] [background:transparent] text-text-secondary text-[11px] font-[650] [transition:color_.16s_ease,_background_.16s_ease,_border-color_.16s_ease] hover:border-line-strong hover:[background:var(--hover)] hover:text-text" onClick={resetFilters}>
-              <FaRotateLeft aria-hidden="true" /> Reset
+            <button type="button" className={`${TOOL_BUTTON} gap-[6px] text-muted`} onClick={resetFilters}>
+              <FaRotateLeft aria-hidden="true" className="text-[11px]" /> Reset
             </button>
           )}
-          <div className="inline-flex order-[-1] mr-auto gap-[2px] p-[3px] border border-[#3a4560] rounded-[12px] [background:var(--input-bg)]" role="group" aria-label="Calendar view">
-            {[['month', 'Month'], ['week', 'Week'], ['day', 'Day']].map(([value, text]) => (
-              <button
-                key={value}
-                type="button"
-                aria-pressed={mode === value}
-                onClick={() => setMode(value)}
-                className={`min-h-[30px] p-[6px_14px] rounded-[9px] border text-[12px] font-[650] uppercase whitespace-nowrap [transition:background_.16s_ease,_color_.16s_ease,_border-color_.16s_ease] ${mode === value ? 'border-[#3a4560] text-[#fff] [background:#252e42] [box-shadow:0_1px_2px_rgba(0,0,0,.3)]' : 'border-[#3a4560] text-[#8a94a6] [background:transparent] hover:text-[#d7ddf5] hover:[background:rgba(255,_255,_255,_.04)]'}`}
-              >
-                {text}
-              </button>
-            ))}
-          </div>
-          {/* Schedule activity / Schedule session (from Activities & Schedule), on the same row. */}
+          {/* Schedule activity (secondary) / Schedule session (primary), from Activities & Schedule. */}
           {actions && <div className="flex flex-wrap items-center gap-2 ml-auto">{actions}</div>}
       </div>
 
@@ -470,50 +473,49 @@ export default function MasterSchedule({ embedded = false, refreshKey = 0, sessi
             {feed.loading && <em> · loading…</em>}
           </span>
         </div>}
-        <div className={`grid gap-[14px] max-[901px]:grid-cols-1 ${mode === 'month' ? 'grid-cols-[minmax(0,_1fr)]' : mode === 'week' ? 'grid-cols-[minmax(0,_1fr)_minmax(200px,_240px)]' : 'grid-cols-[minmax(0,_1fr)_minmax(300px,_380px)]'}`}>
-        <div className="min-w-0 p-0 overflow-hidden border border-[#3a4560] rounded-[10px] [background:color-mix(in_srgb,_var(--panel)_96%,_transparent)] [box-shadow:var(--shadow-sm)]">
-        {mode !== 'day' && (
-        <div className={mode === 'week' || mode === 'month' ? 'grid grid-cols-[1fr_auto_1fr] items-center gap-[8px] p-[10px_14px] mb-[8px]' : 'flex flex-wrap items-center justify-between gap-[8px] mb-[8px]'}>
-          <div className={`flex items-center gap-[6px] ${mode === 'week' ? 'col-start-1 row-start-1 justify-self-start' : ''}`}>
-            
-            <div ref={customRef} className="relative">
-              <button type="button" aria-expanded={customOpen} className="inline-flex items-center justify-center h-[34px] p-[0_14px] text-muted hover:text-text border border-[#3a4560] rounded-[8px] [background:#070A13] hover:[background:#03050a] transition-colors text-[12px] font-[650]" onClick={() => setCustomOpen((open) => !open)}>Custom</button>
-              {customOpen && (
-                <div className="absolute left-0 top-[40px] z-20 w-[300px] [zoom:0.85] [&_table]:table-fixed [&_td]:p-[3px_0] [&_th]:p-[4px_0]">
-                  {mode === 'month' ? (
-                    <MonthYearWheel month={miniMonth} todayYear={Number(todayDate.slice(0, 4))} onPick={(next) => { setMiniMonth(next); setCustomOpen(false); }} />
-                  ) : (
-                  <MiniCalendar
-                    month={miniMonth}
-                    selectedDate={dayDate}
-                    todayDate={todayDate}
-                    sessions={chartSessions}
-                    onMonth={setMiniMonth}
-                    plain
-                    activeWeekStart={dayDate}
-                    activeWeekEnd={addDays(weekStart, 6)}
-                    onPickDate={(date) => { pickDay(date === dayDate ? weekStart : date); setMiniMonth(monthOf(date)); setCustomOpen(false); }}
-                  >
-                    <button type="button" className="w-full inline-flex items-center justify-center h-[30px] border-0 outline-none focus:outline-none [background:transparent] text-accent text-[12px] font-[650] hover:[background:rgba(255,_255,_255,_.06)]" onClick={() => { pickDay(todayDate); setMiniMonth(monthOf(todayDate)); setCustomOpen(false); }}>Today</button>
-                  </MiniCalendar>
-                  )}
-                </div>
-              )}
-            </div>
-            <button type="button" className="inline-flex items-center justify-center w-[34px] h-[34px] text-muted hover:text-text border border-[#3a4560] rounded-[8px] [background:#070A13] hover:[background:#03050a] transition-colors" aria-label={mode === 'week' ? 'Previous week' : 'Previous business day'} onClick={() => shiftView(-1)}>&lsaquo;</button>
-            {mode !== 'week' && <button type="button" className="inline-flex items-center justify-center w-[34px] h-[34px] text-muted hover:text-text border border-[#3a4560] rounded-[8px] [background:#070A13] hover:[background:#03050a] transition-colors" aria-label={mode === 'week' ? 'Next week' : 'Next business day'} onClick={() => shiftView(1)}>&rsaquo;</button>}
+        <div className={`grid gap-[14px] grid-cols-1 lg:grid-cols-12 items-start ms-mode-${mode}`}>
+        <div className={`min-w-0 p-0 overflow-hidden border border-line rounded-[10px] [background:var(--panel)] ${mode === 'month' ? 'lg:col-span-12' : 'lg:col-span-9'}`}>
+        <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-[8px] p-[10px_12px] border-b border-line">
+          <div className="justify-self-start inline-flex items-stretch h-[32px] border border-line rounded-[8px] overflow-hidden [background:var(--input-bg)]" role="group" aria-label="Move the calendar">
+            <button type="button" className={NAV_BUTTON} aria-label={mode === 'month' ? 'Previous month' : mode === 'week' ? 'Previous week' : 'Previous business day'} onClick={() => shiftView(-1)}><FaChevronLeft aria-hidden="true" /></button>
+            <button type="button" className={`${NAV_BUTTON} px-[12px] border-x border-line text-[12.5px] font-semibold`} onClick={goToday}>Today</button>
+            <button type="button" className={NAV_BUTTON} aria-label={mode === 'month' ? 'Next month' : mode === 'week' ? 'Next week' : 'Next business day'} onClick={() => shiftView(1)}><FaChevronRight aria-hidden="true" /></button>
           </div>
-          {mode === 'week' && <button type="button" className="col-start-3 row-start-1 justify-self-end inline-flex items-center justify-center w-[34px] h-[34px] text-muted hover:text-text border border-[#3a4560] rounded-[8px] [background:#070A13] hover:[background:#03050a] transition-colors" aria-label="Next week" onClick={() => shiftView(1)}>&rsaquo;</button>}
-          <strong className={`text-text font-[700] ${mode === 'week' || mode === 'month' ? 'col-start-2 row-start-1 justify-self-center text-[15px] uppercase tracking-[.04em]' : 'text-[13px]'}`}>
+          <strong className="justify-self-center text-text text-[15px] font-bold tracking-[-.01em] whitespace-nowrap">
             {mode === 'month'
-              ? new Intl.DateTimeFormat('en-PH', { month: 'long', year: 'numeric', timeZone: 'Asia/Manila' }).format(new Date(`${miniMonth}-01T12:00:00+08:00`))
+              ? new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric', timeZone: 'Asia/Manila' }).format(new Date(`${miniMonth}-01T12:00:00+08:00`))
               : mode === 'week'
-              ? `${new Intl.DateTimeFormat('en-PH', { month: 'short', day: 'numeric', timeZone: 'Asia/Manila' }).format(new Date(`${dayDate}T12:00:00+08:00`))} - ${new Intl.DateTimeFormat('en-PH', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'Asia/Manila' }).format(new Date(`${addDays(weekStart, 4)}T12:00:00+08:00`))}`
-              : new Intl.DateTimeFormat('en-PH', { weekday: 'long', month: 'short', day: 'numeric', year: 'numeric', timeZone: 'Asia/Manila' }).format(new Date(`${dayDate}T12:00:00+08:00`))}
+              ? `${new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'Asia/Manila' }).format(new Date(`${shownDay}T12:00:00+08:00`))} – ${new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'Asia/Manila' }).format(new Date(`${addDays(weekStart, 4)}T12:00:00+08:00`))}`
+              : new Intl.DateTimeFormat('en-US', { weekday: 'long', month: 'short', day: 'numeric', year: 'numeric', timeZone: 'Asia/Manila' }).format(new Date(`${shownDay}T12:00:00+08:00`))}
           </strong>
+          <div ref={customRef} className="relative justify-self-end">
+            <button type="button" aria-expanded={customOpen} className={`${TOOL_BUTTON} h-[32px] gap-[7px]`} onClick={() => setCustomOpen((open) => !open)}><FaRegCalendar aria-hidden="true" className="text-[12px] text-muted" /> Custom</button>
+            {customOpen && (
+              <div className="absolute right-0 top-[40px] z-20 w-[300px] [zoom:0.85] [&_table]:table-fixed [&_td]:p-[3px_0] [&_th]:p-[4px_0]">
+                {mode === 'month' ? (
+                  <MonthYearWheel month={miniMonth} todayYear={Number(todayDate.slice(0, 4))} onPick={(next) => { setMiniMonth(next); setCustomOpen(false); }} />
+                ) : (
+                <MiniCalendar
+                  month={miniMonth}
+                  selectedDate={dayDate}
+                  todayDate={todayDate}
+                  sessions={chartSessions}
+                  onMonth={setMiniMonth}
+                  plain
+                  activeWeekStart={dayDate}
+                  activeWeekEnd={addDays(weekStart, 6)}
+                  onPickDate={(date) => { pickDay(date === dayDate ? weekStart : date); setMiniMonth(monthOf(date)); setCustomOpen(false); }}
+                >
+                  <button type="button" className="w-full inline-flex items-center justify-center h-[30px] border-0 outline-none focus:outline-none [background:transparent] text-accent text-[12px] font-[650] hover:[background:rgba(255,_255,_255,_.06)]" onClick={() => { goToday(); setCustomOpen(false); }}>Today</button>
+                </MiniCalendar>
+                )}
+              </div>
+            )}
+          </div>
         </div>
-        )}
-        <div key={`slide-${mode}-${weekStart}`} className={weekSlide}>
+        {/* Month and Week scroll sideways on narrow screens instead of squeezing the columns. */}
+        <div className="overflow-x-auto">
+        <div key={`slide-${mode}-${weekStart}`} className={`${weekSlide} ${mode === 'day' ? '' : 'min-w-[760px]'}`}>
         <FullCalendar
           plugins={[dayGridPlugin, timeGridPlugin, interactionPlugin]}
           initialView={mode === 'month' ? 'dayGridMonth' : mode === 'week' ? 'timeGridWeek' : 'timeGridDay'}
@@ -526,27 +528,18 @@ export default function MasterSchedule({ embedded = false, refreshKey = 0, sessi
           slotMaxTime="18:00:00"
           slotDuration="00:30:00"
           slotLabelInterval="01:00:00"
+          slotLabelFormat={{ hour: 'numeric', minute: '2-digit', meridiem: 'short' }}
           allDaySlot={false}
           dayHeaderContent={(arg) => {
-            const weekday = arg.date.toLocaleDateString('en-US', { weekday: 'short', timeZone: 'Asia/Manila' }).toUpperCase();
-            if (mode === 'day') {
-              const dayNumber = arg.date.toLocaleDateString('en-US', { day: 'numeric', timeZone: 'Asia/Manila' });
-              return (
-                <span className="ms-day-head">
-                  <button type="button" aria-label="Previous business day" onClick={() => shiftView(-1)}>&lsaquo;</button>
-                  <span className="ms-day-title">{weekday}<span className="ms-day-badge">{dayNumber}</span></span>
-                  <button type="button" aria-label="Next business day" onClick={() => shiftView(1)}>&rsaquo;</button>
-                </span>
-              );
-            }
-            if (mode !== 'week') return weekday;
-            const day = arg.date.toLocaleDateString('en-US', { day: 'numeric', timeZone: 'Asia/Manila' });
-            return `${weekday} ${day}`;
+            // Sentence case: "Mon" (month), "Mon 7" (week and day).
+            const weekday = arg.date.toLocaleDateString('en-US', { weekday: 'short', timeZone: 'Asia/Manila' });
+            if (mode === 'month') return weekday;
+            return <span>{weekday} <span className="font-mono tabular-nums">{arg.date.toLocaleDateString('en-US', { day: 'numeric', timeZone: 'Asia/Manila' })}</span></span>;
           }}
           slotEventOverlap
           nowIndicator
           navLinks={mode !== 'day'}
-          dayMaxEvents={mode === 'month' ? 3 : false}
+          dayMaxEvents={mode === 'month' ? 2 : false}
           height="auto"
           events={events}
           eventClick={(info) => openDetail(info.event.id)}
@@ -558,7 +551,9 @@ export default function MasterSchedule({ embedded = false, refreshKey = 0, sessi
             info.el.title = eventTooltip(session, didNotAttend);
             // Status accent on the left edge; a card with an applicant who did not attend is red all around.
             const edge = didNotAttend ? DID_NOT_ATTEND_RED : (STATUS_COLORS[session.status] || '#6b7488');
-            info.el.style.borderColor = edge;
+            // Hairline around the card; the status colour is the thin left accent (red all around while
+            // an applicant did not attend: the pinned-session colour system is unchanged).
+            info.el.style.borderColor = didNotAttend ? edge : 'color-mix(in srgb, var(--border) 85%, transparent)';
             info.el.style.borderLeftColor = edge;
             info.el.style.setProperty('--fc-event-border-color', edge);
             eventEls.current.set(info.event.id, info.el);
@@ -569,27 +564,29 @@ export default function MasterSchedule({ embedded = false, refreshKey = 0, sessi
           eventDragStart={(info) => void onDragStart(info)}
           eventDragStop={onDragStop}
           eventDrop={onDrop}
-          eventContent={(info) => <EventBody session={info.event.extendedProps.session} didNotAttend={info.event.extendedProps.didNotAttend} isAdmin={isAdmin} menu={cardMenu} short={Boolean(info.event.end) && info.event.end - info.event.start < SHORT_SESSION_MS} />}
+          eventContent={(info) => <EventBody session={info.event.extendedProps.session} didNotAttend={info.event.extendedProps.didNotAttend} isAdmin={isAdmin} menu={cardMenu} view={mode} />}
         />
         </div>
+        </div>
         {outsideHours.length > 0 && (
-          <p className="mt-[8px] p-[6px_10px] rounded-[9px] border border-line text-text-secondary text-[11px]">
+          <p className="m-[10px_12px] p-[6px_10px] rounded-[6px] border border-line text-text-secondary text-[11.5px]">
             <strong>Outside business hours:</strong> {outsideHours.length} {outsideHours.length === 1 ? 'session' : 'sessions'} in this range (before 9 AM or after 5 PM). {outsideHours.slice(0, 3).map((s) => activityLabel(s.activity_type)).join(', ')}
           </p>
         )}
         </div>
-        {mode !== 'month' && <aside className="flex flex-col gap-[12px] min-w-0 min-h-0 h-full" aria-label="Schedule side panels">
+        {mode !== 'month' && <aside className="lg:col-span-3 flex flex-col gap-[12px] min-w-0" aria-label="Schedule side panels">
           {mode === 'week' ? <WeekSidePanels activityCounts={activityCounts} statusCounts={statusCounts} showCompleted={pinnedShown.completed} onToggleCompleted={() => togglePinned('completed')} /> : (
-          <MiniCalendar
-            month={miniMonth}
-            selectedDate={dayDate}
-            todayDate={todayDate}
-            sessions={chartSessions}
-            onMonth={setMiniMonth}
-            onPickDate={(date) => { pickDay(date); setMiniMonth(monthOf(date)); }}
-          >
+          <>
+            <MiniCalendar
+              month={miniMonth}
+              selectedDate={dayDate}
+              todayDate={todayDate}
+              sessions={chartSessions}
+              onMonth={setMiniMonth}
+              onPickDate={(date) => { pickDay(date); setMiniMonth(monthOf(date)); }}
+            />
             <StatusPanel counts={statusCounts} showCompleted={pinnedShown.completed} onToggleCompleted={() => togglePinned('completed')} />
-          </MiniCalendar>
+          </>
           )}
         </aside>}
         </div>
@@ -633,7 +630,6 @@ export default function MasterSchedule({ embedded = false, refreshKey = 0, sessi
 
 /** "9:00 AM – 11:00 AM" in Manila time — the schedule's own timezone. */
 const manilaTime = new Intl.DateTimeFormat('en-PH', { timeZone: 'Asia/Manila', hour: 'numeric', minute: '2-digit' });
-const manilaDate = new Intl.DateTimeFormat('en-PH', { timeZone: 'Asia/Manila', weekday: 'short', month: 'short', day: 'numeric' });
 function sessionTime(startIso, endIso) {
   if (!startIso) return '';
   return `${manilaTime.format(new Date(startIso))} – ${endIso ? manilaTime.format(new Date(endIso)) : ''}`;
@@ -655,101 +651,72 @@ function eventTooltip(session, didNotAttend = false) {
 /** Red outline for a pinned session that has an applicant who did not attend (`sessionDidNotAttend`). */
 const DID_NOT_ATTEND_RED = '#ef4444';
 
-/** Time · activity · brand + "3/5 applicants" (+ "Merge" for Admin). */
-/** Sessions shorter than this start with the summary only; longer ones always show everything. */
-const SHORT_SESSION_MS = 120 * 60 * 1000;
-
-/** A pinned card only keeps the applicant row when the slot is tall enough to hold it. */
-const CARD_APPLICANTS_MIN_HEIGHT = 150;
-/** Below this the handler line goes too: the card keeps the time, activity and 3/5 only. */
-const CARD_HANDLER_MIN_HEIGHT = 104;
-/** Narrow week/day columns shrink the padding and the avatars a little. */
-const CARD_NARROW_WIDTH = 196;
-
-function EventBody({ session, didNotAttend = false, isAdmin, menu, short }) {
+/** One card per session, by view: a one-line chip (Month), a compact card (Week), a full-width row (Day). */
+function EventBody({ session, didNotAttend = false, isAdmin, menu, view = 'week' }) {
   const taken = session.participant_count ?? 0;
   const capacity = session.max_capacity ?? 5;
   const [menuOpen, setMenuOpen] = useState(false);
-  const [expanded, setExpanded] = useState(false);
-  // The same card renders at every zoom level, so it measures itself and drops the lower rows
-  // (avatars, then the handler) instead of spilling out of a short 30-minute slot.
-  const bodyRef = useRef(null);
-  const [box, setBox] = useState({ narrow: false, withApplicants: true, withHandler: true });
-  useEffect(() => {
-    const el = bodyRef.current;
-    if (!el || typeof ResizeObserver === 'undefined') return undefined;
-    // Measure the calendar slot, not the card: the card grows with its content, the slot keeps the
-    // real room a short session gives it.
-    const slot = el.closest('.fc-event') || el;
-    const observer = new ResizeObserver((entries) => {
-      const entry = entries[0];
-      const size = Array.isArray(entry?.borderBoxSize) ? entry.borderBoxSize[0] : entry?.borderBoxSize;
-      const rect = slot.getBoundingClientRect();
-      const width = size?.inlineSize ?? rect.width;
-      const height = size?.blockSize ?? rect.height;
-      const next = {
-        narrow: width < CARD_NARROW_WIDTH,
-        withApplicants: height >= CARD_APPLICANTS_MIN_HEIGHT,
-        withHandler: height >= CARD_HANDLER_MIN_HEIGHT,
-      };
-      setBox((current) => (current.narrow === next.narrow && current.withApplicants === next.withApplicants && current.withHandler === next.withHandler ? current : next));
-    });
-    observer.observe(slot);
-    return () => observer.disconnect();
-  }, []);
-  const collapsed = short && !expanded;
   const items = menu ? menu(session) : [];
-  return (
-    <div ref={bodyRef} className={`ms-event-body relative grid content-start gap-[6px] min-w-0 rounded-[16px] text-[#f5f7fb] text-[11px] leading-[1.25] [background:#0a0e18] border ${box.narrow ? 'p-[10px_10px]' : 'p-[12px_14px]'} ${didNotAttend ? 'border-transparent shadow-[0_0_0_1px_rgba(239,68,68,0.45),0_0_18px_rgba(239,68,68,0.32)]' : 'border-[#2a3d5c]'} [&_strong]:overflow-hidden [&_strong]:font-[800] [&_strong]:text-[12px] [&_strong]:text-ellipsis [&_strong]:whitespace-nowrap [&_strong]:uppercase`}>
-      <span className="flex items-center justify-between gap-[6px] pr-[18px] text-[#c9d1e0] text-[10px] font-[600] whitespace-nowrap overflow-hidden">
-        <span className="ms-event-time overflow-hidden text-ellipsis">{sessionTime(session.start_at, session.end_at)}</span>
-        <span className="shrink-0">{session.start_at ? manilaDate.format(new Date(session.start_at)).split(' ').slice(-2).join(' ').toUpperCase() : ''}</span>
-      </span>
-      {session.status === 'cancelled' ? (
-        <span className="flex items-center gap-[6px] min-w-0">
-          <strong className="line-through decoration-[1.5px] text-[#8a94a6]">{activityLabel(session.activity_type)}</strong>
-          <em className="ms-cancelled-chip shrink-0 p-[1px_7px] rounded-[999px] border border-[rgba(239,68,68,0.5)] bg-[rgba(239,68,68,0.14)] text-[#fca5a5] text-[9px] not-italic font-[700]">Cancelled</em>
+  const label = activityLabel(session.activity_type);
+  const brand = session.brand?.name || (session.activity_type === 'orientation' ? 'Any brand' : 'No brand');
+  const handler = session.handler?.full_name || 'No handler';
+  const cancelled = session.status === 'cancelled';
+  const title = cancelled
+    ? <strong className="truncate line-through decoration-[1.5px] text-muted">{label}</strong>
+    : <strong className="truncate text-text">{label}</strong>;
+
+  // Month: one line, "9:00 AM · Orientation".
+  if (view === 'month') {
+    return (
+      <div className="ms-event-body ms-chip truncate text-[11.5px] leading-[1.35] text-text">
+        <span className="font-mono tabular-nums text-text-secondary">{session.start_at ? manilaTime.format(new Date(session.start_at)) : ''}</span>
+        {' · '}<span className={`font-semibold ${cancelled ? 'line-through text-muted' : ''}`}>{session.activity_type === 'orientation' ? 'Orientation' : session.activity_type === 'training' ? 'Training' : label}</span>
+      </div>
+    );
+  }
+
+  const menuButton = items.length > 0 && (
+    <button type="button" className="ms-card-menu-button flex-none w-[26px] h-[26px] grid grid-flow-col place-content-center gap-[3px] rounded-[6px] border-0 [background:transparent] hover:[background:rgba(255,255,255,0.08)]" aria-label="Session actions" aria-expanded={menuOpen} onClick={(event) => { event.stopPropagation(); setMenuOpen((open) => !open); }} onMouseDown={(event) => event.stopPropagation()}>
+      <i className="w-[3px] h-[3px] rounded-[50%] bg-text-secondary" /><i className="w-[3px] h-[3px] rounded-[50%] bg-text-secondary" /><i className="w-[3px] h-[3px] rounded-[50%] bg-text-secondary" />
+    </button>
+  );
+  const menuList = items.length > 0 && (
+    <ul className={`ms-card-menu absolute top-[34px] right-[6px] z-[5] grid gap-[2px] min-w-[160px] p-[5px] rounded-[8px] border border-line [background:var(--panel)] shadow-[0_10px_24px_rgba(0,0,0,0.45)] [list-style:none] m-0 origin-top-right transition-[opacity,transform] duration-150 ease-out ${menuOpen ? 'opacity-100 scale-100 pointer-events-auto' : 'opacity-0 scale-95 pointer-events-none'}`} role="menu" aria-hidden={!menuOpen} onMouseDown={(event) => event.stopPropagation()}>
+      {items.map((item) => (
+        <li key={item.label} role="none">
+          <button type="button" role="menuitem" className="w-full text-left p-[8px_10px] rounded-[6px] border-0 [background:transparent] text-text text-[12.5px] font-semibold hover:[background:var(--hover)]" onClick={(event) => { event.stopPropagation(); setMenuOpen(false); item.run(); }}>{item.label}</button>
+        </li>
+      ))}
+    </ul>
+  );
+  const merge = isAdmin && session.merge_suggested && <em className="ms-merge-badge flex-none p-[1px_6px] rounded-[5px] [background:color-mix(in_srgb,_var(--accent-2)_85%,_transparent)] text-[#fff] text-[10px] not-italic font-semibold">Merge</em>;
+
+  // Day: one full-width row (title, time · place · handler, status on the right).
+  if (view === 'day') {
+    return (
+      <div className="ms-event-body relative flex items-center gap-[12px] min-w-0 h-full p-[10px_14px] text-[13px]">
+        <span className="flex-1 min-w-0 flex flex-col gap-[3px]">
+          <span className="flex items-center gap-2 min-w-0">{title}<span className="truncate text-text-secondary">· {brand}</span>{merge}</span>
+          <span className="truncate text-[12px] text-text-secondary"><span className="font-mono tabular-nums">{sessionTime(session.start_at, session.end_at)}</span> · {session.venue || 'No venue'} · {handler} · <span className="font-mono tabular-nums">{taken}/{capacity}</span></span>
         </span>
-      ) : <strong>{activityLabel(session.activity_type)}</strong>}
-      <span className="ms-event-meta overflow-hidden text-[#c9d1e0] text-[10.5px] text-ellipsis whitespace-nowrap">
-        {session.brand?.name || (session.activity_type === 'orientation' ? 'Any Brand' : 'No brand')} - {taken}/{capacity}
+        <span className="flex-none px-[9px] py-[3px] rounded-[6px] border border-line bg-surface-subtle text-[11.5px] font-semibold" style={{ color: didNotAttend ? DID_NOT_ATTEND_RED : (STATUS_COLORS[session.status] || 'var(--text-secondary)') }}>{didNotAttend ? 'Did not attend' : statusLabel(session.status)}</span>
+        {menuButton}
+        {menuList}
+      </div>
+    );
+  }
+
+  // Week: time and seats, title, brand · handler.
+  return (
+    <div className="ms-event-body relative grid content-start gap-[3px] min-w-0 p-[7px_8px] text-[11.5px] leading-[1.3]">
+      <span className="flex items-center gap-[6px] min-w-0 pr-[26px] whitespace-nowrap">
+        <span className="ms-event-time truncate font-mono tabular-nums text-[11px] text-text-secondary">{sessionTime(session.start_at, session.end_at)}</span>
+        <span className="flex-none font-mono tabular-nums px-[5px] rounded-[4px] [background:rgba(255,255,255,.06)] text-[10.5px] text-text-secondary">{taken}/{capacity}</span>
       </span>
-      <div className={`grid min-h-0 transition-[grid-template-rows,opacity] duration-300 ease-out ${collapsed ? 'grid-rows-[0fr] opacity-0' : 'grid-rows-[1fr] opacity-100'}`}>
-      <div className="grid content-start gap-[6px] min-h-0 overflow-hidden">
-      {box.withHandler && <span className="overflow-hidden text-[#8a94a6] text-[10px] text-ellipsis whitespace-nowrap">Handler({session.handler?.full_name || 'No handler'})</span>}
-      {box.withApplicants && (
-      <div className="grid gap-[6px] min-w-0">
-      <span className="ms-card-divider mt-[12px] border-t border-[#2a3d5c]" aria-hidden="true" />
-      {/* Every applicant circle stays reachable: the row scrolls sideways instead of clipping. */}
-      <span className={`ms-applicant-row flex flex-nowrap overflow-x-auto overflow-y-hidden overscroll-x-contain [touch-action:pan-x] pt-[10px] pb-[2px] [scrollbar-width:thin] [&::-webkit-scrollbar]:h-[5px] [&::-webkit-scrollbar-thumb]:rounded-[999px] [&::-webkit-scrollbar-thumb]:[background:rgba(148,163,184,0.45)] [&::-webkit-scrollbar-track]:[background:transparent] ${box.narrow ? 'gap-[6px]' : 'gap-[8px]'}`} aria-label={`${taken} of ${capacity} applicants`}>
-        {Array.from({ length: capacity }, (_, index) => {
-          const applicant = session.active_participants?.[index]?.applicant;
-          const initials = applicant?.full_name ? applicant.full_name.split(' ').map((part) => part[0]).slice(0, 2).join('').toUpperCase() : '';
-          return (
-            <i key={index} className={`grid place-items-center shrink-0 rounded-[50%] font-[700] not-italic ${box.narrow ? 'w-[30px] h-[30px] text-[11px]' : 'w-[36px] h-[36px] text-[13px]'} ${initials ? 'bg-[#3d4f8a] text-[#f5f7fb]' : 'border border-[#2a3d5c] bg-[#0d1322]'}`} aria-hidden="true">{initials}</i>
-          );
-        })}
-      </span>
-      </div>
-      )}
-      </div>
-      </div>
-      {short && (
-        <button type="button" className="ms-card-collapse absolute top-[30px] right-[4px] w-[20px] h-[20px] p-0 [border:0] [box-shadow:none] [background:transparent] text-[#8a94a6] text-[10px] leading-none hover:text-[#f5f7fb]" aria-label={collapsed ? 'Show details' : 'Hide details'} aria-expanded={!collapsed} onClick={(event) => { event.stopPropagation(); setExpanded((value) => !value); }} onMouseDown={(event) => event.stopPropagation()}>{collapsed ? '▼' : '▲'}</button>
-      )}
-      {items.length > 0 && (
-        <button type="button" className="ms-card-menu-button absolute top-[6px] right-[4px] w-[30px] h-[30px] grid grid-flow-row place-content-center justify-items-center gap-[3px] rounded-[8px] [background:#1a2236] hover:[background:rgba(255,255,255,0.12)]" aria-label="Session actions" aria-expanded={menuOpen} onClick={(event) => { event.stopPropagation(); setMenuOpen((open) => !open); }} onMouseDown={(event) => event.stopPropagation()}><i className="w-[4px] h-[4px] rounded-[50%] bg-[#c9d1e0]" /><i className="w-[4px] h-[4px] rounded-[50%] bg-[#c9d1e0]" /><i className="w-[4px] h-[4px] rounded-[50%] bg-[#c9d1e0]" /></button>
-      )}
-      {items.length > 0 && (
-        <ul className={`ms-card-menu absolute top-[42px] right-[4px] z-[5] grid gap-[6px] min-w-[150px] p-[6px] rounded-[12px] border border-[#3a4560] [background:#161c2b] shadow-[0_10px_24px_rgba(0,0,0,0.45)] [list-style:none] m-0 origin-top-right transition-[opacity,transform] duration-200 ease-out ${menuOpen ? 'opacity-100 scale-100 pointer-events-auto' : 'opacity-0 scale-95 pointer-events-none'}`} role="menu" aria-hidden={!menuOpen} onMouseDown={(event) => event.stopPropagation()}>
-          {items.map((item) => (
-            <li key={item.label} role="none">
-              <button type="button" role="menuitem" className="w-full text-left p-[9px_12px] rounded-[8px] border-0 [background:#222a3c] text-[#f5f7fb] text-[12px] font-[600] hover:[background:#2e3750]" onClick={(event) => { event.stopPropagation(); setMenuOpen(false); item.run(); }}>{item.label}</button>
-            </li>
-          ))}
-        </ul>
-      )}
-      {isAdmin && session.merge_suggested && <em className="ms-merge-badge [justify-self:start] p-[1px_6px] rounded-[999px] [background:color-mix(in_srgb,_var(--accent-2)_85%,_transparent)] text-[#fff] text-[9px] not-italic font-[650]">Merge</em>}
+      <span className="flex items-center gap-[6px] min-w-0 text-[12px]">{title}{merge}</span>
+      <span className="ms-event-meta truncate text-[11px] text-muted">{brand} · {handler}</span>
+      <span className="absolute top-[4px] right-[3px]">{menuButton}</span>
+      {menuList}
     </div>
   );
 }

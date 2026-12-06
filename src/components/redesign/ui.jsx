@@ -13,22 +13,25 @@ const BUTTON = {
 export function Button({ variant = 'outline', className = '', busy = false, children, disabled, ...rest }) {
   return (
     <button type="button" disabled={disabled || busy}
-      className={`inline-flex items-center justify-center gap-2 min-h-[42px] px-4 rounded-[10px] border text-[13.5px] font-bold cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${BUTTON[variant]} ${className}`}
+      className={`inline-flex items-center justify-center gap-2 min-h-[42px] px-4 rounded-[6px] border text-[13.5px] font-bold cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${BUTTON[variant]} ${className}`}
       {...rest}>
       {busy ? 'Working…' : children}
     </button>
   );
 }
 
+/** Role colours, the same as each role's profile icon (lib/roleTheme.js), as text only:
+ * Sales green, Admin purple, Marketing red; the applicant is not a system role (plain text). */
 export const WHO_STYLE = {
-  Admin: 'bg-[rgba(99,102,241,.16)] text-[#6366f1]',
-  Sales: 'bg-[rgba(56,189,248,.15)] text-[#0ea5e9]',
-  Applicant: 'bg-[rgba(148,163,184,.18)] text-muted',
+  Admin: 'text-[#8b8cff]',
+  Sales: 'text-[#3ccf7e]',
+  Marketing: 'text-[#f2676b]',
+  Applicant: 'text-text-secondary',
 };
 export function Chip({ children, className = '' }) {
-  return <span className={`inline-flex items-center px-[9px] py-[3px] rounded-full text-[11.5px] font-bold whitespace-nowrap ${className}`}>{children}</span>;
+  return <span className={`inline-flex items-center px-[9px] py-[3px] rounded-[6px] text-[11.5px] font-bold whitespace-nowrap ${className}`}>{children}</span>;
 }
-export const WaitingChip = ({ who }) => (who ? <Chip className={WHO_STYLE[who]}>{who}</Chip> : <Chip className="bg-surface-subtle text-muted">—</Chip>);
+export const WaitingChip = ({ who, size = 'text-[13px]' }) => <span className={`${size} font-bold whitespace-nowrap ${who ? WHO_STYLE[who] ?? 'text-text' : 'text-muted'}`}>{who ?? '—'}</span>;
 
 /** 7 short bars: done green, current indigo, rest grey. */
 export function StageBar({ index, total = 7, height = 5 }) {
@@ -50,7 +53,7 @@ export function Dot({ state }) {
 }
 
 export const Card = ({ className = '', children, ...rest }) => (
-  <section className={`border border-line rounded-[14px] bg-panel p-[16px_18px] flex flex-col gap-3 ${className}`} {...rest}>{children}</section>
+  <section className={`border border-line rounded-[8px] bg-panel p-[16px_18px] flex flex-col gap-3 ${className}`} {...rest}>{children}</section>
 );
 export const SectionTitle = ({ children, right }) => (
   <div className="flex justify-between items-center gap-2 flex-wrap"><span className="text-[11px] font-extrabold tracking-[.1em] uppercase text-muted">{children}</span>{right}</div>
@@ -76,7 +79,7 @@ export function Combo({ label, value, options, onPick, placeholder, disabled, in
   return (
     <span className="relative block">
       <input role="combobox" aria-label={label} aria-expanded={open} aria-controls={listId} aria-invalid={invalid || undefined}
-        className={`w-full min-h-[44px] px-3 rounded-[10px] border text-[15px] ${base} ${invalid ? 'border-[#ef4444]' : ''}`}
+        className={`w-full min-h-[44px] px-3 rounded-[6px] border text-[15px] ${base} ${invalid ? 'border-[#ef4444]' : ''}`}
         value={open ? query : (value?.name ?? '')} placeholder={value?.name ?? placeholder} disabled={disabled}
         onFocus={() => { setOpen(true); setQuery(''); setActive(0); }} onBlur={() => setTimeout(() => setOpen(false), 120)}
         onChange={(e) => { setQuery(e.target.value); setOpen(true); setActive(0); }}
@@ -88,10 +91,10 @@ export function Combo({ label, value, options, onPick, placeholder, disabled, in
         }} />
       {open && !disabled && (
         <ul id={listId} role="listbox" aria-label={label}
-          className={`absolute z-40 left-0 right-0 top-[calc(100%+4px)] m-0 p-1 list-none max-h-[240px] overflow-y-auto rounded-[10px] border shadow-xl ${light ? 'bg-white border-[#cfd4e2]' : 'bg-panel border-line-strong'}`}>
+          className={`absolute z-40 left-0 right-0 top-[calc(100%+4px)] m-0 p-1 list-none max-h-[240px] overflow-y-auto rounded-[6px] border shadow-xl ${light ? 'bg-white border-[#cfd4e2]' : 'bg-panel border-line-strong'}`}>
           {shown.length ? shown.map((o, i) => (
             <li key={o.code} role="option" aria-selected={i === active} onMouseDown={(e) => e.preventDefault()} onClick={() => pick(o)} onMouseEnter={() => setActive(i)}
-              className={`px-3 py-2 rounded-[7px] cursor-pointer text-[14px] ${i === active ? (light ? 'bg-[#eef0ff]' : 'bg-hover') : ''}`}>{o.name}</li>
+              className={`px-3 py-2 rounded-[5px] cursor-pointer text-[14px] ${i === active ? (light ? 'bg-[#eef0ff]' : 'bg-hover') : ''}`}>{o.name}</li>
           )) : <li className="px-3 py-2 text-[13px] opacity-60">No match</li>}
         </ul>
       )}
@@ -138,7 +141,7 @@ export function PsgcAddress({ value, onChange, loadReference, loadBarangays, err
         {err('barangay_code') && <span className="text-[12px] text-[#dc2626]">{err('barangay_code')}</span>}
       </label>
       <label className={`flex flex-col gap-[6px] sm:col-span-3 ${label}`}>{streetLabel}
-        <input className={`min-h-[44px] px-3 rounded-[10px] border text-[15px] ${light ? 'border-[#cfd4e2] bg-white text-[#161a2b]' : 'border-input-line bg-input-bg text-text'}`}
+        <input className={`min-h-[44px] px-3 rounded-[6px] border text-[15px] ${light ? 'border-[#cfd4e2] bg-white text-[#161a2b]' : 'border-input-line bg-input-bg text-text'}`}
           value={v.street ?? ''} disabled={disabled} maxLength={120} placeholder="e.g. Ground floor near the main entrance" onChange={(e) => onChange({ ...v, street: e.target.value })} />
         {err('street') && <span className="text-[12px] text-[#dc2626]">{err('street')}</span>}
       </label>
@@ -165,9 +168,9 @@ export function SignaturePad({ onChange, height = 150 }) {
   const clear = () => { const c = canvas.current; c.getContext('2d').clearRect(0, 0, c.width, c.height); strokes.current = 0; onChange(null); };
   return (
     <div className="flex flex-col gap-2">
-      <canvas ref={canvas} aria-label="Signature pad: draw your signature" className="w-full rounded-[12px] border-[1.5px] border-dashed border-[#cfd4e2] bg-[#fafbff] touch-none"
+      <canvas ref={canvas} aria-label="Signature pad: draw your signature" className="w-full rounded-[8px] border-[1.5px] border-dashed border-[#cfd4e2] bg-[#fafbff] touch-none"
         style={{ height }} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerLeave={up} />
-      <button type="button" onClick={clear} className="self-start min-h-[38px] px-4 rounded-[10px] border border-[#cfd4e2] bg-white text-[#161a2b] text-[13px] font-bold cursor-pointer">Clear</button>
+      <button type="button" onClick={clear} className="self-start min-h-[38px] px-4 rounded-[6px] border border-[#cfd4e2] bg-white text-[#161a2b] text-[13px] font-bold cursor-pointer">Clear</button>
     </div>
   );
 }
@@ -175,15 +178,16 @@ export function SignaturePad({ onChange, height = 150 }) {
 /** "Accepted: … · up to 5 MB" shown beside every upload. */
 /** A compact metric card, the size of Warehouse inventory's: icon, label, count in the card's color.
  * The hint shows on hover. Clicking filters the table; clicking again clears it. */
-export function MetricCard({ icon: Icon, label, count, color, hint, on = false, onClick }) {
+/** `quiet`: plain colours (number and icon) and a smaller icon without a background. */
+export function MetricCard({ icon: Icon, label, count, color, hint, on = false, onClick, quiet = false }) {
   return (
     <button type="button" onClick={onClick} aria-pressed={on} title={hint ? `${hint}${on ? ' — click to clear the filter' : ''}` : undefined}
-      className={`relative isolate overflow-hidden flex items-center gap-3 min-w-[190px] p-[9px_14px] border rounded-[10px] bg-panel text-left cursor-pointer transition-[border-color,box-shadow] duration-150 hover:border-[#6366f1] after:content-[''] after:absolute after:-top-[34px] after:-right-[34px] after:w-[84px] after:h-[84px] after:rounded-full after:[background:radial-gradient(circle_at_30%_30%,_color-mix(in_srgb,_var(--tile-tone)_12%,_transparent),_color-mix(in_srgb,_var(--tile-tone)_3%,_transparent)_70%)] after:-z-10 ${on ? 'border-[#6366f1] shadow-[0_0_0_3px_rgba(99,102,241,.18)]' : 'border-line'}`}
+      className={`relative isolate overflow-hidden flex items-center gap-3 min-w-[190px] p-[9px_14px] border rounded-[6px] bg-panel text-left cursor-pointer transition-[border-color,box-shadow] duration-150 hover:border-[#6366f1] after:content-[''] after:absolute after:-top-[34px] after:-right-[34px] after:w-[84px] after:h-[84px] after:rounded-full after:[background:radial-gradient(circle_at_30%_30%,_color-mix(in_srgb,_var(--tile-tone)_12%,_transparent),_color-mix(in_srgb,_var(--tile-tone)_3%,_transparent)_70%)] after:-z-10 ${on ? 'border-[#6366f1] shadow-[0_0_0_3px_rgba(99,102,241,.18)]' : 'border-line'}`}
       style={{ '--tile-tone': color }}>
-      <span aria-hidden="true" className="flex-none grid place-items-center w-[34px] h-[34px] rounded-[10px] text-[15px]" style={{ color, background: `color-mix(in srgb, ${color} 12%, transparent)` }}>{Icon && <Icon />}</span>
+      <span aria-hidden="true" className={`flex-none grid place-items-center rounded-[6px] ${quiet ? 'w-[22px] h-[22px] text-[14px] text-text-secondary' : 'w-[34px] h-[34px] text-[15px]'}`} style={quiet ? undefined : { color }}>{Icon && <Icon />}</span>
       <span className="flex flex-col min-w-0">
         <span className="text-text-secondary text-[12px] font-semibold whitespace-nowrap">{label}</span>
-        <strong className="text-[20px] font-extrabold leading-[1.1] tabular-nums" style={{ color }}>{count}</strong>
+        <strong className={`text-[20px] font-extrabold leading-[1.1] tabular-nums ${quiet ? 'text-text' : ''}`} style={quiet ? undefined : { color }}>{count}</strong>
       </span>
     </button>
   );
@@ -233,7 +237,7 @@ export function Pager({ paged, label = 'rows' }) {
   const { page, pages, total, perPage, setPage } = paged;
   if (!total) return null;
   const nums = [...new Set([1, page - 1, page, page + 1, pages].filter((n) => n >= 1 && n <= pages))].sort((a, b) => a - b);
-  const btn = 'min-w-[34px] min-h-[34px] px-[10px] rounded-[9px] border text-[12.5px] font-bold cursor-pointer disabled:opacity-40 disabled:cursor-default';
+  const btn = 'min-w-[34px] min-h-[34px] px-[10px] rounded-[6px] border text-[12.5px] font-bold cursor-pointer disabled:opacity-40 disabled:cursor-default';
   return (
     <nav aria-label={`${label} pages`} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 border-t border-line text-[12.5px] text-muted">
       <span>Showing {(page - 1) * perPage + 1}–{Math.min(page * perPage, total)} of {total} {label}</span>

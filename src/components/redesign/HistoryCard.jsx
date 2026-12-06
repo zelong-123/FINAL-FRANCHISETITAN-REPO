@@ -11,8 +11,8 @@ export const EVENT_LABEL = {
   converted: 'Created from the inquiry', sales_assigned: 'Sales assigned',
 };
 export const STAGE_FILTERS = [
-  ['orientation', 'Orientation & Tasting'], ['loi_site', 'LOI & Site'], ['application', 'Application & Contract'],
-  ['payment', 'Payment'], ['training', 'Setup & Training'], ['activation', 'Branch & Activation'],
+  ['orientation', 'Orientation & Tasting'], ['application', 'Application'], ['loi_site', 'LOI & Site'],
+  ['payment', 'Agreement & Payment'], ['training', 'Setup & Training'], ['activation', 'Branch & Activation'],
 ];
 // Older-process statuses read as the new stage they belong to.
 const LEGACY = {
@@ -25,7 +25,7 @@ export const stageOfEvent = (h) => {
   return STAGE_FILTERS.some(([k]) => k === raw) ? raw : LEGACY[raw] ?? null;
 };
 const dayOf = (d) => (d ? new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila' }).format(new Date(d)) : '');
-const field = 'min-h-[34px] px-2 rounded-[9px] border border-input-line bg-input-bg text-text text-[12.5px]';
+const field = 'min-h-[34px] px-2 rounded-[6px] border border-input-line bg-input-bg text-text text-[12.5px]';
 
 export default function HistoryCard({ items = [], defaultOpen = false, title = 'History' }) {
   const [open, setOpen] = useState(defaultOpen);

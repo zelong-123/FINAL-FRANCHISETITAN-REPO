@@ -1,6 +1,7 @@
 // Redesigned flow, end to end through the API: public inquiry -> contact log -> endorse -> applicant
 // -> Orientation & Tasting log + review -> LOI & Site (site, photos, Applicant link with emailed code,
-// e-signed LOI) -> review (files must be opened) -> Application & Contract (form, PhilSys QR, agreement).
+// e-signed LOI) -> review (files must be opened) -> Agreement & Payment. Order since Dec 2026: Application
+// (form, PhilSys QR) before LOI & Site; the agreement is signed at stage 5.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ADMIN, MARKETING, SALES, setup } from '../support/harness.ts';
@@ -75,7 +76,9 @@ test('endorse needs a logged contact; Admin creates the applicant at Orientation
 test('orientation: Sales logs attendance (no photo), submits once, Admin approves', async () => {
   const [act] = await q(
     `insert into activity_schedules (applicant_id, activity_type, title, starts_at, ends_at, status, scheduled_by_user_id, assigned_to_user_id)
-     values ($1, 'orientation', 'Orientation/Tasting', now() - interval '3 hours', now() - interval '1 hour', 'confirmed', $2, $2) returning id`, [applicantId, salesUser.id]);
+     values ($1, 'orientation', 'Orientation/Tasting', now() - interval '2 hours', now() - interval '30 minutes', 'confirmed', $2, $2) returning id`, [applicantId, salesUser.id]);
+  const byAdmin = await call('POST', `/activities/${act.id}/log`, { token: admin, body: { attended: 'yes', selected_brand_id: brand.id } });
+  assert.equal(byAdmin.status, 403, 'only the assigned Sales user logs attendance');
   const logged = await call('POST', `/activities/${act.id}/log`, { token: sales, body: { attended: 'yes', selected_brand_id: brand.id } });
   assert.equal(logged.status, 200, JSON.stringify(logged.json));
   const submitted = await call('POST', `/pipeline/applicants/${applicantId}/submit`, { token: sales });
@@ -85,11 +88,75 @@ test('orientation: Sales logs attendance (no photo), submits once, Admin approve
   const approved = await call('POST', `/pipeline/applicants/${applicantId}/review`, { token: admin, body: { decision: 'approve' } });
   assert.equal(approved.status, 200, JSON.stringify(approved.json));
   const [a] = await q(`select stage, status, brand_locked_at from applicants where id = $1`, [applicantId]);
-  assert.equal(a.stage, 'loi_site');
+  assert.equal(a.stage, 'application', 'stage 3 is the Application now');
   assert.ok(a.brand_locked_at);
 });
 
-test('LOI & Site: full PSGC address, 4 photos, e-signed LOI through the Applicant link', async () => {
+const openLink = async () => {
+  const link = await call('POST', `/pipeline/applicants/${applicantId}/links`, { token: sales, body: { origin: 'http://localhost:5173' } });
+  assert.equal(link.status, 200, JSON.stringify(link.json));
+  const token = String(link.json.data.url).split('/link/')[1];
+  await pub('POST', `/public/links/${token}/code`);
+  const code = /code is (\d{6})/.exec((await lastEmail('zaldy.ferrer@example.com')).body)![1];
+  const session = (await pub('POST', `/public/links/${token}/verify`, { code })).json.data.session;
+  return { token, session };
+};
+
+test('Application (stage 3): form sections, PhilSys QR, signed form; no agreement on this link', async () => {
+  const { token, session } = await openLink();
+  const tasks = await pub('GET', `/public/links/${token}/tasks`, undefined, session);
+  assert.deepEqual(tasks.json.data.tasks.map((t: any) => t.key), ['id', 'form'], 'the agreement is not part of the Application any more');
+  const qr = JSON.stringify({ bd: '1988-03-14', iss: 'national-id.gov.ph', n_f: 'ZALDY', n_l: 'FERRER', n_m: 'SANTOS', pcn: '1234567890123456', s: 'Male' });
+  const form = new FormData();
+  form.set('qr_text', qr);
+  form.set('file', new File([png()], 'id.png', { type: 'image/png' }));
+  const idRes = await app.request(`/api/v1/public/links/${token}/id`, { method: 'POST', headers: { 'x-link-session': session }, body: form });
+  assert.equal(idRes.status, 200, await idRes.clone().text());
+  const appInfo = await pub('GET', `/public/links/${token}/application`, undefined, session);
+  assert.match(String(appInfo.json.data.prefill.site), /Canlalay/, 'the preferred location from the inquiry, not a site');
+  assert.equal(appInfo.json.data.sections.find((s: any) => s.key === 'site').label, 'Preferred location');
+  const sections: Record<string, unknown> = {
+    personal: { birthdate: '1988-03-14', civil_status: 'Single', nationality: 'Filipino', occupation: 'Store owner' },
+    contact: { mobile: '09175550161', viber: true, home_address: 'Brgy. Canlalay, Biñan City' },
+    valid_id: {}, site: { confirmed: true }, experience: { has_business: true, business: 'Sari-sari store', years: 4 },
+    funds: { sources: ['Savings'] }, ownership: { type: 'Sole proprietor' },
+    references: { people: [{ name: 'Ana Cruz', relation: 'Friend', mobile: '09170000001' }, { name: 'Ben Ramos', relation: 'Former employer', mobile: '09170000002' }] },
+  };
+  const noAgreement = await pub('POST', `/public/links/${token}/document/agreement/sign`, { agree: true, signature }, session);
+  assert.equal(noAgreement.status, 404, 'the agreement is signed at stage 5');
+  for (const [key, value] of Object.entries(sections)) {
+    const saved = await pub('PUT', `/public/links/${token}/application/${key}`, value, session);
+    assert.equal(saved.status, 200, `${key}: ${JSON.stringify(saved.json)}`);
+  }
+  const unfinished = await pub('POST', `/public/links/${token}/application/sign`, { signature }, session);
+  assert.equal(unfinished.status, 422);
+  await pub('PUT', `/public/links/${token}/application/declaration`, { agreed: true }, session);
+  const signedForm = await pub('POST', `/public/links/${token}/application/sign`, { signature }, session);
+  assert.equal(signedForm.status, 200, JSON.stringify(signedForm.json));
+  const record = await call('GET', `/pipeline/applicants/${applicantId}`, { token: sales });
+  const current = record.json.data.stages.find((s: any) => s.state === 'current');
+  assert.equal(current.key, 'application');
+  assert.deepEqual(current.items.map((i: any) => i.key), ['form', 'id']);
+  assert.ok(current.items.every((i: any) => i.done), JSON.stringify(current.items));
+  assert.equal(record.json.data.stages.find((s: any) => s.key === 'loi_site').state, 'locked', 'LOI & Site comes after the Application');
+  const [id] = await q(`select source, name_matches, id_number from applicant_ids where applicant_id = $1`, [applicantId]);
+  assert.deepEqual([id.source, id.name_matches, id.id_number], ['qr', true, '1234567890123456']);
+  const submitted = await call('POST', `/pipeline/applicants/${applicantId}/submit`, { token: sales });
+  assert.equal(submitted.status, 200, JSON.stringify(submitted.json));
+});
+
+test('Application review: Admin opens the ID and the signed form, then the applicant moves to LOI & Site', async () => {
+  const blocked = await call('POST', `/pipeline/applicants/${applicantId}/review`, { token: admin, body: { decision: 'approve' } });
+  assert.equal(blocked.status, 422, JSON.stringify(blocked.json));
+  const record = await call('GET', `/pipeline/applicants/${applicantId}`, { token: admin });
+  await call('GET', `/applicants/${applicantId}/documents/${record.json.data.valid_id.document_id}/download`, { token: admin });
+  for (const s of record.json.data.signed) await call('GET', `/pipeline/applicants/${applicantId}/signed/${s.id}`, { token: admin });
+  const approved = await call('POST', `/pipeline/applicants/${applicantId}/review`, { token: admin, body: { decision: 'approve' } });
+  assert.equal(approved.status, 200, JSON.stringify(approved.json));
+  assert.equal((await q(`select stage from applicants where id = $1`, [applicantId]))[0].stage, 'loi_site');
+});
+
+test('LOI & Site (stage 4): full PSGC address, 4 photos, e-signed LOI through the Applicant link', async () => {
   const noBarangay = await call('PUT', `/pipeline/applicants/${applicantId}/site`, { token: sales, body: { location: { ...location, barangay_code: null } } });
   assert.equal(noBarangay.status, 422);
   const site = await call('PUT', `/pipeline/applicants/${applicantId}/site`, { token: sales, body: { location, site_type: 'Mall kiosk', floor_area_sqm: 6 } });
@@ -107,6 +174,7 @@ test('LOI & Site: full PSGC address, 4 photos, e-signed LOI through the Applican
   const token = String(link.json.data.url).split('/link/')[1];
   const info = await pub('GET', `/public/links/${token}`);
   assert.equal(info.json.data.stage, 'loi_site');
+  assert.equal(info.json.data.stage_number, 4);
   const locked = await pub('GET', `/public/links/${token}/tasks`);
   assert.equal(locked.status, 401);
   await pub('POST', `/public/links/${token}/code`);
@@ -136,49 +204,29 @@ test('LOI & Site review: Admin must open every file first', async () => {
   for (const s of record.json.data.signed) await call('GET', `/pipeline/applicants/${applicantId}/signed/${s.id}`, { token: admin });
   const approved = await call('POST', `/pipeline/applicants/${applicantId}/review`, { token: admin, body: { decision: 'approve', site_visited: 'no' } });
   assert.equal(approved.status, 200, JSON.stringify(approved.json));
-  assert.equal((await q(`select stage from applicants where id = $1`, [applicantId]))[0].stage, 'application');
+  assert.equal((await q(`select stage from applicants where id = $1`, [applicantId]))[0].stage, 'payment');
 });
 
-test('Application: form sections, PhilSys QR, signed form then agreement', async () => {
-  const link = await call('POST', `/pipeline/applicants/${applicantId}/links`, { token: sales, body: { origin: 'http://localhost:5173' } });
-  const token = String(link.json.data.url).split('/link/')[1];
-  await pub('POST', `/public/links/${token}/code`);
-  const code = /code is (\d{6})/.exec((await lastEmail('zaldy.ferrer@example.com')).body)![1];
-  const session = (await pub('POST', `/public/links/${token}/verify`, { code })).json.data.session;
-  const qr = JSON.stringify({ bd: '1988-03-14', iss: 'national-id.gov.ph', n_f: 'ZALDY', n_l: 'FERRER', n_m: 'SANTOS', pcn: '1234567890123456', s: 'Male' });
-  const form = new FormData();
-  form.set('qr_text', qr);
-  form.set('file', new File([png()], 'id.png', { type: 'image/png' }));
-  const idRes = await app.request(`/api/v1/public/links/${token}/id`, { method: 'POST', headers: { 'x-link-session': session }, body: form });
-  assert.equal(idRes.status, 200, await idRes.clone().text());
-  const sections: Record<string, unknown> = {
-    personal: { birthdate: '1988-03-14', civil_status: 'Single', nationality: 'Filipino', occupation: 'Store owner' },
-    contact: { mobile: '09175550161', viber: true, home_address: 'Brgy. Canlalay, Biñan City' },
-    valid_id: {}, site: { confirmed: true }, experience: { has_business: true, business: 'Sari-sari store', years: 4 },
-    funds: { sources: ['Savings'] }, ownership: { type: 'Sole proprietor' },
-    references: { people: [{ name: 'Ana Cruz', relation: 'Friend', mobile: '09170000001' }, { name: 'Ben Ramos', relation: 'Former employer', mobile: '09170000002' }] },
-  };
-  const tooEarly = await pub('POST', `/public/links/${token}/document/agreement/sign`, { agree: true, signature }, session);
-  assert.equal(tooEarly.status, 422);
-  for (const [key, value] of Object.entries(sections)) {
-    const saved = await pub('PUT', `/public/links/${token}/application/${key}`, value, session);
-    assert.equal(saved.status, 200, `${key}: ${JSON.stringify(saved.json)}`);
-  }
-  const unfinished = await pub('POST', `/public/links/${token}/application/sign`, { signature }, session);
-  assert.equal(unfinished.status, 422);
-  await pub('PUT', `/public/links/${token}/application/declaration`, { agreed: true }, session);
-  const signedForm = await pub('POST', `/public/links/${token}/application/sign`, { signature }, session);
-  assert.equal(signedForm.status, 200, JSON.stringify(signedForm.json));
+test('Agreement & Payment (stage 5): the agreement is signed on its own link before the payments', async () => {
+  let record = await call('GET', `/pipeline/applicants/${applicantId}`, { token: sales });
+  let current = record.json.data.stages.find((s: any) => s.state === 'current');
+  assert.equal(current.key, 'payment');
+  assert.equal(current.label, 'Agreement & Payment');
+  assert.deepEqual(current.items.map((i: any) => [i.key, i.done]), [['agreement', false], ['payments', current.items[1].done]]);
+  const { token, session } = await openLink();
+  const tasks = await pub('GET', `/public/links/${token}/tasks`, undefined, session);
+  assert.deepEqual(tasks.json.data.tasks.map((t: any) => t.key), ['agreement']);
+  const noLoi = await pub('GET', `/public/links/${token}/document/loi`, undefined, session);
+  assert.equal(noLoi.status, 404);
   const agreement = await pub('POST', `/public/links/${token}/document/agreement/sign`, { agree: true, signature }, session);
   assert.equal(agreement.status, 200, JSON.stringify(agreement.json));
-  const record = await call('GET', `/pipeline/applicants/${applicantId}`, { token: sales });
-  const current = record.json.data.stages.find((s: any) => s.state === 'current');
-  assert.equal(current.key, 'application');
-  assert.ok(current.items.every((i: any) => i.done), JSON.stringify(current.items));
-  const [id] = await q(`select source, name_matches, id_number from applicant_ids where applicant_id = $1`, [applicantId]);
-  assert.deepEqual([id.source, id.name_matches, id.id_number], ['qr', true, '1234567890123456']);
+  const again = await call('POST', `/pipeline/applicants/${applicantId}/links`, { token: sales, body: { origin: 'http://localhost:5173' } });
+  assert.equal(again.status, 422, 'no new link once the agreement is signed');
+  record = await call('GET', `/pipeline/applicants/${applicantId}`, { token: sales });
+  current = record.json.data.stages.find((s: any) => s.state === 'current');
+  assert.equal(current.items[0].done, true);
   const tamper = await q(`select count(*)::int as n from signed_documents where applicant_id = $1`, [applicantId]);
-  assert.equal(tamper[0].n, 3);
+  assert.equal(tamper[0].n, 3, 'application form, LOI, agreement');
   await assert.rejects(q(`update signed_documents set body = 'changed' where applicant_id = $1`, [applicantId]));
 });
 
@@ -186,9 +234,9 @@ test('list: queues, waiting-on and stage counts', async () => {
   const list = await call('GET', '/pipeline/applicants', { token: admin });
   assert.equal(list.status, 200, JSON.stringify(list.json));
   const row = list.json.data.rows.find((r: any) => r.id === applicantId);
-  assert.equal(row.stage, 'application');
-  assert.equal(row.waiting_on, 'Sales');
-  assert.ok(list.json.data.counts.application >= 1);
+  assert.equal(row.stage, 'payment');
+  assert.ok(list.json.data.counts.payment >= 1);
+  assert.deepEqual(list.json.data.stages.map((s: any) => s.key).slice(0, 4), ['orientation', 'application', 'loi_site', 'payment']);
 });
 
 test('sessions: live statuses, no automatic Did Not Attend; Sales logs after the start only', async () => {
@@ -198,7 +246,7 @@ test('sessions: live statuses, no automatic Did Not Attend; Sales logs after the
     [applicantId, String(startHours), String(endHours), salesUser.id]))[0].id;
   const future = await mk(24, 27);
   const live = await mk(-1, 2);
-  const ended = await mk(-5, -3);
+  const ended = await mk(-2, -0.5);
   const overdue = await mk(-50, -48);
   const list = await call('GET', '/pipeline/sessions', { token: sales });
   assert.equal(list.status, 200, JSON.stringify(list.json));
@@ -208,10 +256,14 @@ test('sessions: live statuses, no automatic Did Not Attend; Sales logs after the
   assert.equal(early.status, 422);
   const noReason = await call('POST', `/activities/${ended}/log`, { token: sales, body: { attended: 'no' } });
   assert.equal(noReason.status, 422);
+  const late = await call('POST', `/activities/${overdue}/log`, { token: sales, body: { attended: 'yes' } });
+  assert.equal(late.status, 422, 'Attended is refused once the session is Log overdue');
+  const lateNo = await call('POST', `/activities/${overdue}/log`, { token: sales, body: { attended: 'no', reason: 'Did not come; asked to move the date.' } });
+  assert.equal(lateNo.status, 200, JSON.stringify(lateNo.json));
   const dna = await call('POST', `/activities/${ended}/log`, { token: sales, body: { attended: 'no', reason: 'Called twice, no answer.' } });
   assert.equal(dna.status, 200, JSON.stringify(dna.json));
   const summary = await call('GET', '/pipeline/sessions/summary', { token: sales });
-  assert.equal(summary.json.data.needs_log, 1);
+  assert.equal(summary.json.data.needs_log, 0, 'the ended and the overdue sessions are both logged now');
   await q(`delete from activity_schedules where id = any($1::bigint[])`, [`{${[future, live, ended, overdue].join(',')}}`]);
 });
 
@@ -254,4 +306,32 @@ test('nav counts: the blue numbers on Inquiries, Applicants and Activities', asy
     assert.equal(res.status, 200, JSON.stringify(res.json));
     for (const key of ['inquiries', 'applicants', 'activities']) assert.equal(typeof res.json.data[key], 'number');
   }
+});
+
+test('sessions: verified ones leave the list; "Show completed" lists them by date or month', async () => {
+  const [row] = await q(`select id, (starts_at at time zone 'Asia/Manila')::date::text as day from activity_schedules
+    where applicant_id = $1 and activity_type = 'orientation' and status = 'completed' and review_status = 'approved' order by id desc limit 1`, [applicantId]);
+  assert.ok(row, 'the orientation verified earlier in this file');
+  const open = await call('GET', '/pipeline/sessions', { token: admin });
+  assert.ok(!open.json.data.rows.some((r: any) => r.id === row.id), 'a Verified session is not in the open list');
+  const byDay = await call('GET', `/pipeline/sessions?completed=1&from=${row.day}&to=${row.day}`, { token: admin });
+  assert.equal(byDay.status, 200, JSON.stringify(byDay.json));
+  assert.ok(byDay.json.data.rows.some((r: any) => r.id === row.id && r.live_status === 'Verified'));
+  const byMonth = await call('GET', `/pipeline/sessions?completed=1&month=${row.day.slice(0, 7)}`, { token: admin });
+  assert.ok(byMonth.json.data.rows.some((r: any) => r.id === row.id));
+  const other = await call('GET', '/pipeline/sessions?completed=1&month=2020-01', { token: admin });
+  assert.equal(other.json.data.rows.length, 0);
+});
+
+test('walk-in: saved, the visit logged as the contact (no notes, no next date), endorsed at once', async () => {
+  const made = await call('POST', '/inquiries', { token: marketing, body: { lead_name: 'Rico Walkin', first_name: 'Rico', last_name: 'Walkin', phone: '09175550999', source: 'walk_in', preferred_brand_id: brand.id } });
+  assert.equal(made.status, 201, JSON.stringify(made.json));
+  const id = made.json.data.id;
+  const bare = await call('POST', `/inquiries/${id}/follow-ups`, { token: marketing, body: { channel: 'in_person', outcome: 'rescheduled', notes: '', contact_log: true, next_follow_up_at: '2099-01-01T09:00:00+08:00' } });
+  assert.equal(bare.status, 201, JSON.stringify(bare.json));
+  const [fu] = await q(`select notes, next_follow_up_at from follow_ups where followable_type = 'inquiry' and followable_id = $1`, [id]);
+  assert.equal(fu.next_follow_up_at, null, 'a contact log never stores a future follow-up');
+  const endorsed = await call('POST', `/inquiries/${id}/endorse`, { token: marketing, body: { flow: 'redesign', endorsed_to_user_id: salesUser.id } });
+  assert.equal(endorsed.status, 200, JSON.stringify(endorsed.json));
+  assert.equal((await q(`select status from franchise_inquiries where id = $1`, [id]))[0].status, 'endorsed');
 });

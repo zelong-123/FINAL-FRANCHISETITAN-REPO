@@ -10,6 +10,7 @@ import { writeSupply } from './supply.ts';
 import { writeWarehouse } from './warehouse.ts';
 import { applyApplicantUpdates, writePeople } from './applicants.ts';
 import type { BrandKey } from './people.ts';
+import { fixStageDates, shiftOpenSessions } from './shiftSessions.ts';
 
 const FILES: Record<string, [string, string]> = {
   application_form: ['application-form.png', 'image/png'], valid_id: ['valid-id.png', 'image/png'], bank_certificate: ['bank-certificate.png', 'image/png'],
@@ -70,6 +71,11 @@ export async function seedDefenseDemo(db: Db, files: FileStore, log: (s: string)
   log('5. Writing');
   await batch.write(db, WRITE_ORDER, (s) => log(`   ${s}`));
   await applyApplicantUpdates(db, people.updates);
+  // Open sessions whose fixed demo date has passed move ahead by whole weeks (not all "Log overdue").
+  const dated = await fixStageDates(db);
+  log(`   ${dated} applicants: days in stage counted from their last change`);
+  const moved = await shiftOpenSessions(db);
+  log(`   open sessions moved ${moved.weeks} week(s) ahead: ${moved.activities} bookings, ${moved.sessions} sessions`);
   log(`Done in ${Math.round((Date.now() - t) / 1000)} s.`);
   return { branches, sims, docs, batch, people };
 }

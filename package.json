@@ -18,7 +18,8 @@
     "deploy:api": "node --no-warnings tools/deploy-api.mjs",
     "check:imports": "node tools/check-import-case.mjs",
     "demo:seed": "node --no-warnings supabase/seed/defense-demo.mjs",
-    "demo:today": "node --no-warnings supabase/seed/defense-demo.mjs --today"
+    "demo:today": "node --no-warnings supabase/seed/defense-demo.mjs --today",
+    "demo:shift": "node --no-warnings supabase/seed/demo-shift-sessions.mjs"
   },
   "dependencies": {
     "@fullcalendar/core": "6.1.15",

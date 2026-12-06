@@ -192,13 +192,15 @@ publicRoutes.get('/public/links/:token/tasks', async (c) => {
     const loi = await latestSigned(db, a.id, 'loi');
     tasks.push({ key: 'loi', label: 'Sign the Letter of Intent', done: Boolean(loi) });
     tasks.push({ key: 'site', label: 'Proposed site', done: Boolean(a.site?.location?.city_code), detail: formatLocation(a.site?.location) ?? 'Your Sales contact fills this in', by: 'sales' });
+  } else if (link.stage === 'payment') {
+    // Stage 5: the franchise agreement, signed before the payments.
+    const agreement = await latestSigned(db, a.id, 'agreement');
+    tasks.push({ key: 'agreement', label: 'Sign the franchise agreement', done: Boolean(agreement) });
   } else {
     const [form] = await db.query(`select data, submitted_at from application_forms where applicant_id = $1`, [a.id]);
     const [id] = await db.query(`select id_type from applicant_ids where applicant_id = $1`, [a.id]);
-    const agreement = await latestSigned(db, a.id, 'agreement');
     tasks.push({ key: 'id', label: 'Add your valid ID', done: Boolean(id) });
     tasks.push({ key: 'form', label: 'Fill in and sign the application form', done: Boolean(form?.submitted_at), detail: `${Object.keys(form?.data?.sections_done ?? {}).length} of 9 sections` });
-    tasks.push({ key: 'agreement', label: 'Sign the franchise agreement', done: Boolean(agreement), locked: !form?.submitted_at });
   }
   return ok(c, { tasks, stage: link.stage, stage_label: STAGE_INFO[stageOf(a)].label });
 });
@@ -207,7 +209,7 @@ publicRoutes.get('/public/links/:token/document/:kind', async (c) => {
   const { db } = c.get('deps');
   const { link, applicant: a } = await session(c);
   const kind = c.req.param('kind');
-  if (!((kind === 'loi' && link.stage === 'loi_site') || (kind === 'agreement' && link.stage === 'application'))) abort(404, 'Not available on this link.');
+  if (!((kind === 'loi' && link.stage === 'loi_site') || (kind === 'agreement' && link.stage === 'payment'))) abort(404, 'Not available on this link.');
   const signed = await latestSigned(db, a.id, kind);
   if (signed) {
     const [d] = await db.query(`select body, signature_png, signed_at, reference, signer_name from signed_documents where id = $1`, [signed.id]);
@@ -221,7 +223,7 @@ publicRoutes.post('/public/links/:token/document/:kind/sign', async (c) => {
   const { link, applicant: a } = await session(c);
   stillAtStage(link, a);
   const kind = c.req.param('kind');
-  if (!((kind === 'loi' && link.stage === 'loi_site') || (kind === 'agreement' && link.stage === 'application'))) abort(404, 'Not available on this link.');
+  if (!((kind === 'loi' && link.stage === 'loi_site') || (kind === 'agreement' && link.stage === 'payment'))) abort(404, 'Not available on this link.');
   if (await latestSigned(db, a.id, kind)) fail('signature', 'This document is already signed.');
   if (kind === 'agreement') {
     const [form] = await db.query(`select submitted_at from application_forms where applicant_id = $1`, [a.id]);
@@ -259,7 +261,8 @@ publicRoutes.get('/public/links/:token/application', async (c) => {
   const declaration = await activeTemplate(db, 'declaration');
   return ok(c, {
     sections: FORM_SECTIONS, data: form?.data ?? {}, submitted_at: form?.submitted_at ?? null, valid_id: id ?? null,
-    prefill: { full_name: a.full_name, email: a.email, mobile: a.phone, site: formatLocation(a.site?.location), brand: a.brand_name },
+    // "site" keeps its key for forms already filled in; it is now the preferred location (the proposed site comes later, at LOI & Site).
+    prefill: { full_name: a.full_name, email: a.email, mobile: a.phone, site: formatLocation(a.preferred_location) ?? formatLocation(a.site?.location), brand: a.brand_name },
     options: { funds: FUND_SOURCES, ownership: OWNERSHIP, id_types: ID_TYPES }, declaration: declaration.body,
   });
 });

@@ -18,7 +18,7 @@ import { followUpSettings } from '../services/followUp.ts';
 import { readLocation, formatLocation, branchNameFromSite } from '../services/psgc.ts';
 import { inviteAccount, inviteDelivery } from '../services/accounts.ts';
 import {
-  checklist, enterStage, latestSigned, REVIEWED_STAGES, reviewFiles, reviewStage, SITE_PHOTOS, SITE_TYPES, siteState, STAGE_INFO, STAGES,
+  checklist, enterStage, latestActivity, latestSigned, REVIEWED_STAGES, sessionActions, sessionStatus, reviewFiles, reviewStage, SITE_PHOTOS, SITE_TYPES, siteState, STAGE_INFO, STAGES,
   stageOf, submissionOf, submitStage, unopened, waitingOn, type Stage,
 } from '../services/redesign/stages.ts';
 import { KIND_LABEL, preview, storeSigned } from '../services/redesign/documents.ts';
@@ -113,9 +113,9 @@ redesignRoutes.get('/pipeline/applicants', staff, async (c) => {
 
 const describeLocked: Record<string, string[]> = {
   orientation: ['Orientation & Tasting booked in Scheduling', 'Attendance and chosen brand logged by Sales'],
+  application: ['Application form filled in and e-signed by the applicant', 'One valid ID (PhilSys QR read automatically)'],
   loi_site: ['Signed Letter of Intent (e-sign link or paper copy)', 'Proposed site: PSGC address, type, floor area, 4 photos'],
-  application: ['Application form filled in and e-signed by the applicant', 'One valid ID (PhilSys QR read automatically)', 'Franchise agreement e-signed'],
-  payment: ['Each required payment recorded with OR/AR or reference number and receipt', 'Admin verifies each payment'],
+  payment: ['Franchise agreement e-signed by the applicant', 'Each required payment recorded with OR/AR or reference number and receipt, verified by Admin'],
   training: ['Crew training booked, attended and logged'],
   activation: ['Branch created from the approved site', 'Franchisee invite accepted'],
 };
@@ -130,11 +130,14 @@ redesignRoutes.get('/pipeline/applicants/:applicant', staff, async (c) => {
   const stages = [];
   for (const s of STAGES.filter((x) => x !== 'active')) {
     const idx = STAGES.indexOf(s);
-    const state = idx < STAGES.indexOf(current) ? 'done' : s === current ? 'current' : 'locked';
     const sub = await submissionOf(db, a.id, s);
+    // Done: passed (an earlier stage) or approved: a later stage approved under the earlier order
+    // (LOI & Site before Application) also shows as done.
+    const state = s === current ? 'current' : idx < STAGES.indexOf(current) || sub?.state === 'approved' ? 'done' : 'locked';
     stages.push({
       key: s, ...STAGE_INFO[s], state, submission: sub,
       items: state === 'locked' ? describeLocked[s].map((label) => ({ label, done: false, detail: '' })) : await checklist(db, a, s),
+      ...((s === 'orientation' || s === 'training') && state === 'current' ? { session: sessionActions(await latestActivity(db, a.id, s)) } : {}),
     });
   }
   const signed = await db.query(
@@ -278,7 +281,8 @@ redesignRoutes.post('/pipeline/applicants/:applicant/links', staff, async (c) =>
   editable(a);
   await assertAssignedSales(c, a);
   const stage = stageOf(a);
-  if (!['loi_site', 'application'].includes(stage)) fail('stage', 'Applicant links are for the LOI & Site and Application & Contract stages.');
+  if (!['application', 'loi_site', 'payment'].includes(stage)) fail('stage', 'Applicant links are for the Application, LOI & Site, and Agreement & Payment stages.');
+  if (stage === 'payment' && (await latestSigned(db, a.id, 'agreement'))) fail('stage', 'The franchise agreement is already signed.');
   if (!a.email) fail('email', 'The applicant has no email. Add it to the applicant first.');
   const [settings] = await db.query(`select link_expiry_days from pipeline_settings where id = 1`);
   const days = Number(settings?.link_expiry_days ?? 7);
@@ -289,10 +293,10 @@ redesignRoutes.post('/pipeline/applicants/:applicant/links', staff, async (c) =>
     [a.id, stage, hash, a.email, expires, c.get('user').id]);
   const origin = String((await readInput(c)).origin ?? c.req.header('origin') ?? '').replace(/\/+$/, '');
   const url = `${origin}/link/${token}`;
-  const what = stage === 'loi_site' ? 'sign your Letter of Intent' : 'fill in your application form, add your valid ID and sign the franchise agreement';
+  const what = { loi_site: 'sign your Letter of Intent', application: 'fill in your application form and add your valid ID', payment: 'sign your franchise agreement' }[stage as 'loi_site' | 'application' | 'payment'];
   await sendEmail(db, {
     to: a.email, kind: 'applicant_link', related_type: 'applicant', related_id: a.id,
-    subject: `Franchise Titan: ${stage === 'loi_site' ? 'sign your Letter of Intent' : 'your application form'}`,
+    subject: `Franchise Titan: ${{ loi_site: 'sign your Letter of Intent', application: 'your application form', payment: 'sign your franchise agreement' }[stage as 'loi_site' | 'application' | 'payment']}`,
     body: `Hi ${a.full_name},\n\nPlease open this private link to ${what}:\n${url}\n\nWhen you open it we email you a 6-digit code. The link expires on ${expires.toDateString()}.\nNo account or password is needed.\n\nFranchise Titan`,
   });
   await audit(c, db, 'applicant.link_sent', { type: APPLICANT_MODEL, id: a.id }, null, { stage, email: a.email, expires_at: expires.toISOString() });
@@ -371,38 +375,51 @@ redesignRoutes.post('/pipeline/applicants/:applicant/activate', admin, async (c)
 });
 
 // ---- Activities & Schedule · Pipeline: sessions with live statuses (no automatic Did Not Attend) ----
-const SESSION_STATUS = (r: Row, now = Date.now()) => {
-  const start = new Date(r.starts_at).getTime();
-  const end = new Date(r.ends_at).getTime();
-  if (r.status === 'no_show') return 'Did Not Attend';
-  // A session Sales booked waits for Admin's approval before it counts (Master schedule rules).
-  if (r.approval_status === 'pending_admin' && ['pending', 'confirmed'].includes(r.status) && now < start) return 'Awaiting approval';
-  if (r.status === 'completed') return r.review_status === 'approved' ? 'Verified' : 'Waiting for Admin';
-  if (now < start) return 'Scheduled';
-  if (now < end) return 'In session';
-  return now - end > 24 * 3600_000 ? 'Log overdue' : 'Needs log';
-};
+const SESSION_STATUS = sessionStatus; // one rule for the record checklist and the Pipeline list
 
-async function sessionRows(c: Context<AppEnv>): Promise<Row[]> {
+/** The Pipeline list: everything still open (Verified sessions are left out). With `completed`, only the
+ * verified sessions whose day falls in [from, to] (Manila dates), for "Show completed". */
+async function sessionRows(c: Context<AppEnv>, completed: { from: string; to: string } | null = null): Promise<Row[]> {
   const { db } = c.get('deps');
   const params: unknown[] = [];
   let mine = '';
-  if (roleName(c) === 'sales') { params.push(c.get('user').id); mine = `and a.assigned_sales_user_id = $1`; }
+  if (roleName(c) === 'sales') { params.push(c.get('user').id); mine = `and a.assigned_sales_user_id = $${params.length}`; }
+  let when = `and (s.starts_at > now() - interval '21 days' or (s.status in ('pending', 'confirmed') and s.starts_at < now()))`;
+  if (completed) {
+    params.push(completed.from, completed.to);
+    when = `and s.status = 'completed' and s.review_status = 'approved'
+      and (s.starts_at at time zone 'Asia/Manila')::date between $${params.length - 1}::date and $${params.length}::date`;
+  }
   const rows = await db.query(
     `select s.id, s.applicant_id, s.activity_type, s.starts_at, s.ends_at, s.status, s.review_status, s.approval_status, s.venue, s.no_show_reason, s.session_key,
        s.completed_at, a.full_name, a.applicant_code, a.stage, a.preferred_brand_id,
+       exists (select 1 from activity_schedules x where x.applicant_id = s.applicant_id and x.activity_type = s.activity_type and x.id > s.id and x.status <> 'cancelled' and x.approval_status <> 'rejected') as rebooked,
        (select name from brands b where b.id = coalesce(s.selected_brand_id, a.preferred_brand_id)) as brand,
        (select full_name from users u where u.id = coalesce(s.assigned_to_user_id, a.assigned_sales_user_id)) as handler
      from activity_schedules s join applicants a on a.id = s.applicant_id
      where s.activity_type in ('orientation', 'training') and s.status <> 'cancelled' and s.approval_status <> 'rejected'
        and a.archived_at is null and coalesce(a.status, '') <> 'rejected' ${mine}
-       and (s.starts_at > now() - interval '21 days' or (s.status in ('pending', 'confirmed') and s.starts_at < now()))
-     order by s.starts_at, s.id`, params,
+       ${when}
+     order by s.starts_at ${completed ? 'desc' : ''}, s.id`, params,
   );
-  return rows.map((r) => ({ ...r, live_status: SESSION_STATUS(r), type_label: r.activity_type === 'orientation' ? 'Orientation & Tasting' : 'Crew training' }));
+  const out = rows.map((r) => ({ ...r, live_status: SESSION_STATUS(r), type_label: r.activity_type === 'orientation' ? 'Orientation & Tasting' : 'Crew training' }));
+  return completed ? out : out.filter((r) => r.live_status !== 'Verified');
 }
 
 redesignRoutes.get('/pipeline/sessions', staff, async (c) => {
+  const q = c.req.query();
+  if (q.completed) {
+    const day = /^\d{4}-\d{2}-\d{2}$/;
+    const month = /^\d{4}-\d{2}$/;
+    let from = String(q.from ?? ''); let to = String(q.to ?? '');
+    if (month.test(String(q.month ?? ''))) {
+      const [y, m] = String(q.month).split('-').map(Number);
+      from = `${q.month}-01`; to = `${q.month}-${String(new Date(Date.UTC(y, m, 0)).getUTCDate()).padStart(2, '0')}`;
+    }
+    if (!day.test(from)) fail('from', 'Choose a month or a date.');
+    if (!day.test(to)) to = from;
+    return ok(c, { rows: await sessionRows(c, { from, to }), counts: null, range: { from, to } });
+  }
   const rows = await sessionRows(c);
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila' }).format(new Date());
   const dayOf = (d: string) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila' }).format(new Date(d));

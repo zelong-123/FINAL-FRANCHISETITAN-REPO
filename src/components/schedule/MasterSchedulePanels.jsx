@@ -26,10 +26,10 @@ export function MiniCalendar({ month, selectedDate, todayDate, sessions, onMonth
         <strong className="text-text text-[14px] font-[700]">{title}</strong>
         <button type="button" aria-label="Next month" className="inline-flex items-center justify-center w-[32px] h-[32px] border border-line rounded-[8px] [background:transparent] text-muted hover:text-text" onClick={() => { setSlide('ms-cal-grid-next'); onMonth(shiftMonth(month, 1)); }}><FaChevronRight aria-hidden="true" /></button>
       </div>
-      {indicator && !plain && <span aria-hidden="true" className="ms-day-indicator absolute z-0 w-[32px] h-[32px] rounded-[50%] [background:#070A13] [border:2px_solid_#5b7fc0] pointer-events-none" style={{ left: indicator.left, top: indicator.top }} />}
-      <table key={month} className={`w-full border-collapse text-center text-[13px] ${slide}`}>
+      {indicator && !plain && <span aria-hidden="true" className="ms-day-indicator absolute z-0 w-[30px] h-[30px] rounded-[50%] [background:#070A13] [border:2px_solid_#5b7fc0] pointer-events-none" style={{ left: indicator.left, top: indicator.top }} />}
+      <table key={month} className={`w-full table-fixed border-collapse text-center text-[13px] ${slide}`}>
         <thead>
-          <tr>{DAY_HEADINGS.map((day) => <th key={day} className="text-muted text-[14px] font-[800] pb-[4px]">{day}</th>)}</tr>
+          <tr>{DAY_HEADINGS.map((day) => <th key={day} className="p-0 pb-[6px] text-muted text-[12px] font-semibold normal-case tracking-normal">{day}</th>)}</tr>
         </thead>
         <tbody>
           {weeks.map((week, index) => (
@@ -40,13 +40,13 @@ export function MiniCalendar({ month, selectedDate, todayDate, sessions, onMonth
                 const selected = date === selectedDate;
                 const isToday = date === todayDate;
                 return (
-                  <td key={cell} className={`p-[5px_2px] ${plain && activeWeekStart && date >= activeWeekStart && date <= activeWeekEnd ? '[background:rgba(59,91,143,.18)]' : ''}`}>
+                  <td key={cell} className={`p-[3px_0] ${plain && activeWeekStart && date >= activeWeekStart && date <= activeWeekEnd ? '[background:rgba(59,91,143,.18)]' : ''}`}>
                     <button
                       type="button"
                       aria-label={date}
                       aria-pressed={selected}
                       onClick={() => onPickDate(date)}
-                      className={`relative w-[32px] h-[32px] mx-auto rounded-[50%] flex flex-col items-center justify-center text-text text-[17px] border-0 shadow-none [background:transparent] ${selected ? 'font-[750]' : ''} ${isToday ? 'text-accent' : ''}`}
+                      className={`relative w-[30px] h-[30px] mx-auto p-0 rounded-[50%] flex flex-col items-center justify-center text-text text-[14px] font-mono tabular-nums border-0 shadow-none [background:transparent] ${selected ? 'font-[750]' : ''} ${isToday ? 'text-accent' : ''}`}
                     >
                       {Number(date.slice(8))}
                       <span className="relative z-[1] flex items-center gap-[2px] h-[4px]" aria-hidden="true">
@@ -105,24 +105,24 @@ export function MonthYearWheel({ month, todayYear, onPick }) {
 /** Minimalist Week side box: uppercase title with a rule, then label/value rows. */
 function WeekSideBox({ title, rows, className = '' }) {
   return (
-    <div className={`rounded-[4px] border border-[#3a4560] px-[14px] py-[12px] [background:#070b14] ${className}`}>
-      <h3 className="text-[#e5e7eb] text-[15px] font-[800] uppercase pb-[7px] mb-[8px] border-b border-[#3a4560]">{title}</h3>
-      <ul className="grid gap-[8px] list-none p-0 m-0">
-        {rows.map((row) => (
-          <li key={row.key} className="flex items-center justify-between">
-            {row.onClick ? (
-              <button type="button" aria-pressed={row.active} onClick={row.onClick} className={`w-full flex items-center justify-between [background:transparent] border-0 p-0 cursor-pointer text-[#9ca3af] hover:text-[#e5e7eb] ${row.active ? 'text-[#e5e7eb]' : ''}`}>
-                <span className="text-[13px] font-[600] uppercase">{row.label}:</span>
-                <strong className="text-[#e5e7eb] text-[17px] font-[800]">{row.value}</strong>
-              </button>
-            ) : (
-              <>
-                <span className="text-[13px] font-[600] uppercase text-[#9ca3af]">{row.label}:</span>
-                <strong className="text-[#e5e7eb] text-[17px] font-[800]">{row.value}</strong>
-              </>
-            )}
-          </li>
-        ))}
+    <div className={`rounded-[10px] border border-line px-[16px] py-[14px] [background:var(--panel)] ${className}`}>
+      <h3 className="m-0 mb-[10px] text-text text-[14px] font-bold">{title}</h3>
+      <ul className="grid gap-[9px] list-none p-0 m-0">
+        {rows.map((row) => {
+          const content = (
+            <>
+              <span className="inline-flex items-center gap-[7px] text-[13px]">{row.color && <i className="w-[7px] h-[7px] rounded-[50%]" style={{ background: row.color }} aria-hidden="true" />}{row.label}</span>
+              <strong className="font-mono tabular-nums text-text text-[13px] font-semibold">{row.value}</strong>
+            </>
+          );
+          return (
+            <li key={row.key} className="flex items-center justify-between text-text-secondary">
+              {row.onClick ? (
+                <button type="button" aria-pressed={row.active} onClick={row.onClick} className={`w-full flex items-center justify-between [background:transparent] border-0 p-0 cursor-pointer hover:text-text ${row.active ? 'text-text' : 'text-text-secondary'}`}>{content}</button>
+              ) : content}
+            </li>
+          );
+        })}
       </ul>
     </div>
   );
@@ -135,8 +135,8 @@ export function WeekSidePanels({ activityCounts, statusCounts, showCompleted = f
       <WeekSideBox
         title="Activities"
         rows={[
-          { key: 'orientation', label: 'Orientation/Tasting', value: activityCounts?.orientation ?? 0 },
-          { key: 'training', label: 'Training', value: activityCounts?.training ?? 0 },
+          { key: 'orientation', label: 'Orientation & Tasting', value: activityCounts?.orientation ?? 0 },
+          { key: 'training', label: 'Crew training', value: activityCounts?.training ?? 0 },
         ]}
       />
       <WeekSideBox
@@ -145,7 +145,7 @@ export function WeekSidePanels({ activityCounts, statusCounts, showCompleted = f
         rows={SESSION_STATUSES.map((item) => ({
           key: item.value,
           label: item.label,
-          value: statusCounts?.[item.value] ?? 0,
+          color: STATUS_COLORS[item.value], value: statusCounts?.[item.value] ?? 0,
           ...(item.value === 'completed' && onToggleCompleted ? { onClick: onToggleCompleted, active: showCompleted } : {}),
         }))}
       />
@@ -156,31 +156,15 @@ export function WeekSidePanels({ activityCounts, statusCounts, showCompleted = f
 /** Status legend with counts for the displayed month. Counts come from the summary endpoint, or the client fallback. */
 export function StatusPanel({ counts, showCompleted = false, onToggleCompleted }) {
   return (
-    <div>
-      <h3 className="text-muted text-[12px] font-[750] tracking-[.07em] uppercase mb-[8px]">Status</h3>
-      <ul className="grid gap-[6px] list-none p-0 m-0">
-        {SESSION_STATUSES.map((item) => {
-          const toggles = item.value === 'completed' && onToggleCompleted;
-          const content = (
-            <>
-              <span className="inline-flex items-center gap-[6px]"><i className="w-[8px] h-[8px] rounded-[50%]" style={{ background: STATUS_COLORS[item.value] }} aria-hidden="true" />{item.label}</span>
-              <strong className="text-text text-[14px]">{counts?.[item.value] ?? 0}</strong>
-            </>
-          );
-          // Completed is a toggle: hidden from the chart by default, shown when clicked.
-          return (
-            <li key={item.value} className="text-[14px] text-text-secondary">
-              {toggles ? (
-                <button type="button" aria-pressed={showCompleted} onClick={onToggleCompleted} className={`w-full flex items-center justify-between [background:transparent] border-0 p-0 cursor-pointer text-[14px] hover:text-text ${showCompleted ? 'text-text' : ''}`}>
-                  {content}
-                </button>
-              ) : (
-                <div className="flex items-center justify-between">{content}</div>
-              )}
-            </li>
-          );
-        })}
-      </ul>
-    </div>
+    <WeekSideBox
+      title="Status"
+      rows={SESSION_STATUSES.map((item) => ({
+        key: item.value,
+        label: item.label,
+        color: STATUS_COLORS[item.value],
+        value: counts?.[item.value] ?? 0,
+        ...(item.value === 'completed' && onToggleCompleted ? { onClick: onToggleCompleted, active: showCompleted } : {}),
+      }))}
+    />
   );
 }
