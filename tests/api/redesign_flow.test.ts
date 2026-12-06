@@ -276,3 +276,16 @@ test('sessions: verified ones leave the list; "Show completed" lists them by dat
   const other = await call('GET', '/pipeline/sessions?completed=1&month=2020-01', { token: admin });
   assert.equal(other.json.data.rows.length, 0);
 });
+
+test('walk-in: saved, the visit logged as the contact (no notes, no next date), endorsed at once', async () => {
+  const made = await call('POST', '/inquiries', { token: marketing, body: { lead_name: 'Rico Walkin', first_name: 'Rico', last_name: 'Walkin', phone: '09175550999', source: 'walk_in', preferred_brand_id: brand.id } });
+  assert.equal(made.status, 201, JSON.stringify(made.json));
+  const id = made.json.data.id;
+  const bare = await call('POST', `/inquiries/${id}/follow-ups`, { token: marketing, body: { channel: 'in_person', outcome: 'rescheduled', notes: '', contact_log: true, next_follow_up_at: '2099-01-01T09:00:00+08:00' } });
+  assert.equal(bare.status, 201, JSON.stringify(bare.json));
+  const [fu] = await q(`select notes, next_follow_up_at from follow_ups where followable_type = 'inquiry' and followable_id = $1`, [id]);
+  assert.equal(fu.next_follow_up_at, null, 'a contact log never stores a future follow-up');
+  const endorsed = await call('POST', `/inquiries/${id}/endorse`, { token: marketing, body: { flow: 'redesign', endorsed_to_user_id: salesUser.id } });
+  assert.equal(endorsed.status, 200, JSON.stringify(endorsed.json));
+  assert.equal((await q(`select status from franchise_inquiries where id = $1`, [id]))[0].status, 'endorsed');
+});

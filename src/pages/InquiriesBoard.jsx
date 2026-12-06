@@ -8,7 +8,7 @@ import useRemote from '../lib/useRemote';
 import { useAuth } from '../context/AuthContext';
 import { LoadingState, Modal, Notice } from '../components/ApiUi';
 import { Button, Card, Chip, MetricCard, useDebounced, SectionTitle, fmtDate, fmtDateTime, Pager, usePaged, PANEL_STICKY, usePanelInView } from '../components/redesign/ui';
-import { FaComments, FaEnvelope, FaFacebook, FaFileLines, FaInbox, FaInstagram, FaPersonWalking, FaPhoneSlash, FaTelegram, FaUserGroup, FaUserPlus, FaViber } from 'react-icons/fa6';
+import { FaCheck, FaCircleCheck, FaComments, FaCopy, FaDownload, FaEnvelope, FaFacebook, FaFileLines, FaInbox, FaInstagram, FaLink, FaPersonWalking, FaPhoneSlash, FaPlus, FaShareNodes, FaTelegram, FaUserGroup, FaUserPlus, FaViber, FaXmark } from 'react-icons/fa6';
 import ContactLog, { CHANNEL_LABEL, OUTCOME_LABEL } from '../components/redesign/ContactLog';
 
 const STATUS = {
@@ -19,24 +19,12 @@ const STATUS = {
 const statusOf = (r) => (r.status === 'contacted' && r.last_outcome === 'no_answer' ? 'no_answer' : r.status);
 const daysAgo = (d) => (d ? Math.max(0, Math.floor((Date.now() - new Date(d).getTime()) / 86_400_000)) : 0);
 
-// Where Marketing shares the form link. A call or walk-in without the form has its own button
-// ("Add walk-in or call"), so SMS / call is not offered here.
-const SHARE_MAIN = [
-  { label: 'Facebook', icon: FaFacebook, color: '#1877F2' }, { label: 'Viber', icon: FaViber, color: '#7360F2' },
-  { label: 'Email', icon: FaEnvelope, color: '#EA4335' }, { label: 'Referral', icon: FaUserGroup, color: '#0EA5E9' },
-  { label: 'Walk-in', icon: FaPersonWalking, color: '#16A34A' },
+// Where Marketing shares the form link (a call or a walk-in without the form has its own button).
+// One quiet icon colour; the chosen source takes the accent.
+const SHARE_SOURCES = [
+  { label: 'Walk-in', icon: FaPersonWalking }, { label: 'Facebook', icon: FaFacebook }, { label: 'Instagram', icon: FaInstagram },
+  { label: 'Viber', icon: FaViber }, { label: 'Telegram', icon: FaTelegram }, { label: 'Email', icon: FaEnvelope }, { label: 'Referral', icon: FaUserGroup },
 ];
-const SHARE_OTHER = [{ label: 'Instagram', icon: FaInstagram, color: '#E4405F' }, { label: 'Telegram', icon: FaTelegram, color: '#26A5E4' }];
-function SourceChoice({ source, on, onPick }) {
-  const Icon = source.icon;
-  return (
-    <button type="button" aria-pressed={on} onClick={() => onPick(source.label)}
-      className={`min-h-[36px] pl-[10px] pr-[14px] rounded-full border text-[12.5px] font-bold cursor-pointer inline-flex items-center gap-2 transition-colors ${on ? 'border-[#6366f1] bg-surface-strong text-text' : 'border-line text-text-secondary bg-transparent hover:bg-hover'}`}>
-      <span aria-hidden="true" className="grid place-items-center w-[22px] h-[22px] rounded-full text-[13px]" style={{ color: source.color, background: `color-mix(in srgb, ${source.color} 14%, transparent)` }}><Icon /></span>
-      {source.label}
-    </button>
-  );
-}
 
 const SOURCE_LABEL = { gmail: 'Email', walk_in: 'Walk-in', call: 'SMS / call', other: 'Other' };
 const sourceLabel = (s) => SOURCE_LABEL[s] ?? String(s ?? '—').replace(/_/g, ' ');
@@ -180,7 +168,7 @@ export default function InquiriesBoard() {
         {selected && <InquiryPanel key={selected.id} row={selected} role={role} onClose={() => setPicked(null)} onDone={(m, goTo) => { setToast(m); reload({ silent: true }); if (goTo) navigate(goTo); }} />}
       </div>
 
-      {adding && <AddInquiry onClose={() => setAdding(false)} onSaved={() => { setAdding(false); setToast('Inquiry added.'); reload(); }} />}
+      {adding && <AddInquiry onClose={() => setAdding(false)} onSaved={(m) => { setAdding(false); setToast(m || 'Inquiry added.'); reload(); }} />}
       {sharing && <ShareForm onClose={() => setSharing(false)} />}
     </div>
   );
@@ -240,7 +228,6 @@ function InquiryPanel({ row, role, onDone, onClose }) {
               <option value="">Choose the Sales user</option>{sales.map((s) => <option key={s.id} value={s.id}>{s.full_name} · {s.open_applicants} open</option>)}
             </select>
             <div className="flex gap-2"><Button variant="primary" className="flex-1" busy={busy === 'endorse'} disabled={!contacted || !salesId} onClick={() => act('endorse')}>Endorse</Button></div>
-            <span className="text-[11.5px] text-muted">{contacted ? 'Admin then creates the applicant.' : 'Endorse unlocks after you log at least one contact.'}</span>
           </>
         )}
         {role === 'admin' && row.status === 'endorsed' && (
@@ -262,72 +249,146 @@ function InquiryPanel({ row, role, onDone, onClose }) {
 function AddInquiry({ onClose, onSaved }) {
   const [f, setF] = useState({ first_name: '', last_name: '', phone: '', email: '', source: 'walk_in', preferred_brand_id: '', remarks: '' });
   const [brands, setBrands] = useState([]);
+  const [sales, setSales] = useState([]);
+  const [salesId, setSalesId] = useState('');
   const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
-  useEffect(() => { api.get('/public/form-config').then((r) => setBrands(r.data.brands)).catch(() => {}); }, []);
+  const [busy, setBusy] = useState('');
+  useEffect(() => {
+    api.get('/public/form-config').then((r) => setBrands(r.data.brands)).catch(() => {});
+    api.get('/pipeline/sales-users').then((r) => setSales(r.data ?? [])).catch(() => {});
+  }, []);
+  const walkIn = f.source === 'walk_in';
+  const filled = f.first_name.trim() && f.last_name.trim() && f.phone.trim();
+  const create = async () => (await api.post('/inquiries', { ...f, lead_name: `${f.first_name} ${f.last_name}`.trim(), preferred_brand_id: Number(f.preferred_brand_id) || null, email: f.email || null })).data;
   const save = async () => {
-    setBusy(true); setError('');
-    try { await api.post('/inquiries', { ...f, lead_name: `${f.first_name} ${f.last_name}`.trim(), preferred_brand_id: Number(f.preferred_brand_id) || null, email: f.email || null }); onSaved(); }
-    catch (e) { setError(firstValidationMessage(e)); } finally { setBusy(false); }
+    setBusy('save'); setError('');
+    try { await create(); onSaved('Inquiry added.'); } catch (e) { setError(firstValidationMessage(e)); } finally { setBusy(''); }
+  };
+  // A walk-in already talked with Marketing at the office: the visit is logged as the contact and the
+  // lead goes straight to Admin (endorsed to the chosen Sales user), not into the New list.
+  const saveAndEndorse = async () => {
+    setBusy('endorse'); setError('');
+    let made = null;
+    try {
+      made = await create();
+      await api.post(`/inquiries/${made.id}/follow-ups`, { channel: 'in_person', outcome: 'reached', notes: f.remarks.trim() || 'Walked in at the office.', contact_log: true });
+      await api.post(`/inquiries/${made.id}/endorse`, { flow: 'redesign', endorsed_to_user_id: Number(salesId) });
+      onSaved('Walk-in added and endorsed. Admin creates the applicant.');
+    } catch (e) {
+      if (made) onSaved(`Inquiry added, but not endorsed: ${firstValidationMessage(e)}`);
+      else setError(firstValidationMessage(e));
+    } finally { setBusy(''); }
   };
   const input = 'min-h-[42px] px-3 rounded-[10px] border border-input-line bg-input-bg text-text text-[14px]';
   return (
-    <Modal title="Add walk-in or call" onClose={onClose} footer={<><Button variant="outline" onClick={onClose}>Cancel</Button><Button variant="primary" busy={busy} onClick={save}>Save inquiry</Button></>}>
+    <Modal title="Add walk-in or call" onClose={onClose} footer={(
+      <>
+        <Button variant="outline" onClick={onClose}>Cancel</Button>
+        <Button variant={walkIn ? 'outline' : 'primary'} busy={busy === 'save'} disabled={!filled || Boolean(busy)} onClick={save}>Save inquiry</Button>
+        {walkIn && <Button variant="primary" busy={busy === 'endorse'} disabled={!filled || !salesId || Boolean(busy)} onClick={saveAndEndorse}>Save and endorse</Button>}
+      </>
+    )}>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <div className="flex gap-2 sm:col-span-2">{[['walk_in', 'Walk-in'], ['call', 'Call']].map(([k, l]) => <button key={k} type="button" aria-pressed={f.source === k} onClick={() => setF({ ...f, source: k })} className={`min-h-[38px] px-4 rounded-full border text-[13px] font-bold cursor-pointer ${f.source === k ? 'border-[#6366f1] bg-surface-strong text-text' : 'border-line text-muted bg-transparent'}`}>{l}</button>)}</div>
+        <div className="flex gap-2 sm:col-span-2">{[['walk_in', 'Walk-in'], ['call', 'Call']].map(([k, l]) => <button key={k} type="button" aria-pressed={f.source === k} onClick={() => setF({ ...f, source: k })} className={`min-h-[38px] px-4 rounded-full border text-[13px] font-bold cursor-pointer ${f.source === k ? 'border-[#6366f1] bg-surface-strong text-text' : 'border-line bg-transparent text-muted'}`}>{l}</button>)}</div>
         <input className={input} placeholder="First name" value={f.first_name} onChange={(e) => setF({ ...f, first_name: e.target.value })} />
         <input className={input} placeholder="Last name" value={f.last_name} onChange={(e) => setF({ ...f, last_name: e.target.value })} />
         <input className={input} placeholder="Mobile 09XXXXXXXXX" value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} />
         <input className={input} placeholder="Email (optional)" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} />
         <select className={input} value={f.preferred_brand_id} onChange={(e) => setF({ ...f, preferred_brand_id: e.target.value })}><option value="">Brand</option>{brands.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select>
         <input className={input} placeholder="Note (optional)" value={f.remarks} onChange={(e) => setF({ ...f, remarks: e.target.value })} />
+        {walkIn && (
+          <label className="sm:col-span-2 flex flex-col gap-[6px] text-[12.5px] font-semibold text-text-secondary">Endorse to Sales (for Save and endorse)
+            <select className={input} value={salesId} onChange={(e) => setSalesId(e.target.value)}>
+              <option value="">Choose the Sales user</option>{sales.map((s) => <option key={s.id} value={s.id}>{s.full_name} · {s.open_applicants} open</option>)}
+            </select>
+          </label>
+        )}
       </div>
       {error && <p className="text-[13px] text-[#ef4444]">{error}</p>}
-      <p className="text-[12px] text-muted">Everyone else fills in the public form themselves. Share it with Share form link / QR.</p>
+      <p className="text-[12px] text-muted">{walkIn ? 'The visit counts as the contact, so a walk-in can go straight to Admin.' : 'A call is saved to the list; log what was said, then endorse.'}</p>
     </Modal>
   );
 }
 
 function ShareForm({ onClose }) {
   const [tag, setTag] = useState('');
+  const [custom, setCustom] = useState(false);
   const [qr, setQr] = useState('');
+  const [copied, setCopied] = useState(false);
   // No link or QR until a source is chosen: every inquiry from a shared link must say where it came from.
   const source = tag.trim();
   const url = source ? `${window.location.origin}/inquire?src=${encodeURIComponent(source)}` : '';
   useEffect(() => {
     let live = true;
-    setQr('');
-    if (url) import('qrcode').then((m) => m.toDataURL(url, { width: 360, margin: 1 })).then((d) => live && setQr(d)).catch(() => live && setQr(''));
+    setQr(''); setCopied(false);
+    if (url) import('qrcode').then((m) => m.toDataURL(url, { width: 400, margin: 1 })).then((d) => live && setQr(d)).catch(() => live && setQr(''));
     return () => { live = false; };
   }, [url]);
+  useEffect(() => { const onKey = (e) => { if (e.key === 'Escape') onClose(); }; window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey); }, [onClose]);
+  const preset = SHARE_SOURCES.some((x) => x.label === source);
+  const copy = async () => { try { await navigator.clipboard?.writeText(url); setCopied(true); setTimeout(() => setCopied(false), 1800); } catch { /* the link stays selectable */ } };
+  const chip = (on) => `inline-flex items-center gap-2 min-h-[36px] px-[12px] rounded-[8px] border text-[13px] font-semibold cursor-pointer transition-colors ${on ? 'border-[#6366f1] bg-[rgba(99,102,241,.14)] text-text' : 'border-line bg-transparent text-text-secondary hover:bg-hover hover:text-text'}`;
   return (
-    <Modal title="Share the inquiry form" onClose={onClose} footer={<Button variant="outline" onClick={onClose}>Close</Button>}>
-      <div className="flex flex-col gap-3">
-        <label className="flex flex-col gap-[6px] text-[12.5px] font-semibold text-muted">Where will you send or post it? (each inquiry from this link is tagged with it)
-          <div className="flex gap-2 flex-wrap">{SHARE_MAIN.map((s) => <SourceChoice key={s.label} source={s} on={tag === s.label} onPick={setTag} />)}</div>
-          <span className="text-[11.5px] font-medium">Others:</span>
-          <div className="flex gap-2 flex-wrap">{SHARE_OTHER.map((s) => <SourceChoice key={s.label} source={s} on={tag === s.label} onPick={setTag} />)}</div>
-          <input value={tag} onChange={(e) => setTag(e.target.value)} placeholder="Or type another source" className="min-h-[40px] px-3 rounded-[10px] border border-input-line bg-input-bg text-text text-[14px]" />
-          <span className="text-[11.5px] font-medium">In a chat (Messenger, Viber, Telegram) send the link; print the QR for posters and walk-in counters.</span>
-        </label>
-        {/* Same height with or without a QR, so the window does not jump when a source is picked. */}
-        <div className="flex gap-2 items-center min-h-[44px]">
-          <code className={`flex-1 break-all text-[12.5px] p-2 rounded-[8px] bg-surface-subtle ${url ? 'text-text' : 'text-muted'}`}>{url || 'The link appears once you choose a source.'}</code>
-          <Button variant="primary" disabled={!url} onClick={() => navigator.clipboard?.writeText(url)}>Copy link</Button>
+    <div role="presentation" onMouseDown={onClose} className="fixed inset-0 z-150 grid place-items-center p-5 [background:rgba(2,5,12,.66)] [backdrop-filter:blur(10px)]">
+      <div role="dialog" aria-modal="true" aria-labelledby="share-form-title" onMouseDown={(e) => e.stopPropagation()}
+        className="w-[min(960px,100%)] max-h-[calc(100dvh-40px)] flex flex-col overflow-hidden rounded-[12px] border border-line-strong bg-panel shadow-xl animate-[panel-in_.2s_ease-out]">
+        <header className="flex items-start gap-[14px] p-[18px_20px] border-b border-line">
+          <span aria-hidden="true" className="flex-none grid place-items-center w-[40px] h-[40px] rounded-[8px] bg-[rgba(99,102,241,.16)] text-[#a5b0ff] text-[16px]"><FaShareNodes /></span>
+          <span className="flex flex-col gap-1 min-w-0">
+            <h2 id="share-form-title" className="m-0 text-[19px] font-bold text-text">Share inquiry form</h2>
+            <span className="text-[13px] text-muted">Choose where you will post or send this form. Every submission is tagged with that source.</span>
+          </span>
+          <button type="button" aria-label="Close" onClick={onClose} className="ml-auto flex-none grid place-items-center w-[34px] h-[34px] rounded-[8px] border-0 bg-transparent text-muted cursor-pointer hover:bg-hover hover:text-text"><FaXmark /></button>
+        </header>
+
+        <div className="flex-1 min-h-0 overflow-y-auto grid grid-cols-1 md:grid-cols-[minmax(0,1.35fr)_minmax(280px,1fr)] gap-[20px] p-[20px]">
+          <div className="flex flex-col gap-[18px] min-w-0">
+            <section className="flex flex-col gap-[10px]">
+              <div className="flex items-baseline justify-between gap-2"><h3 className="m-0 text-[14.5px] font-bold text-text">1. Source</h3><span className="text-[11.5px] text-muted">{SHARE_SOURCES.length} presets</span></div>
+              <div className="flex flex-wrap gap-2">
+                {SHARE_SOURCES.map((x) => { const Icon = x.icon; const on = source === x.label; return (
+                  <button key={x.label} type="button" aria-pressed={on} onClick={() => { setCustom(false); setTag(x.label); }} className={chip(on)}><Icon aria-hidden="true" className={on ? 'text-[#a5b0ff]' : 'text-muted'} />{x.label}</button>
+                ); })}
+                <button type="button" aria-pressed={custom} onClick={() => { setCustom(true); if (preset) setTag(''); }} className={`${chip(custom)} border-dashed`}><FaPlus aria-hidden="true" className="text-muted" />Custom tag</button>
+              </div>
+              {custom && <input autoFocus value={tag} onChange={(e) => setTag(e.target.value)} maxLength={60} placeholder="Type the source, e.g. Mall booth" className="min-h-[40px] px-3 rounded-[8px] border border-input-line bg-input-bg text-text text-[14px]" />}
+            </section>
+            <hr className="m-0 border-0 border-t border-line" />
+            <section className="flex flex-col gap-[10px]">
+              <h3 className="m-0 text-[14.5px] font-bold text-text">2. Copy the link</h3>
+              <span className="-mt-1 text-[12.5px] text-muted">Send it in Messenger, Viber, Telegram or an email thread.</span>
+              <div className="flex gap-2">
+                <span className={`flex-1 min-w-0 flex items-center gap-2 min-h-[42px] px-3 rounded-[8px] border border-line bg-input-bg ${url ? 'text-text' : 'text-muted'}`}>
+                  <FaLink aria-hidden="true" className="flex-none text-muted" />
+                  <span className="truncate font-mono text-[12.5px]">{url || 'Choose a source first'}</span>
+                </span>
+                <Button variant="primary" disabled={!url} onClick={copy}>{copied ? <><FaCheck aria-hidden="true" /> Copied</> : <><FaCopy aria-hidden="true" /> Copy link</>}</Button>
+              </div>
+              {url && <a href={url} target="_blank" rel="noreferrer" className="w-max text-[12.5px] font-semibold text-accent">Open the form</a>}
+            </section>
+          </div>
+
+          <aside className="flex flex-col gap-3 p-[16px] rounded-[10px] border border-line bg-surface-subtle min-h-[360px]">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="m-0 text-[14.5px] font-bold text-text">QR code</h3>
+              {source && <code className="px-2 py-[2px] rounded-[6px] border border-line text-[11.5px] text-text-secondary truncate max-w-[160px]">src={source}</code>}
+            </div>
+            <div className="flex-1 grid place-items-center">
+              {!url ? <span className="max-w-[220px] text-center text-[12.5px] text-muted">Choose a source to make its QR code.</span>
+                : qr ? <img src={qr} alt={`QR code of the inquiry form for ${source}`} className="w-[210px] h-[210px] bg-white p-[10px] rounded-[8px]" />
+                  : <span className="text-[12.5px] text-muted">Making the QR…</span>}
+            </div>
+            <span className="text-center text-[12px] text-muted">Print it for walk-in counters, event posters and table tents.</span>
+            {qr ? <a href={qr} download={`inquiry-form-qr-${source.replace(/\W+/g, '-').toLowerCase()}.png`} className="inline-flex items-center justify-center gap-2 min-h-[40px] rounded-[8px] border border-line bg-panel text-[13px] font-semibold text-text no-underline hover:bg-hover"><FaDownload aria-hidden="true" /> Download QR (PNG)</a>
+              : <span className="inline-flex items-center justify-center gap-2 min-h-[40px] rounded-[8px] border border-line text-[13px] font-semibold text-muted"><FaDownload aria-hidden="true" /> Download QR (PNG)</span>}
+          </aside>
         </div>
-        <div className="flex flex-col items-center justify-center gap-2 min-h-[268px] rounded-[12px] border border-dashed border-line bg-surface-subtle">
-          {!url ? (
-            <span className="max-w-[260px] text-center text-[12.5px] text-muted">Choose where you'll share it first. The QR is made for that source, so each inquiry from it is tagged correctly.</span>
-          ) : qr ? (
-            <>
-              <img src={qr} alt={`QR code of the inquiry form link for ${source}`} className="w-[220px] h-[220px] bg-white p-2 rounded-[12px]" />
-              <a href={qr} download={`inquiry-form-qr-${source.replace(/\W+/g, '-').toLowerCase()}.png`} className="text-[13px] font-bold text-accent">Download QR (PNG)</a>
-            </>
-          ) : <span className="text-[12.5px] text-muted">Making the QR…</span>}
-        </div>
-        {url ? <a href={url} target="_blank" rel="noreferrer" className="text-[13px] font-semibold text-accent w-max">Open the form</a>
-          : <span aria-disabled="true" className="text-[13px] font-semibold text-muted w-max">Open the form</span>}
+
+        <footer className="flex items-center justify-between gap-3 p-[14px_20px] border-t border-line">
+          <span className="inline-flex items-center gap-2 text-[13px] text-muted">{source ? <><FaCircleCheck aria-hidden="true" className="text-[#22c55e]" /> Active tag: <b className="text-text font-semibold">{source}</b></> : 'No source chosen yet'}</span>
+          <Button variant="outline" onClick={onClose}>Close</Button>
+        </footer>
       </div>
-    </Modal>
+    </div>
   );
 }

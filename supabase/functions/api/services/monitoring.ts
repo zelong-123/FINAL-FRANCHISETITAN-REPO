@@ -70,14 +70,17 @@ export async function createFollowUp(db: Db, type: 'inquiry' | 'applicant', id: 
   const outcome = String(input.outcome ?? '');
   if (!FOLLOW_UP_OUTCOMES[outcome]) fail('outcome', 'Choose the outcome: reached, no answer, rescheduled or not interested.');
   const notes = String(input.notes ?? '').trim();
-  if (notes.length < 5) fail('notes', 'Write notes of at least 5 characters.');
+  // "Log a contact you made" (redesign, panel note): it records what already happened, so no future
+  // follow-up date, and what was said is optional. The older follow-up form keeps its rules.
+  const contactLog = ['1', 'true', 'yes'].includes(String(input.contact_log ?? '').toLowerCase()) || input.contact_log === true;
+  if (!contactLog && notes.length < 5) fail('notes', 'Write notes of at least 5 characters.');
   let next: Date | null = null;
-  if (input.next_follow_up_at) {
+  if (!contactLog && input.next_follow_up_at) {
     next = new Date(String(input.next_follow_up_at));
     if (Number.isNaN(next.getTime())) fail('next_follow_up_at', 'Enter a valid next follow-up date.');
     if (next.getTime() <= contacted.getTime()) fail('next_follow_up_at', 'The next follow-up must be after this follow-up.');
   }
-  if (outcome === 'rescheduled' && !next) fail('next_follow_up_at', 'A rescheduled follow-up needs the next follow-up date.');
+  if (!contactLog && outcome === 'rescheduled' && !next) fail('next_follow_up_at', 'A rescheduled follow-up needs the next follow-up date.');
   const [row] = await db.query(
     `insert into follow_ups (followable_type, followable_id, user_id, actor_role, contacted_at, channel, outcome, notes, next_follow_up_at)
      values ($1, $2, $3, (select r.name from users u join roles r on r.id = u.role_id where u.id = $3), $4, $5, $6, $7, $8) returning *`,
