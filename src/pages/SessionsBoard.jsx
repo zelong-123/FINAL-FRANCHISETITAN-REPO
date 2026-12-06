@@ -152,8 +152,8 @@ export default function SessionsBoard() {
       <div className="flex flex-wrap gap-4 items-start">
         <div className="flex-[999_1_640px] min-w-0 border border-line rounded-[14px] bg-panel overflow-x-auto">
           <div className="min-w-[860px]">
-            <div className="grid grid-cols-[1.3fr_1.6fr_1.8fr_1.4fr_1.2fr_1.7fr] gap-3 px-4 py-3 border-b border-line text-[11px] font-bold tracking-[.08em] uppercase text-muted">
-              <span>When</span><span>Session</span><span>Applicants</span><span>Where</span><span>Handler</span><span>Status</span>
+            <div className="grid grid-cols-[1.8fr_1.6fr_1.3fr_1.4fr_1.2fr_1.7fr] gap-3 px-4 py-3 border-b border-line text-[11px] font-bold tracking-[.08em] uppercase text-muted">
+              <span>Applicants</span><span>Session</span><span>When</span><span>Where</span><span>Handler</span><span>Status</span>
             </div>
             {listLoading ? <LoadingState label="Loading sessions…" /> : groups.length === 0 ? <div className="p-6 text-[14px] text-muted">{showDone ? 'No completed sessions in this period.' : 'No sessions here.'}</div> : groups.map((g) => (
               <div key={g.label}>
@@ -165,11 +165,11 @@ export default function SessionsBoard() {
                   const shown = focusApplicant ? s.people.filter((p) => p.applicant_id === focusApplicant) : s.people;
                   return (
                     <button key={s.key} type="button" aria-pressed={on} onClick={() => setPicked(on ? null : s.key)}
-                      className={`w-full text-left grid grid-cols-[1.3fr_1.6fr_1.8fr_1.4fr_1.2fr_1.7fr] gap-3 items-center px-4 py-3 border-0 border-b border-line cursor-pointer text-text ${on ? 'bg-surface-strong' : 'bg-transparent hover:bg-hover'}`}
+                      className={`w-full text-left grid grid-cols-[1.8fr_1.6fr_1.3fr_1.4fr_1.2fr_1.7fr] gap-3 items-center px-4 py-3 border-0 border-b border-line cursor-pointer text-text ${on ? 'bg-surface-strong' : 'bg-transparent hover:bg-hover'}`}
                       style={{ borderLeft: `3px solid ${on ? '#6366f1' : 'transparent'}` }}>
-                      <span className="flex flex-col gap-[2px]"><span className="text-[13.5px] font-bold">{time(s.starts_at)} – {time(s.ends_at)}</span><span className="text-[11.5px] text-muted">{mins >= 60 ? `${Math.round(mins / 60)} hour${mins >= 120 ? 's' : ''}` : `${mins} min`}</span></span>
-                      <span className="flex items-center gap-2"><span className="flex-none w-[9px] h-[9px] rounded-full" style={{ background: TYPE_COLOR[s.type] }} /><span className="flex flex-col gap-[2px]"><span className="text-[13px] font-bold">{s.label}</span><span className="text-[11.5px] text-muted">{s.brand || '—'}</span></span></span>
                       <span className="flex flex-col gap-[2px]"><span className="text-[13px] font-extrabold uppercase tracking-[.02em]">{shown[0].full_name}{!focusApplicant && s.people.length > 1 ? <span className="font-semibold normal-case text-muted">, +{s.people.length - 1}</span> : ''}</span><span className="text-[11.5px] text-muted">{focusApplicant ? (shown[0].live_status) : `${s.people.length} applicant${s.people.length > 1 ? 's' : ''}`}</span></span>
+                      <span className="flex items-center gap-2"><span className="flex-none w-[9px] h-[9px] rounded-full" style={{ background: TYPE_COLOR[s.type] }} /><span className="flex flex-col gap-[2px]"><span className="text-[13px] font-normal">{s.label}</span><span className="text-[11.5px] text-muted">{s.brand || '—'}</span></span></span>
+                      <span className="flex flex-col gap-[2px]"><span className="text-[13.5px] font-bold">{time(s.starts_at)} – {time(s.ends_at)}</span><span className="text-[11.5px] text-muted">{mins >= 60 ? `${Math.round(mins / 60)} hour${mins >= 120 ? 's' : ''}` : `${mins} min`}</span></span>
                       <span className="text-[12.5px] text-text-secondary">{s.venue ?? '—'}</span>
                       <span className="text-[12.5px] text-muted">{s.handler ?? '—'}</span>
                       <span><Chip className={STATUS_STYLE[focusApplicant ? shown[0].live_status : s.status]}>{focusApplicant ? shown[0].live_status : s.status}</Chip></span>
