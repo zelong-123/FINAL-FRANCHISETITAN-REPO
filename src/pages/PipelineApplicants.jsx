@@ -8,8 +8,8 @@ import { api } from '../lib/api';
 import useRemote from '../lib/useRemote';
 import { useAuth } from '../context/AuthContext';
 import { LoadingState, Notice } from '../components/ApiUi';
-import { Button, Card, Chip, Dot, MetricCard, useDebounced, Pager, SectionTitle, StageBar, WaitingChip, usePaged, PANEL_STICKY, usePanelInView } from '../components/redesign/ui';
-import { FaCalendarDay, FaCircleExclamation, FaTriangleExclamation, FaUserClock } from 'react-icons/fa6';
+import { Button, Chip, MetricCard, useDebounced, Pager, StageBar, WaitingChip, usePaged, PANEL_STICKY, usePanelInView } from '../components/redesign/ui';
+import { FaCalendarDay, FaCircleCheck, FaCircleExclamation, FaRegCircle, FaTriangleExclamation, FaUserClock } from 'react-icons/fa6';
 
 const FLAG = { Overdue: 'text-[#d97706]', Stalled: 'text-[#ef4444]' };
 
@@ -196,41 +196,57 @@ function StageBoard({ data, rows, loading, onOpen }) {
 
 function SidePanel({ row, role, onOpen, onClose }) {
   const panelRef = usePanelInView(row.id);
-  const labels = ['Orientation', 'LOI & Site', 'Application', 'Payment', 'Training', 'Activation', 'Active'];
+  const navigate = useNavigate();
   const done = row.checklist.filter((i) => i.done).length;
+  const total = 7;
+  const at = row.stage_index + 1; // 1. Inquiry is always done: Orientation is the 2nd of 7 segments
+  const primary = role === 'admin' && row.waiting_on === 'Admin' ? 'Open to review' : 'Open stage page';
   return (
-    <aside ref={panelRef} aria-label="Applicant detail" className={`flex-[1_1_380px] max-w-[440px] min-w-0 border border-line rounded-[14px] bg-panel flex flex-col animate-[panel-in_.22s_ease-out] ${PANEL_STICKY}`}>
-      <div className="p-[18px_18px_14px] border-b border-line flex flex-col gap-[6px]">
-        <div className="flex justify-between items-start gap-2">
-          <div className="flex flex-col gap-[3px]"><span className="text-[18px] font-extrabold text-text">{row.name}</span><span className="text-[12px] text-muted">{row.code} · {row.brand ?? 'No brand yet'} · {row.sales ?? 'Unassigned'}</span></div>
-          <span className="flex items-start gap-2"><button type="button" onClick={onOpen} className="bg-transparent border-0 p-0 mt-[6px] text-[12.5px] font-semibold text-accent cursor-pointer whitespace-nowrap">Open full record</button><button type="button" aria-label="Close details" title="Close (Esc)" onClick={onClose} className="flex-none w-[32px] h-[32px] rounded-[9px] border border-line bg-transparent text-muted text-[18px] leading-none cursor-pointer hover:text-text hover:bg-hover">×</button></span>
+    <aside ref={panelRef} aria-label="Applicant detail" className={`flex-[1_1_340px] max-w-[420px] min-w-0 border border-line rounded-[16px] bg-panel flex flex-col animate-[panel-in_.22s_ease-out] ${PANEL_STICKY}`}>
+      <div className="p-[20px_22px] border-b border-line flex justify-between items-start gap-3">
+        <div className="flex flex-col gap-[6px] min-w-0">
+          <span className="flex flex-wrap items-center gap-[10px]">
+            <span className="text-[19px] font-extrabold text-text">{row.name}</span>
+            {row.flag && <span className={`px-[10px] py-[3px] rounded-full text-[12px] font-bold ${row.flag === 'Stalled' ? 'bg-[rgba(239,68,68,.14)] text-[#f87171]' : 'bg-[rgba(239,68,68,.12)] text-[#fca5a5]'}`}>{row.flag}</span>}
+          </span>
+          <span className="font-mono text-[12.5px] text-muted tracking-[.03em]">{row.code} · {row.brand ?? 'No brand'}</span>
         </div>
-        <div className="grid grid-cols-7 gap-1 mt-2">
-          {labels.map((l, i) => (
-            <span key={l} className="flex flex-col gap-[5px]"><span className="h-[6px] rounded-[3px]" style={{ background: i < row.stage_index ? '#22c55e' : i === row.stage_index ? '#6366f1' : 'var(--border)' }} />
-              <span className={`text-[9.5px] leading-[1.25] font-semibold ${i === row.stage_index ? 'text-text' : 'text-muted'}`}>{l}</span></span>
-          ))}
-        </div>
+        <button type="button" aria-label="Close details" title="Close (Esc)" onClick={onClose} className="flex-none w-[32px] h-[32px] rounded-[9px] border-0 bg-transparent text-muted text-[20px] leading-none cursor-pointer hover:text-text hover:bg-hover">×</button>
       </div>
-      <div className="p-[16px_18px] flex flex-col gap-3 border-b border-line">
-        <SectionTitle right={<span className="text-[12px] text-muted">{done} of {row.checklist.length} ready</span>}>Current stage · {row.stage_short}</SectionTitle>
-        {row.checklist.map((c) => (
-          <div key={c.key} className="flex gap-[10px] items-start px-3 py-[10px] rounded-[10px] border border-line bg-surface-subtle">
-            <Dot state={c.done ? 'done' : 'todo'} />
-            <span className="flex flex-col gap-[2px] min-w-0"><span className="text-[13px] font-bold text-text">{c.label}</span><span className="text-[12px] text-muted">{c.detail}</span></span>
+      <div className="p-[18px_22px] flex flex-col gap-4">
+        <div className="flex flex-col gap-[10px]">
+          <span className="flex justify-between items-baseline gap-2">
+            <b className="text-[14.5px] text-text">{row.stage_number ? `Stage ${row.stage_number} of ${total} · ` : ''}{row.stage_short}</b>
+            <span className="text-[12px] font-semibold text-muted">{row.days_in_stage}d in stage</span>
+          </span>
+          <span className="grid grid-cols-7 gap-[6px]" aria-label={`Stage ${Math.min(at + 1, total)} of ${total}`}>
+            {Array.from({ length: total }, (_, i) => <span key={i} className="h-[6px] rounded-full" style={{ background: i < at ? '#34d399' : i === at ? '#6366f1' : 'var(--border)' }} />)}
+          </span>
+        </div>
+        {row.checklist.length > 0 && (
+          <div className="flex flex-col gap-[10px]">
+            <span className="flex justify-between items-baseline gap-2"><span className="text-[11.5px] font-extrabold tracking-[.06em] uppercase text-muted">Current checklist</span><span className="text-[12px] font-semibold text-muted">{done} of {row.checklist.length} ready</span></span>
+            <ul className="m-0 p-0 list-none border border-line rounded-[12px] divide-y divide-line">
+              {row.checklist.map((c) => {
+                const Icon = c.done ? FaCircleCheck : FaRegCircle;
+                const text = c.brief ?? c.detail;
+                return (
+                  <li key={c.key} className="flex items-center gap-[12px] p-[12px_14px]">
+                    <Icon aria-hidden="true" className={`flex-none text-[16px] ${c.done ? 'text-[#22c55e]' : 'text-muted'}`} />
+                    <span className="flex flex-col gap-[2px] min-w-0"><span className="text-[13.5px] font-bold text-text">{c.title ?? c.label}</span>{text && <span title={c.detail} className="text-[12.5px] text-muted truncate">{text}</span>}</span>
+                  </li>
+                );
+              })}
+            </ul>
           </div>
-        ))}
-        {row.submission?.state === 'returned' && <Notice type="warning">Returned by Admin: {row.submission.remarks}</Notice>}
-        <div className="flex gap-2 flex-wrap mt-1">
-          {role === 'admin' && row.waiting_on === 'Admin' ? <Button variant="primary" className="flex-1" onClick={onOpen}>Open to review</Button>
-            : <Button variant="primary" className="flex-1" onClick={onOpen}>{role === 'sales' && row.waiting_on === 'Sales' ? 'Open stage page' : 'Open full record'}</Button>}
+        )}
+        {row.submission?.state === 'returned' && <span className="text-[12.5px] font-semibold text-[#fbbf24]">Returned by Admin: {row.submission.remarks}</span>}
+        <div className="flex flex-col gap-2">
+          <Button variant="primary" className="w-full" onClick={onOpen}>{primary}</Button>
+          <Button variant="outline" className="w-full" onClick={() => navigate(`/applicants/${row.id}/detail`)}>Open full record</Button>
         </div>
-        <span className="text-[11.5px] text-muted">One review for the whole stage. Every file must be opened first; every decision is logged with name and time.</span>
-      </div>
-      <div className="p-[16px_18px] flex flex-col gap-2 text-[12.5px] text-muted">
-        <span>Next: <b className="text-text">{row.next_action}</b></span>
-        <span>In this stage for {row.days_in_stage} day{row.days_in_stage === 1 ? '' : 's'}{row.flag ? ` · ${row.flag}` : ''}</span>
       </div>
     </aside>
   );
 }
+

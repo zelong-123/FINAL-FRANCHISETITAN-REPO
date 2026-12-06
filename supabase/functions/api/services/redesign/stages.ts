@@ -40,10 +40,13 @@ export const SITE_TYPES = ['Mall kiosk', 'Market stall', 'Inline store', 'Food c
 export const nextStage = (s: Stage): Stage | null => STAGES[STAGES.indexOf(s) + 1] ?? null;
 export const stageOf = (a: Row): Stage => (STAGES as readonly string[]).includes(a.stage) ? a.stage : 'orientation';
 
-export type Item = { key: string; label: string; done: boolean; detail: string; by: 'sales' | 'applicant' | 'admin' | 'system'; files?: Row[] };
+/** `title` + `brief`: the short form (lists and side panels); `label` + `detail`: the full one (the record). */
+export type Item = { key: string; label: string; done: boolean; detail: string; by: 'sales' | 'applicant' | 'admin' | 'system'; files?: Row[]; title?: string; brief?: string };
 
 const fmt = new Intl.DateTimeFormat('en-PH', { timeZone: 'Asia/Manila', month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
 const when = (d: unknown) => (d ? fmt.format(new Date(d as string)) : '');
+const shortFmt = new Intl.DateTimeFormat('en-PH', { timeZone: 'Asia/Manila', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+const whenShort = (d: unknown) => (d ? shortFmt.format(new Date(d as string)) : '');
 
 /** The applicant's latest Orientation or Crew training booking (rejected and cancelled ones left out). */
 export async function latestActivity(db: Db, applicantId: number, type: string): Promise<Row | null> {
@@ -80,18 +83,20 @@ export function sessionActions(row: Row | null) {
 }
 
 function sessionItem(row: Row | null, what: string): Item {
-  if (!row) return { key: 'session', label: `${what} booked`, done: false, detail: 'Not booked yet: book it in the Master schedule', by: 'sales' };
+  const base = { key: 'session', by: 'sales' as const, title: what };
+  if (!row) return { ...base, label: `${what} booked`, done: false, detail: 'Not booked yet: book it in the Master schedule', brief: 'Not booked' };
   const status = sessionStatus(row);
   const at = when(row.starts_at);
+  const day = whenShort(row.starts_at);
   switch (status) {
-    case 'Verified': return { key: 'session', label: `${what} attended`, done: true, detail: `Attended · ${at} · verified by Admin`, by: 'sales' };
-    case 'Waiting for Admin': return { key: 'session', label: `${what} attended`, done: true, detail: `Attended · ${at} · waiting for Admin to verify`, by: 'sales' };
-    case 'Did Not Attend': return { key: 'session', label: `${what}: Did Not Attend`, done: false, detail: `${at}${row.no_show_reason ? ` · ${row.no_show_reason}` : ''}. Book a new date.`, by: 'sales' };
-    case 'Awaiting approval': return { key: 'session', label: `${what} booked`, done: false, detail: `Awaiting Admin approval · ${at}`, by: 'sales' };
-    case 'Scheduled': return { key: 'session', label: `${what} booked`, done: false, detail: `Scheduled · ${at}`, by: 'sales' };
-    case 'In session': return { key: 'session', label: `${what} attendance`, done: false, detail: `In session · ${at}`, by: 'sales' };
-    case 'Needs log': return { key: 'session', label: `${what} attendance`, done: false, detail: `Needs log · ${at}`, by: 'sales' };
-    default: return { key: 'session', label: `${what} attendance`, done: false, detail: `Log overdue · ${at} · log Did Not Attend, then book a new date`, by: 'sales' };
+    case 'Verified': return { ...base, label: `${what} attended`, done: true, detail: `Attended · ${at} · verified by Admin`, brief: 'Attended · verified' };
+    case 'Waiting for Admin': return { ...base, label: `${what} attended`, done: true, detail: `Attended · ${at} · waiting for Admin to verify`, brief: 'Attended · to verify' };
+    case 'Did Not Attend': return { ...base, label: `${what}: Did Not Attend`, done: false, detail: `${at}${row.no_show_reason ? ` · ${row.no_show_reason}` : ''}. Book a new date.`, brief: 'Did Not Attend · book again' };
+    case 'Awaiting approval': return { ...base, label: `${what} booked`, done: false, detail: `Awaiting Admin approval · ${at}`, brief: `Awaiting approval · ${day}` };
+    case 'Scheduled': return { ...base, label: `${what} booked`, done: false, detail: `Scheduled · ${at}`, brief: `Scheduled · ${day}` };
+    case 'In session': return { ...base, label: `${what} attendance`, done: false, detail: `In session · ${at}`, brief: 'In session' };
+    case 'Needs log': return { ...base, label: `${what} attendance`, done: false, detail: `Needs log · ${at}`, brief: `Needs log · ${day}` };
+    default: return { ...base, label: `${what} attendance`, done: false, detail: `Log overdue · ${at} · log Did Not Attend, then book a new date`, brief: `Log overdue · ${day}` };
   }
 }
 
@@ -131,7 +136,7 @@ export async function checklist(db: Db, a: Row, stage: Stage = stageOf(a)): Prom
       const [brand] = a.preferred_brand_id ? await db.query(`select name from brands where id = $1`, [a.preferred_brand_id]) : [];
       return [
         sessionItem(session, 'Orientation & Tasting'),
-        { key: 'brand', label: 'Chosen brand', done: Boolean(brand && session?.status === 'completed'), detail: !brand ? 'Recorded when attendance is logged' : session?.status === 'completed' ? brand.name : `${brand.name} (interest at inquiry) · confirmed when Attended is logged`, by: 'sales' },
+        { key: 'brand', label: 'Chosen brand', title: 'Chosen brand', brief: !brand ? 'Not chosen yet' : session?.status === 'completed' ? brand.name : `${brand.name} (Pending)`, done: Boolean(brand && session?.status === 'completed'), detail: !brand ? 'Recorded when attendance is logged' : session?.status === 'completed' ? brand.name : `${brand.name} (interest at inquiry) · confirmed when Attended is logged`, by: 'sales' },
       ];
     }
     case 'loi_site': {
@@ -197,7 +202,7 @@ export async function waitingOn(db: Db, a: Row, items?: Item[]): Promise<{ who: 
   const open = list.find((i) => !i.done);
   if (!open) return { who: 'Sales', next: sub?.state === 'returned' ? 'Fix what Admin returned and resubmit' : 'Submit the stage for review' };
   if (stage === 'payment') return { who: 'Admin', next: open.detail };
-  return { who: open.by === 'applicant' ? 'Applicant' : open.by === 'admin' ? 'Admin' : 'Sales', next: `${open.label}: ${open.detail}` };
+  return { who: open.by === 'applicant' ? 'Applicant' : open.by === 'admin' ? 'Admin' : 'Sales', next: open.brief ? `${open.title ?? open.label}: ${open.brief}` : `${open.label}: ${open.detail}` };
 }
 
 /** Moves the applicant into a stage, keeping the old status in step for the modules that read it. */
