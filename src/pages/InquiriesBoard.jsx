@@ -2,6 +2,7 @@
 // contacts it makes, then endorses to a Sales user; Admin creates the applicant. Walk-ins and calls
 // are still added by hand. Canvas: "Inquiries — Marketing view". The older page stays at /inquiries/older.
 import React, { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Link, useNavigate } from 'react-router-dom';
 import { api, firstValidationMessage } from '../lib/api';
 import useRemote from '../lib/useRemote';
@@ -328,10 +329,11 @@ function ShareForm({ onClose }) {
   const preset = SHARE_SOURCES.some((x) => x.label === source);
   const copy = async () => { try { await navigator.clipboard?.writeText(url); setCopied(true); setTimeout(() => setCopied(false), 1800); } catch { /* the link stays selectable */ } };
   const chip = (on) => `inline-flex items-center gap-2 min-h-[36px] px-[12px] rounded-[8px] border text-[13px] font-semibold cursor-pointer transition-colors ${on ? 'border-[#6366f1] bg-[rgba(99,102,241,.14)] text-text' : 'border-line bg-transparent text-text-secondary hover:bg-hover hover:text-text'}`;
-  return (
-    <div role="presentation" onMouseDown={onClose} className="fixed inset-0 z-150 grid place-items-center p-5 [background:rgba(2,5,12,.66)] [backdrop-filter:blur(10px)]">
+  // Rendered on <body> (portal): inside the page it would be positioned against the page, not the window.
+  return createPortal(
+    <div role="presentation" onMouseDown={onClose} className="fixed inset-0 z-[200] flex items-center justify-center p-4 [background:rgba(2,5,12,.66)] [backdrop-filter:blur(10px)]">
       <div role="dialog" aria-modal="true" aria-labelledby="share-form-title" onMouseDown={(e) => e.stopPropagation()}
-        className="w-[min(960px,100%)] max-h-[calc(100dvh-40px)] flex flex-col overflow-hidden rounded-[12px] border border-line-strong bg-panel shadow-xl animate-[panel-in_.2s_ease-out]">
+        className="w-[min(920px,100%)] max-h-[calc(100dvh-32px)] flex flex-col overflow-hidden rounded-[12px] border border-line-strong bg-panel shadow-xl animate-[panel-in_.2s_ease-out]">
         <header className="flex items-start gap-[14px] p-[18px_20px] border-b border-line">
           <span aria-hidden="true" className="flex-none grid place-items-center w-[40px] h-[40px] rounded-[8px] bg-[rgba(99,102,241,.16)] text-[#a5b0ff] text-[16px]"><FaShareNodes /></span>
           <span className="flex flex-col gap-1 min-w-0">
@@ -368,14 +370,14 @@ function ShareForm({ onClose }) {
             </section>
           </div>
 
-          <aside className="flex flex-col gap-3 p-[16px] rounded-[10px] border border-line bg-surface-subtle min-h-[360px]">
+          <aside className="flex flex-col gap-3 p-[16px] rounded-[10px] border border-line bg-surface-subtle min-h-[320px]">
             <div className="flex items-center justify-between gap-2">
               <h3 className="m-0 text-[14.5px] font-bold text-text">QR code</h3>
               {source && <code className="px-2 py-[2px] rounded-[6px] border border-line text-[11.5px] text-text-secondary truncate max-w-[160px]">src={source}</code>}
             </div>
             <div className="flex-1 grid place-items-center">
               {!url ? <span className="max-w-[220px] text-center text-[12.5px] text-muted">Choose a source to make its QR code.</span>
-                : qr ? <img src={qr} alt={`QR code of the inquiry form for ${source}`} className="w-[210px] h-[210px] bg-white p-[10px] rounded-[8px]" />
+                : qr ? <img src={qr} alt={`QR code of the inquiry form for ${source}`} className="w-[190px] h-[190px] bg-white p-[10px] rounded-[8px]" />
                   : <span className="text-[12.5px] text-muted">Making the QR…</span>}
             </div>
             <span className="text-center text-[12px] text-muted">Print it for walk-in counters, event posters and table tents.</span>
@@ -389,6 +391,7 @@ function ShareForm({ onClose }) {
           <Button variant="outline" onClick={onClose}>Close</Button>
         </footer>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
