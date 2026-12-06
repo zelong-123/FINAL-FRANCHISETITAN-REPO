@@ -4,16 +4,17 @@
 //  - stage 7: Admin creates the branch and sends the franchisee invite.
 // Canvas: "Applicant — full record", "Sales view", "7. Branch account & activation".
 import React, { useCallback, useEffect, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useParams } from 'react-router-dom';
 import { jsPDF } from 'jspdf';
 import { api, fetchBlob, firstValidationMessage } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { LoadingState, Notice } from '../components/ApiUi';
-import { Button, Card, Chip, Dot, FileRule, PsgcAddress, SectionTitle, WaitingChip, fmtDate, fmtDateTime } from '../components/redesign/ui';
+import { Button, Card, FileRule, PsgcAddress, SectionTitle, fmtDate, fmtDateTime } from '../components/redesign/ui';
 import ContactLog, { CHANNEL_LABEL, OUTCOME_LABEL } from '../components/redesign/ContactLog';
 import SectionTabs from '../components/redesign/SectionTabs';
 import PaymentStage from '../components/redesign/PaymentStage';
 import HistoryCard from '../components/redesign/HistoryCard';
+import { FaCircleCheck, FaClipboardCheck, FaLock, FaRegCalendar, FaRegCalendarPlus, FaRegCircle, FaRegCircleDot, FaRegPenToSquare } from 'react-icons/fa6';
 
 const refCache = { ref: null, brgy: new Map() };
 const staffLocations = () => (refCache.ref ??= api.get('/ph-locations').then((r) => r.data));
@@ -28,14 +29,31 @@ const EVENT_LABEL = {
   converted: 'Created from the inquiry', sales_assigned: 'Sales assigned',
 };
 
+const SOURCE_LABEL = { gmail: 'Email', walk_in: 'Walk-in', call: 'SMS / call', other: 'Other' };
+const sourceText = (i) => (i ? `${SOURCE_LABEL[i.source] ?? String(i.source ?? '').replace(/_/g, ' ').replace(/^\w/, (c) => c.toUpperCase())} · ${i.submitted_via === 'form' ? 'Inquiry form' : 'Added by staff'}` : null);
+const days = (n) => `${n} day${n === 1 ? '' : 's'}`;
+const btn = 'inline-flex items-center justify-center gap-2 min-h-[42px] px-4 rounded-[10px] border text-[14px] font-bold cursor-pointer no-underline transition-colors';
+const BTN_PRIMARY = `${btn} border-transparent bg-[#6366f1] text-white hover:bg-[#5458e8]`;
+const BTN_OUTLINE = `${btn} border-line bg-surface-subtle text-text hover:bg-hover`;
+const SMALL_OUTLINE = 'inline-flex items-center justify-center min-h-[38px] px-[14px] rounded-[9px] border border-line bg-surface-subtle text-text text-[13.5px] font-bold no-underline hover:bg-hover';
+
+/** The booking links of stages 2 and 6 (Activities & Schedule). */
+function sessionLinks(data, stage) {
+  const type = stage.key === 'training' ? 'training' : 'orientation';
+  return {
+    book: `/activities/older?view=master-schedule&applicant_id=${data.id}&activity_type=${type}&applicant_name=${encodeURIComponent(data.full_name ?? data.name ?? '')}`,
+    focus: `/activities?applicant=${data.id}`,
+  };
+}
+
 export default function ApplicantRecord() {
   const { id } = useParams();
   const { role } = useAuth();
-  const navigate = useNavigate();
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [view, setView] = useState(null);
   const [toast, setToast] = useState('');
+  const [noteOpen, setNoteOpen] = useState(false);
   const load = useCallback(async () => {
     try { const r = await api.get(`/pipeline/applicants/${id}`); setData(r.data); setError(''); return r.data; } catch (e) { setError(firstValidationMessage(e)); return null; }
   }, [id]);
@@ -44,156 +62,250 @@ export default function ApplicantRecord() {
   if (error && !data) return <Notice type="error">{error}</Notice>;
   if (!data) return <LoadingState label="Loading the record…" />;
   const current = data.stages.find((s) => s.state === 'current');
-  const shown = data.stages.find((s) => s.key === view) ?? current ?? data.stages[data.stages.length - 1];
+  const shown = view === 'inquiry' ? null : data.stages.find((s) => s.key === view) ?? current ?? data.stages[data.stages.length - 1];
   const done = (msg) => { setToast(msg); load(); };
   const sub = current?.submission;
   const isSales = role === 'sales';
   const isAdmin = role === 'admin';
   const canEdit = isSales && current && sub?.state !== 'submitted' && !data.closed;
+  // The one main action of the header: book or log the session of stage 2 / 6.
+  const sess = current?.session;
+  const links = current && sessionLinks(data, current);
+  const what = current?.key === 'training' ? 'Training' : 'Orientation';
+  const headerAction = !sess || data.closed ? null
+    : sess.can_log && isSales ? <Link to={links.focus} className={BTN_PRIMARY}><FaClipboardCheck aria-hidden="true" /> Log attendance</Link>
+      : sess.can_book && (isSales || isAdmin) ? <Link to={links.book} className={BTN_PRIMARY}><FaRegCalendarPlus aria-hidden="true" /> Book {what}</Link> : null;
+  const steps = [{ key: 'inquiry', number: 1, short: 'Inquiry', state: 'done' }, ...data.stages];
+  const selected = view === 'inquiry' ? 'inquiry' : shown?.key;
 
   return (
-    <div className="page-container w-full max-w-[1680px] mx-auto box-border px-[clamp(6px,0.7vw,12px)] pt-[4px] pb-[24px] flex flex-col gap-[18px]">
+    <div className="page-container w-full max-w-[1680px] mx-auto box-border px-[clamp(6px,0.7vw,12px)] pt-[4px] pb-[24px] flex flex-col gap-[16px]">
       <SectionTabs set="applicants" />
-      <Link to="/applicants" className="text-[13px] font-semibold text-accent w-max">← Back to Applicants</Link>
+      <Link to="/applicants" className="text-[12.5px] font-semibold text-muted hover:text-text w-max no-underline">← Applicants</Link>
       {toast && <div role="status" className="fixed bottom-5 right-5 z-50 px-4 py-3 rounded-[12px] bg-[#16a34a] text-white text-[14px] font-semibold shadow-xl">{toast}</div>}
 
-      <div className="flex flex-wrap justify-between items-start gap-[14px] p-[20px_22px] border border-line rounded-[16px] bg-panel">
+      <header className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex gap-4 items-center min-w-0">
-          <span aria-hidden="true" className="flex-none w-14 h-14 rounded-[16px] grid place-items-center bg-surface-strong text-[#6366f1] text-[20px] font-extrabold">{data.name.split(' ').map((w) => w[0]).slice(0, 2).join('')}</span>
-          <div className="flex flex-col gap-[5px] min-w-0">
-            <div className="flex flex-wrap items-center gap-[10px]"><h1 className="m-0 text-[24px] font-extrabold text-text">{data.name}</h1>{data.waiting_on && <span>Waiting on <WaitingChip who={data.waiting_on} /></span>}{data.closed && <Chip className="bg-[rgba(248,113,113,.15)] text-[#ef4444]">Closed</Chip>}</div>
-            <span className="text-[13px] text-muted">{data.code} · {data.brand ?? 'No brand yet'} · Handled by {data.sales ?? 'nobody yet'} · Applicant since {fmtDate(data.applicant.created_at)}</span>
+          <span aria-hidden="true" className="flex-none w-14 h-14 rounded-[14px] grid place-items-center border border-line bg-surface-subtle text-text text-[19px] font-extrabold">{data.name.split(' ').map((w) => w[0]).slice(0, 2).join('')}</span>
+          <div className="flex flex-col gap-[4px] min-w-0">
+            <div className="flex flex-wrap items-center gap-[10px]">
+              <h1 className="m-0 text-[26px] leading-tight font-extrabold text-text">{data.name}</h1>
+              {data.waiting_on && <span className="px-[10px] py-[3px] rounded-full border border-line bg-surface-subtle text-[12px] font-semibold text-text-secondary">Waiting on {data.waiting_on}</span>}
+              {data.flag && <span className="px-[10px] py-[3px] rounded-full bg-[rgba(245,158,11,.14)] text-[12px] font-semibold text-[#f59e0b]">{data.flag}</span>}
+              {data.closed && <span className="px-[10px] py-[3px] rounded-full bg-[rgba(239,68,68,.14)] text-[12px] font-semibold text-[#ef4444]">Closed</span>}
+            </div>
+            <span className="text-[13.5px] text-muted">{data.brand ?? 'No brand yet'} · Handled by {data.sales ?? 'nobody yet'} · Applicant since {fmtDate(data.applicant.created_at)}</span>
           </div>
         </div>
-        <div className="flex flex-col items-end gap-1 text-right">
-          <span className="text-[11px] font-extrabold tracking-[.1em] uppercase text-muted">Next action</span>
-          <span className="text-[15px] font-bold text-text max-w-[420px]">{data.next_action}</span>
-          <span className="text-[12px] text-muted">In this stage {data.days_in_stage} day{data.days_in_stage === 1 ? '' : 's'}{data.flag ? ` · ${data.flag}` : ''}</span>
+        <div className="flex gap-2 flex-wrap">
+          {isSales && !data.closed && (
+            <button type="button" aria-expanded={noteOpen} onClick={() => setNoteOpen(!noteOpen)} className={`${BTN_OUTLINE} ${noteOpen ? 'border-[#6366f1]' : ''}`}><FaRegPenToSquare aria-hidden="true" /> Log note</button>
+          )}
+          {headerAction}
         </div>
-      </div>
+      </header>
 
-      <nav aria-label="Stages" className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
-        {[...data.stages, { key: 'active', number: null, label: 'Active franchisee', state: data.stage === 'active' ? 'current' : 'locked' }].map((s) => {
-          const on = shown?.key === s.key;
-          const bar = s.state === 'done' ? '#22c55e' : s.state === 'current' ? '#6366f1' : 'var(--border)';
-          const sub2 = s.state === 'done' ? (s.submission?.older_record ? 'Older record' : `Done${s.submission?.reviewed_at ? ` ${fmtDate(s.submission.reviewed_at)}` : ''}`)
-            : s.state === 'current' ? (s.submission?.state === 'submitted' ? 'In review' : s.submission?.state === 'returned' ? 'Returned' : 'In progress') : 'Locked';
+      <nav aria-label="Stages" className="flex items-center gap-1 overflow-x-auto p-[8px] border border-line rounded-[16px] bg-panel">
+        {steps.map((s) => {
+          const on = selected === s.key;
+          const Icon = s.state === 'done' ? FaCircleCheck : s.state === 'current' ? FaRegCircleDot : FaLock;
+          const tone = s.state === 'done' ? 'text-[#22c55e]' : s.state === 'current' ? 'text-[#a5b4fc]' : 'text-muted';
           return (
-            <button key={s.key} type="button" disabled={s.key === 'active'} onClick={() => setView(s.key)}
-              className={`text-left min-h-[72px] p-[10px_12px] rounded-[12px] border cursor-pointer flex flex-col gap-[6px] ${on ? 'border-[#6366f1] bg-surface-strong' : 'border-line bg-panel'}`}>
-              <span className="h-[5px] rounded-[3px]" style={{ background: bar }} />
-              <span className={`text-[13px] font-bold ${s.state === 'locked' ? 'text-muted' : 'text-text'}`}>{s.number ? `${s.number}. ` : ''}{s.label}</span>
-              <span className={`text-[11.5px] ${s.state === 'done' ? 'text-[#16a34a]' : s.state === 'current' ? 'text-[#6366f1]' : 'text-muted'}`}>{sub2}</span>
+            <button key={s.key} type="button" aria-current={on ? 'step' : undefined} onClick={() => setView(s.key)}
+              title={s.state === 'locked' ? 'Unlocks after the stage before it is approved' : undefined}
+              className={`flex-1 min-w-[118px] h-[40px] px-3 rounded-[10px] border inline-flex items-center justify-center gap-2 text-[12.5px] font-bold whitespace-nowrap cursor-pointer transition-colors
+                ${on ? 'border-[#6366f1] bg-[rgba(99,102,241,.2)] text-text' : 'border-transparent bg-transparent hover:bg-hover'} ${!on && s.state === 'locked' ? 'text-muted' : !on ? 'text-text-secondary' : ''}`}>
+              <Icon aria-hidden="true" className={`flex-none text-[13px] ${on ? 'text-[#c7d2fe]' : tone}`} />{s.number}. {s.short}
             </button>
           );
         })}
       </nav>
 
-      <div className="flex flex-wrap gap-4 items-start">
-        <main className="flex-[999_1_620px] min-w-0 flex flex-col gap-[14px]">
-          {shown && <StageView data={data} stage={shown} role={role} canEdit={canEdit && shown.state === 'current'} onChanged={done} reload={load} />}
+      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_minmax(300px,360px)] gap-4 items-start">
+        <main className="min-w-0 flex flex-col gap-[14px]">
+          {view === 'inquiry' ? <InquiryView data={data} />
+            : shown && <StageView data={data} stage={shown} role={role} canEdit={canEdit && shown.state === 'current'} onChanged={done} reload={load} />}
           {shown?.state === 'current' && isSales && current.key !== 'activation' && <SubmitBar data={data} stage={current} onDone={done} />}
           {shown?.state === 'current' && isAdmin && sub?.state === 'submitted' && <ReviewBox data={data} stage={current} onDone={done} />}
           {shown?.state === 'current' && current.key === 'activation' && <Activation data={data} isAdmin={isAdmin} onDone={done} />}
         </main>
-        <aside aria-label="Applicant details" className="flex-[1_1_340px] max-w-[420px] min-w-0 flex flex-col gap-[14px]">
-          <Card>
-            <SectionTitle>Profile</SectionTitle>
-            {[['Mobile', data.applicant.phone], ['Email', data.applicant.email], ['Lives in', data.applicant.residence], ['Preferred location', data.applicant.preferred],
-              ['Inquiry source', data.inquiry ? `${({ gmail: 'Email', walk_in: 'Walk-in', call: 'SMS / call', other: 'Other' })[data.inquiry.source] ?? String(data.inquiry.source ?? '').replace(/_/g, ' ')}${data.inquiry.submitted_via === 'form' ? ' · via the inquiry form' : ' · added by staff'}` : null],
-              ['Budget', data.inquiry?.budget_range], ['Inquired', fmtDate(data.inquiry?.inquiry_date)]].filter(([, v]) => v).map(([k, v]) => (
-              <div key={k} className="flex justify-between gap-3 text-[13px]"><span className="text-muted">{k}</span><span className="text-right text-text">{v}</span></div>
-            ))}
-          </Card>
-          <Card>
-            <SectionTitle right={data.follow_ups[0] && <span className="text-[11.5px] font-bold text-[#16a34a]">Last contact {fmtDate(data.follow_ups[0].contacted_at)}</span>}>Follow-ups</SectionTitle>
-            {data.follow_ups.slice(0, 4).map((f) => (
-              <div key={f.id} className="flex flex-col gap-[3px] px-3 py-[10px] rounded-[10px] bg-surface-subtle border border-line">
-                <span className="flex justify-between gap-2 text-[12px]"><b className="text-[#0ea5e9]">{CHANNEL_LABEL[f.channel] ?? f.channel} · {OUTCOME_LABEL[f.outcome] ?? f.outcome}</b><span className="text-muted">{fmtDate(f.contacted_at)}</span></span>
-                <span className="text-[12.5px] text-text">{f.notes}</span>
-              </div>
-            ))}
-            {isSales && !data.closed && <ContactLog path={`/applicants/${data.id}/follow-ups`} onSaved={() => done('Contact logged.')} />}
-          </Card>
+        <aside aria-label="Applicant details" className="min-w-0 flex flex-col gap-[14px]">
+          {noteOpen && isSales && !data.closed && (
+            <section className="border border-[#6366f1] rounded-[16px] bg-panel p-[18px_20px] flex flex-col gap-3 animate-[panel-in_.18s_ease-out]">
+              <span className="flex justify-between items-center"><b className="text-[15px] text-text">Log note</b><button type="button" aria-label="Close" onClick={() => setNoteOpen(false)} className="border-0 bg-transparent text-muted text-[18px] cursor-pointer">×</button></span>
+              <ContactLog path={`/applicants/${data.id}/follow-ups`} onSaved={() => { setNoteOpen(false); done('Note logged.'); }} />
+            </section>
+          )}
+          <Profile data={data} />
+          {data.follow_ups.length > 0 && (
+            <section className="border border-line rounded-[16px] bg-panel p-[18px_20px] flex flex-col gap-3">
+              <span className="flex justify-between items-center gap-2"><b className="text-[15px] text-text">Notes</b><span className="text-[12px] text-muted">Last {fmtDate(data.follow_ups[0].contacted_at)}</span></span>
+              {data.follow_ups.slice(0, 3).map((f) => (
+                <div key={f.id} className="flex flex-col gap-[2px] pt-[10px] border-t border-line first-of-type:border-t-0 first-of-type:pt-0">
+                  <span className="flex justify-between gap-2 text-[12px]"><span className="font-semibold text-text-secondary">{CHANNEL_LABEL[f.channel] ?? f.channel} · {OUTCOME_LABEL[f.outcome] ?? f.outcome}</span><span className="text-muted">{fmtDate(f.contacted_at)}</span></span>
+                  {f.notes && <span className="text-[13px] text-text">{f.notes}</span>}
+                </div>
+              ))}
+            </section>
+          )}
           <SignedList data={data} onOpened={load} />
           <HistoryCard items={data.history} />
         </aside>
       </div>
       {error && <Notice type="error">{error}</Notice>}
-      <span className="hidden">{navigate && null}</span>
     </div>
   );
 }
 
-const DESCR = {
-  orientation: 'The applicant attends one Orientation & Tasting session. Sales logs the attendance and the chosen brand in Activities after the session starts; there is no sheet to photograph.',
-  loi_site: 'The applicant e-signs the Letter of Intent on the Applicant link (or signs on paper). Sales fills in the proposed site with 4 photos. Admin reviews both once; the physical site visit happens outside the system.',
-  application: 'The applicant fills in the application form, adds one valid ID and e-signs the franchise agreement on the Applicant link. Nothing is retyped by Sales or Admin.',
-  payment: 'Each required payment is recorded with its OR/AR or reference number and receipt; Admin verifies each one in the Payment Record.',
-  training: 'Crew training is booked in Activities (same brand) and logged by Sales after it starts.',
-  activation: 'Admin creates the branch from the approved site and sends the franchisee an invite. The applicant becomes an Active franchisee when they accept it.',
+/** Right column: the contact details, grouped, label above value. */
+function Profile({ data }) {
+  const a = data.applicant;
+  const groups = [
+    [['Mobile', a.phone, true], ['Email', a.email]],
+    [['Current address', a.residence], ['Preferred location', a.preferred]],
+    [['Inquiry source', sourceText(data.inquiry)], ['Inquired on', data.inquiry?.inquiry_date ? fmtDate(data.inquiry.inquiry_date) : null, true]],
+  ].map((g) => g.filter(([, v]) => v)).filter((g) => g.length);
+  return (
+    <section className="border border-line rounded-[16px] bg-panel p-[20px_22px] flex flex-col gap-4">
+      <span className="flex justify-between items-center gap-2"><b className="text-[16px] text-text">Applicant profile</b><span className="font-mono text-[12px] text-muted tracking-[.04em]">{data.code}</span></span>
+      {groups.map((g, n) => (
+        <div key={n} className={`flex flex-col gap-[14px] ${n ? 'pt-4 border-t border-line' : ''}`}>
+          {g.map(([k, v, mono]) => (
+            <div key={k} className="flex flex-col gap-[3px]"><span className="text-[12px] font-semibold text-muted">{k}</span><span className={`text-[14px] text-text break-words ${mono ? 'font-mono tracking-[.03em]' : ''}`}>{v}</span></div>
+          ))}
+        </div>
+      ))}
+    </section>
+  );
+}
+
+/** Stage 1: how the lead came in (read only). */
+function InquiryView({ data }) {
+  const i = data.inquiry;
+  const rows = i ? [
+    ['Source', sourceText(i)], ['Inquired on', fmtDate(i.inquiry_date ?? i.created_at)], ['Brand of interest', i.brand], ['Budget', i.budget_range],
+    ['Preferred location', i.preferred_text], ['Orientation', i.orientation_preference === 'online' ? 'Online' : i.orientation_preference ? 'Office' : null],
+    ['Endorsed to', i.endorsed_to], ['Message', i.message],
+  ].filter(([, v]) => v) : [];
+  return (
+    <section className="border border-line rounded-[16px] bg-panel flex flex-col">
+      <div className="p-[20px_24px] flex justify-between items-start gap-3">
+        <div className="flex flex-col gap-[6px]"><h2 className="m-0 text-[19px] font-extrabold text-text">1. Inquiry</h2><p className="m-0 text-[13.5px] text-muted">How the lead came in, before it became an applicant.</p></div>
+        <StateChip label="Done" tone="done" />
+      </div>
+      <div className="border-t border-line p-[18px_24px]">
+        {rows.length ? (
+          <ul className="m-0 p-0 list-none border border-line rounded-[12px] divide-y divide-line">
+            {rows.map(([k, v]) => <li key={k} className="flex justify-between gap-4 p-[12px_16px] text-[13.5px]"><span className="text-muted">{k}</span><span className="text-right text-text">{v}</span></li>)}
+          </ul>
+        ) : <p className="m-0 text-[13.5px] text-muted">Added directly as an applicant (older record): no inquiry on file.</p>}
+      </div>
+    </section>
+  );
+}
+
+const STATE_TONE = {
+  done: 'bg-[rgba(34,197,94,.14)] text-[#4ade80]', current: 'bg-[rgba(99,102,241,.18)] text-[#a5b4fc]',
+  review: 'bg-[rgba(245,158,11,.14)] text-[#fbbf24]', returned: 'bg-[rgba(239,68,68,.14)] text-[#f87171]', locked: 'bg-surface-subtle text-muted',
 };
+const StateChip = ({ label, tone }) => <span className={`flex-none px-[11px] py-[4px] rounded-full text-[11.5px] font-bold ${STATE_TONE[tone]}`}>{label}</span>;
+
+const DESCR = {
+  orientation: "Book one orientation session and confirm the applicant's chosen brand after attendance.",
+  loi_site: 'The applicant signs the Letter of Intent; Sales adds the proposed site with 4 photos.',
+  application: 'The applicant fills in the application form, adds a valid ID and signs the agreement.',
+  payment: 'Record each required payment with its receipt; Admin verifies each one.',
+  training: 'Book one crew training (same brand) and log attendance after it starts.',
+  activation: 'Admin creates the branch and invites the franchisee; it is active once accepted.',
+};
+const WHO = { sales: 'Sales', applicant: 'Applicant', admin: 'Admin', system: 'System' };
 
 function StageView({ data, stage, role, canEdit, onChanged, reload }) {
   const sub = stage.submission;
+  const locked = stage.state === 'locked';
+  const chip = stage.state === 'done' ? ['Approved', 'done'] : locked ? ['Locked', 'locked']
+    : sub?.state === 'submitted' ? ['In review', 'review'] : sub?.state === 'returned' ? ['Returned', 'returned'] : ['In progress', 'current'];
+  const ready = stage.items.filter((i) => i.done).length;
+  const firstOpen = stage.items.findIndex((i) => !i.done);
+  const links = (stage.key === 'orientation' || stage.key === 'training') ? sessionLinks(data, stage) : null;
+  const sess = stage.session;
+  const staff = role === 'sales' || role === 'admin';
+  // The action at the right of a checklist row: the session row books or logs; a done row says so.
+  const rowAction = (i) => {
+    if (locked) return null;
+    if (i.done) return <span className="text-[12.5px] font-semibold text-muted">{i.key === 'brand' ? 'Confirmed' : 'Done'}</span>;
+    if (i.key === 'session' && sess && stage.state === 'current' && !data.closed) {
+      if (sess.can_log && role === 'sales') return <Link to={links.focus} className={SMALL_OUTLINE}>Log</Link>;
+      if (sess.can_book && staff) return <Link to={links.book} className={SMALL_OUTLINE}>Schedule</Link>;
+    }
+    return i.by && i.by !== 'sales' ? <span className="text-[12px] text-muted">{WHO[i.by]}</span> : null;
+  };
   return (
     <>
-      <div className="flex flex-wrap justify-between items-baseline gap-2">
-        <h2 className="m-0 text-[19px] font-extrabold text-text">{stage.number ? `${stage.number}. ` : ''}{stage.label}</h2>
-        <span className={`text-[12.5px] font-bold ${stage.state === 'done' ? 'text-[#16a34a]' : stage.state === 'current' ? 'text-[#6366f1]' : 'text-muted'}`}>
-          {stage.state === 'done' ? (sub?.older_record ? 'Older record' : `Approved${sub?.reviewed_by ? ` by ${sub.reviewed_by}` : ''}${sub?.reviewed_at ? ` · ${fmtDate(sub.reviewed_at)}` : ''}`)
-            : stage.state === 'current' ? (sub?.state === 'submitted' ? `Waiting on Admin review · submitted ${fmtDateTime(sub.submitted_at)}` : sub?.state === 'returned' ? 'Returned to Sales' : 'In progress') : 'Unlocks after the stage before it is approved'}
-        </span>
-      </div>
-      <p className="m-0 -mt-[6px] text-[13px] text-muted max-w-[75ch]">{DESCR[stage.key]}</p>
-      {stage.state === 'current' && sub?.state === 'returned' && <Notice type="warning">Returned by {sub.reviewed_by ?? 'Admin'}: {sub.remarks}</Notice>}
-      <Card>
-        <SectionTitle right={<span className="text-[12px] text-muted">{stage.state === 'locked' ? 'What this stage will need' : `${stage.items.filter((i) => i.done).length} of ${stage.items.length} ready`}</span>}>Checklist</SectionTitle>
-        {stage.items.map((i, n) => (
-          <div key={i.key ?? n} className="flex gap-[10px] items-start">
-            <Dot state={stage.state === 'locked' ? 'lock' : i.done ? 'done' : 'now'} />
-            <span className="flex flex-col gap-[2px]"><span className="text-[13.5px] font-bold text-text">{i.label}</span>{i.detail && <span className="text-[12px] text-muted">{i.detail}</span>}</span>
+      <section className="border border-line rounded-[16px] bg-panel flex flex-col">
+        <div className="p-[20px_24px] flex justify-between items-start gap-3">
+          <div className="flex flex-col gap-[6px] min-w-0">
+            <h2 className="m-0 text-[19px] font-extrabold text-text">{stage.number ? `${stage.number}. ` : ''}{stage.label}</h2>
+            <p className="m-0 text-[13.5px] text-muted max-w-[62ch]">{DESCR[stage.key]}</p>
+            {stage.state === 'done' && sub?.reviewed_at && <span className="text-[12px] text-muted">{sub.older_record ? 'Older record' : `Approved${sub.reviewed_by ? ` by ${sub.reviewed_by}` : ''} · ${fmtDate(sub.reviewed_at)}`}</span>}
           </div>
-        ))}
-      </Card>
-      {stage.key === 'orientation' && stage.state === 'current' && <SessionCard data={data} stage={stage} what="Orientation & Tasting" />}
-      {stage.key === 'loi_site' && stage.state !== 'locked' && <LoiSite data={data} canEdit={canEdit} role={role} onChanged={onChanged} reload={reload} />}
-      {stage.key === 'application' && stage.state !== 'locked' && <Application data={data} canEdit={canEdit} onChanged={onChanged} />}
-      {stage.key === 'payment' && stage.state !== 'locked' && <PaymentStage applicantId={data.id} active={stage.state === 'current'} onChanged={reload} />}
-      {stage.key === 'training' && stage.state === 'current' && <SessionCard data={data} stage={stage} what="Crew training" />}
+          <StateChip label={chip[0]} tone={chip[1]} />
+        </div>
+        <div className="border-t border-line p-[18px_24px] flex flex-col gap-3">
+          {stage.state === 'current' && sub?.state === 'returned' && <Notice type="warning">Returned by {sub.reviewed_by ?? 'Admin'}: {sub.remarks}</Notice>}
+          <span className="flex justify-between items-center gap-2">
+            <b className="text-[14.5px] text-text">{locked ? 'What this stage will need' : 'Stage checklist'}</b>
+            {!locked && <span className="text-[12px] font-semibold text-muted">{ready} of {stage.items.length} ready</span>}
+          </span>
+          <ul className="m-0 p-0 list-none border border-line rounded-[12px] divide-y divide-line">
+            {stage.items.map((i, n) => {
+              const Icon = locked ? FaLock : i.done ? FaCircleCheck : FaRegCircle;
+              const detail = [i.detail, stage.state === 'current' && n === firstOpen ? `In this stage ${days(data.days_in_stage)}` : ''].filter(Boolean).join(' · ');
+              return (
+                <li key={i.key ?? n} className="flex items-center gap-[14px] p-[14px_16px]">
+                  <Icon aria-hidden="true" className={`flex-none text-[17px] ${i.done && !locked ? 'text-[#22c55e]' : 'text-muted'}`} />
+                  <span className="flex-1 min-w-0 flex flex-col gap-[3px]"><span className={`text-[14px] font-bold ${locked ? 'text-muted' : 'text-text'}`}>{i.label}</span>{detail && <span className="text-[12.5px] text-muted">{detail}</span>}</span>
+                  {rowAction(i)}
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      </section>
+      {stage.key === 'orientation' && stage.state === 'current' && <SessionCard data={data} stage={stage} role={role} what="Orientation" />}
+      {stage.key === 'loi_site' && !locked && <LoiSite data={data} canEdit={canEdit} role={role} onChanged={onChanged} reload={reload} />}
+      {stage.key === 'application' && !locked && <Application data={data} canEdit={canEdit} onChanged={onChanged} />}
+      {stage.key === 'payment' && !locked && <PaymentStage applicantId={data.id} active={stage.state === 'current'} onChanged={reload} />}
+      {stage.key === 'training' && stage.state === 'current' && <SessionCard data={data} stage={stage} role={role} what="Training" />}
     </>
   );
 }
 
-/** The Session card of stages 2 and 6. One open booking at a time: "Book in the Master schedule" shows
- * only when nothing is booked yet or the last booking was logged Did Not Attend; "Log attendance" only
- * once the session has started (it opens Activities on this applicant alone). */
-function SessionCard({ data, stage, what }) {
+/** Stage 2 / 6 session, one line: what is booked and the way to Activities. Booking itself is the header
+ * button / the checklist's Schedule (only when nothing is open or the last one was Did Not Attend). */
+function SessionCard({ data, stage, role, what }) {
   const s = stage.session ?? { status: 'Not booked', can_book: true, can_log: false };
-  const type = stage.key === 'training' ? 'training' : 'orientation';
-  const book = `/activities/older?view=master-schedule&applicant_id=${data.id}&activity_type=${type}&applicant_name=${encodeURIComponent(data.full_name ?? '')}`;
-  const focus = `/activities?applicant=${data.id}`;
+  const { focus } = sessionLinks(data, stage);
   const at = s.starts_at ? fmtDateTime(s.starts_at) : '';
   const note = {
-    'Not booked': `No ${what} booking yet.`,
-    'Did Not Attend': `Logged Did Not Attend${at ? ` (${at})` : ''}. Book a new date.`,
-    'Awaiting approval': `Booked for ${at}, waiting for Admin to approve it. A new booking opens only if it is logged Did Not Attend.`,
-    Scheduled: `Booked for ${at}. Attendance can be logged once it starts; move it with Adjust schedule in Activities.`,
-    'In session': `In session now (${at}). Log attendance when it ends.`,
-    'Needs log': `Ended (${at}): log attendance within 1 hour after the end.`,
-    'Log overdue': `More than 1 hour after the end (${at}): log Did Not Attend, then adjust the schedule.`,
-    'Waiting for Admin': `Attendance logged (${at}); Admin verifies it in the stage review.`,
-    Verified: `Attendance verified (${at}).`,
+    'Not booked': 'No session scheduled yet. Book a slot in Activities to track attendance.',
+    'Did Not Attend': `Did Not Attend (${at}). Book a new date.`,
+    'Awaiting approval': `${at} · waiting for Admin to approve the booking.`,
+    Scheduled: `${at} · attendance opens when it starts.`,
+    'In session': `In session now · ${at}.`,
+    'Needs log': `Ended ${at} · log attendance within 1 hour.`,
+    'Log overdue': `${at} · overdue: log Did Not Attend, then adjust.`,
+    'Waiting for Admin': `Attended ${at} · Admin verifies it.`,
+    Verified: `Attended ${at} · verified.`,
   }[s.status] ?? '';
   return (
-    <Card><SectionTitle right={<span className="text-[12px] font-bold text-muted">{s.status}</span>}>Session</SectionTitle>
-      <p className="m-0 text-[13px] text-muted">{note}</p>
-      <span className="flex gap-2 flex-wrap">
-        {s.can_log && <Link to={focus}><Button variant="primary">Log attendance</Button></Link>}
-        {!s.can_log && s.id && !s.can_book && <Link to={focus}><Button variant="outline">View in Activities</Button></Link>}
-        {s.can_book && <Link to={book}><Button variant={s.status === 'Did Not Attend' || !s.id ? 'primary' : 'outline'}>Book in the Master schedule</Button></Link>}
-      </span>
-    </Card>
+    <section className="border border-line rounded-[16px] bg-panel p-[18px_22px] flex flex-wrap items-center gap-4">
+      <span aria-hidden="true" className="flex-none w-10 h-10 rounded-[10px] border border-line bg-surface-subtle grid place-items-center text-text-secondary"><FaRegCalendar /></span>
+      <span className="flex-[1_1_260px] min-w-0 flex flex-col gap-[3px]"><b className="text-[15px] text-text">{what} session</b><span className="text-[13px] text-muted">{note}</span></span>
+      {s.can_log && role === 'sales'
+        ? <Link to={focus} className={`${SMALL_OUTLINE} !bg-[#6366f1] !border-transparent !text-white`}>Log attendance</Link>
+        : <Link to={focus} className={SMALL_OUTLINE}>Open Activities</Link>}
+    </section>
   );
 }
 
