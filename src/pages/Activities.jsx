@@ -368,7 +368,7 @@ function ActivityFormFields({ form, setForm, applicants, highlightApplicant, blo
         />
       )}
 
-      {liveOn && (
+      {liveOn && form.activity_type !== 'training' && ( // Crew training: one applicant per session, nothing to join
         <SessionsPanel
           applicantId={form.applicant_id}
           applicantName={applicantName}

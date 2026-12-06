@@ -85,7 +85,7 @@ export default function InquiriesBoard() {
       {/* Metric cards on the left; Marketing's two actions on the same row, to the right. */}
       <div className="flex flex-wrap items-center justify-between gap-[10px]">
         <section aria-label="Inquiry summary" className="flex flex-wrap gap-[10px]">
-          {queues.map((x) => <MetricCard key={x.key} icon={x.icon} label={x.label} count={x.count} color={x.color} hint={x.hint} on={filter === x.key} onClick={() => setFilter(filter === x.key ? '' : x.key)} />)}
+          {queues.map((x) => <MetricCard quiet key={x.key} icon={x.icon} label={x.label} count={x.count} color={x.color} hint={x.hint} on={filter === x.key} onClick={() => setFilter(filter === x.key ? '' : x.key)} />)}
         </section>
         <div className="flex gap-2 flex-wrap items-center ml-auto">
           {role === 'marketing' && <Button variant="outline" onClick={() => setAdding(true)}>Add walk-in or call</Button>}

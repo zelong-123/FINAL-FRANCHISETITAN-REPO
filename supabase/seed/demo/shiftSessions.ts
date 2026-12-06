@@ -41,3 +41,18 @@ export async function shiftOpenSessions(db: Db, keep: string[] = ['Wendy Chua'])
   }
   return { weeks, activities: acts.length, sessions: sessions.length };
 }
+
+/** Rows inserted the older way get "entered this stage" = the moment of insert (the stage trigger), so a
+ * demo applicant converted in November showed "0 d" in its stage while already Overdue. Such rows (no
+ * "stage_entered" event: never moved by the redesigned flow) take their last status change instead,
+ * or the day the applicant was created. */
+export async function fixStageDates(db: Db) {
+  const rows = await db.query(
+    `update applicants a set stage_entered_at = least(a.stage_entered_at, coalesce(
+        (select max(coalesce(h.changed_at, h.created_at)) from applicant_stage_histories h where h.applicant_id = a.id and h.to_stage is distinct from h.from_stage), a.created_at))
+     where a.stage_entered_at > a.created_at + interval '1 hour'
+       and not exists (select 1 from applicant_stage_histories h where h.applicant_id = a.id and h.event = 'stage_entered')
+     returning a.id`,
+  );
+  return rows.length;
+}

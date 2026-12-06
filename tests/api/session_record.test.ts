@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ADMIN, SALES, setup } from '../support/harness.ts';
 import { sessionActions, sessionStatus } from '../../supabase/functions/api/services/redesign/stages.ts';
-import { shiftOpenSessions } from '../../supabase/seed/demo/shiftSessions.ts';
+import { fixStageDates, shiftOpenSessions } from '../../supabase/seed/demo/shiftSessions.ts';
 
 const { pg, call, login } = await setup();
 const admin = await login(ADMIN);
@@ -97,4 +97,17 @@ test('demo: past open sessions move ahead by whole weeks; logged ones and the ke
   assert.equal(new Date(after.ends_at).getTime() - new Date(after.starts_at).getTime(), 2 * H);
   assert.equal(new Date((await q(`select starts_at from activity_schedules where id = $1`, [logged]))[0].starts_at).getTime(), old, 'logged: unchanged');
   assert.ok(new Date((await q(`select starts_at from activity_schedules where id = $1`, [kept]))[0].starts_at).getTime() < Date.now(), 'kept example: unchanged');
+});
+
+test('demo: days in stage of older-way rows count from their creation, not from the seeding moment', async () => {
+  const [a] = await q(`insert into applicants (full_name, status, preferred_brand_id, application_date, assigned_sales_user_id, created_at) values ('Old Way', 'scheduled', $1, '2026-01-01', $2, now() - interval '20 days') returning id, stage, stage_entered_at`, [brand.id, salesUser.id]);
+  assert.equal(a.stage, 'orientation');
+  assert.ok(Date.now() - new Date(a.stage_entered_at).getTime() < 60_000, 'the trigger stamps the insert time');
+  const id = await person('Moved Properly');
+  await q(`insert into applicant_stage_histories (applicant_id, from_stage, to_stage, changed_at, event) values ($1, 'orientation', 'orientation', now(), 'stage_entered')`, [id]);
+  const [before] = await q(`select stage_entered_at from applicants where id = $1`, [id]);
+  assert.ok(await fixStageDates(db) >= 1);
+  const [after] = await q(`select stage_entered_at from applicants where id = $1`, [a.id]);
+  assert.ok(Date.now() - new Date(after.stage_entered_at).getTime() > 19 * 24 * H, 'now counted from creation');
+  assert.equal(new Date((await q(`select stage_entered_at from applicants where id = $1`, [id]))[0].stage_entered_at).getTime(), new Date(before.stage_entered_at).getTime(), 'moved by the flow: unchanged');
 });

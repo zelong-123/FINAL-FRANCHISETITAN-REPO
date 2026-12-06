@@ -20,15 +20,18 @@ export function Button({ variant = 'outline', className = '', busy = false, chil
   );
 }
 
+/** Role colours, the same as each role's profile icon (lib/roleTheme.js), as text only:
+ * Sales green, Admin purple, Marketing red; the applicant is not a system role (plain text). */
 export const WHO_STYLE = {
-  Admin: 'bg-[rgba(99,102,241,.16)] text-[#6366f1]',
-  Sales: 'bg-[rgba(56,189,248,.15)] text-[#0ea5e9]',
-  Applicant: 'bg-[rgba(148,163,184,.18)] text-muted',
+  Admin: 'text-[#8b8cff]',
+  Sales: 'text-[#3ccf7e]',
+  Marketing: 'text-[#f2676b]',
+  Applicant: 'text-text-secondary',
 };
 export function Chip({ children, className = '' }) {
   return <span className={`inline-flex items-center px-[9px] py-[3px] rounded-[6px] text-[11.5px] font-bold whitespace-nowrap ${className}`}>{children}</span>;
 }
-export const WaitingChip = ({ who }) => (who ? <Chip className={WHO_STYLE[who]}>{who}</Chip> : <Chip className="bg-surface-subtle text-muted">—</Chip>);
+export const WaitingChip = ({ who }) => <span className={`text-[13px] font-bold whitespace-nowrap ${who ? WHO_STYLE[who] ?? 'text-text' : 'text-muted'}`}>{who ?? '—'}</span>;
 
 /** 7 short bars: done green, current indigo, rest grey. */
 export function StageBar({ index, total = 7, height = 5 }) {
@@ -181,7 +184,7 @@ export function MetricCard({ icon: Icon, label, count, color, hint, on = false, 
     <button type="button" onClick={onClick} aria-pressed={on} title={hint ? `${hint}${on ? ' — click to clear the filter' : ''}` : undefined}
       className={`relative isolate overflow-hidden flex items-center gap-3 min-w-[190px] p-[9px_14px] border rounded-[6px] bg-panel text-left cursor-pointer transition-[border-color,box-shadow] duration-150 hover:border-[#6366f1] after:content-[''] after:absolute after:-top-[34px] after:-right-[34px] after:w-[84px] after:h-[84px] after:rounded-full after:[background:radial-gradient(circle_at_30%_30%,_color-mix(in_srgb,_var(--tile-tone)_12%,_transparent),_color-mix(in_srgb,_var(--tile-tone)_3%,_transparent)_70%)] after:-z-10 ${on ? 'border-[#6366f1] shadow-[0_0_0_3px_rgba(99,102,241,.18)]' : 'border-line'}`}
       style={{ '--tile-tone': color }}>
-      <span aria-hidden="true" className={`flex-none grid place-items-center rounded-[6px] ${quiet ? 'w-[30px] h-[30px] text-[13px]' : 'w-[34px] h-[34px] text-[15px]'}`} style={{ color, background: `color-mix(in srgb, ${color} 12%, transparent)` }}>{Icon && <Icon />}</span>
+      <span aria-hidden="true" className={`flex-none grid place-items-center rounded-[6px] ${quiet ? 'w-[22px] h-[22px] text-[14px]' : 'w-[34px] h-[34px] text-[15px]'}`} style={{ color }}>{Icon && <Icon />}</span>
       <span className="flex flex-col min-w-0">
         <span className="text-text-secondary text-[12px] font-semibold whitespace-nowrap">{label}</span>
         <strong className={`text-[20px] font-extrabold leading-[1.1] tabular-nums ${quiet ? 'text-text' : ''}`} style={quiet ? undefined : { color }}>{count}</strong>
