@@ -21,9 +21,12 @@ export async function fieldsFor(db: Db, a: Row, kind: string, version: number): 
   const [brand] = a.preferred_brand_id ? await db.query(`select name from brands where id = $1`, [a.preferred_brand_id]) : [];
   const payments = (await requiredItems(db, a.id).catch(() => [] as Row[])).map((r) => r.label ?? r.name ?? r.item).filter(Boolean);
   const residence = a.residence_location ?? null;
+  // The application (stage 3) now comes before the LOI: its home address fills in the city when the record has none.
+  const [form] = await db.query(`select data from application_forms where applicant_id = $1`, [a.id]);
+  const home = String(form?.data?.sections?.contact?.home_address ?? '').trim();
   return {
     applicant_name: a.full_name,
-    applicant_city: [residence?.city, residence?.province].filter(Boolean).join(', ') || 'my city of residence',
+    applicant_city: [residence?.city, residence?.province].filter(Boolean).join(', ') || home || 'my city of residence',
     brand: brand?.name ?? 'the chosen brand',
     site_address: formatLocation(a.site?.location) ?? 'the proposed site to be confirmed',
     signed_date: dateText(new Date()),
@@ -68,7 +71,7 @@ export const FORM_SECTIONS = [
   { key: 'personal', label: 'Personal details' },
   { key: 'contact', label: 'Contact' },
   { key: 'valid_id', label: 'Valid ID' },
-  { key: 'site', label: 'Proposed site' },
+  { key: 'site', label: 'Preferred location' },
   { key: 'experience', label: 'Business experience' },
   { key: 'funds', label: 'Source of funds' },
   { key: 'ownership', label: 'Ownership type' },
@@ -98,7 +101,7 @@ export function cleanSection(key: string, input: Row): Row {
       return { mobile: phone, viber: Boolean(input.viber), home_address: need('home_address', str(input.home_address, 255), 'your home address (street, barangay, city)', 8) };
     }
     case 'valid_id': return { done: true };
-    case 'site': return { confirmed: Boolean(input.confirmed) || fail(`${key}.confirmed`, 'Confirm the proposed site.') };
+    case 'site': return { confirmed: Boolean(input.confirmed) || fail(`${key}.confirmed`, 'Confirm your preferred location.') };
     case 'experience': return {
       has_business: Boolean(input.has_business),
       business: str(input.business, 255),
@@ -135,7 +138,7 @@ export function applicationText(a: Row, data: Row, id: Row | null, declaration: 
     `Personal: birthdate ${s.personal?.birthdate ?? ''}; civil status ${s.personal?.civil_status ?? ''}; nationality ${s.personal?.nationality ?? ''}; occupation ${s.personal?.occupation ?? ''}`,
     `Contact: ${s.contact?.mobile ?? ''}${s.contact?.viber ? ' (Viber)' : ''}; ${a.email ?? ''}; home address ${s.contact?.home_address ?? ''}`,
     `Valid ID: ${id ? `${id.id_type} ${id.id_number} (${id.source === 'qr' ? 'read from the QR' : 'typed'})` : ''}`,
-    `Proposed site: ${formatLocation(a.site?.location) ?? ''} — confirmed`,
+    `Preferred location: ${formatLocation(a.preferred_location) ?? formatLocation(a.site?.location) ?? ''} — confirmed`,
     `Business experience: ${s.experience?.has_business ? `${s.experience.business}, ${s.experience.years} years` : 'none'}; franchised before: ${s.experience?.franchised_before ? 'yes' : 'no'}`,
     `Source of funds: ${(s.funds?.sources ?? []).join(', ')}${s.funds?.note ? ` (${s.funds.note})` : ''}`,
     `Ownership: ${s.ownership?.type ?? ''}${(s.ownership?.partners ?? []).length ? ` — ${(s.ownership.partners as Row[]).map((p) => `${p.name}${p.share ? ` ${p.share}` : ''}`).join(', ')}` : ''}`,

@@ -111,40 +111,89 @@ export async function seedRedesignDemo(db: Db, api: Api, { tokenFor, origin = 'h
   const wendy = await applicant('Wendy', 'Chua', 'GoDo', 'Calamba City', 'Real', '09171230013');
   await session(wendy, 'orientation', 30);
 
-  // LOI & Site: one just opened (empty), one waiting for Admin, one with the link sent.
+  // Admin opens every file of the stage under review (ID photo, site photos, paper LOI, signed documents).
+  const openAll = async (a: { id: number }) => {
+    const [row] = await q(`select site from applicants where id = $1`, [a.id]);
+    const docs = [
+      ...Object.values(row?.site?.photos ?? {}),
+      ...(await q(`select document_id from applicant_ids where applicant_id = $1 and document_id is not null`, [a.id])).map((r: any) => r.document_id),
+    ];
+    for (const d of docs) await call('GET', `/applicants/${a.id}/documents/${d}/download`, admin).catch(() => null);
+    for (const d of await q(`select id from signed_documents where applicant_id = $1`, [a.id])) await call('GET', `/pipeline/applicants/${a.id}/signed/${d.id}`, admin);
+  };
+  const SECTIONS = (a: { mobile: string; home: string }) => ({
+    personal: { birthdate: '1990-06-02', civil_status: 'Married', nationality: 'Filipino', occupation: 'Store owner' },
+    contact: { mobile: a.mobile, viber: true, home_address: a.home }, valid_id: {}, site: { confirmed: true },
+    experience: { has_business: true, business: 'Sari-sari store', years: 6, franchised_before: false }, funds: { sources: ['Savings', 'Business income'] },
+    ownership: { type: 'Sole proprietor' },
+    references: { people: [{ name: 'Maria Santos', relation: 'Former employer', mobile: '09171112222' }, { name: 'Jose Reyes', relation: 'Business partner', mobile: '09173334444' }] },
+    declaration: { agreed: true },
+  });
+  // Stage 3 on the Applicant link: the valid ID (typed passport, or the PhilSys QR) and the form sections.
+  const fillApplication = async (a: { id: number; email: string }, mobile: string, home: string, { qr = null as any, keys = null as string[] | null, sign = true } = {}) => {
+    const { token, s } = await openLink(a);
+    const idForm = new FormData();
+    if (qr) idForm.set('qr_text', JSON.stringify(qr));
+    else {
+      const [p] = await q(`select full_name from applicants where id = $1`, [a.id]);
+      const [first, ...rest] = String(p.full_name).split(' ');
+      idForm.set('id_type', 'Passport'); idForm.set('id_number', `P${String(a.id).padStart(7, '0')}A`);
+      idForm.set('first_name', first); idForm.set('last_name', rest.join(' ')); idForm.set('birthdate', '1990-06-02');
+    }
+    idForm.set('file', new File([PHOTO], 'valid-id.png', { type: 'image/png' }));
+    await call('POST', `/public/links/${token}/id`, undefined, idForm, { 'x-link-session': s });
+    for (const [k, v] of Object.entries(SECTIONS({ mobile, home }))) {
+      if (keys && !keys.includes(k)) continue;
+      await call('PUT', `/public/links/${token}/application/${k}`, undefined, v, { 'x-link-session': s });
+    }
+    if (sign && !keys) await call('POST', `/public/links/${token}/application/sign`, undefined, { signature: SIGNATURE }, { 'x-link-session': s });
+  };
+  const applicationDone = async (a: { id: number; email: string }, mobile: string, home: string) => {
+    await fillApplication(a, mobile, home);
+    await call('POST', `/pipeline/applicants/${a.id}/submit`, sales);
+    await openAll(a);
+    await call('POST', `/pipeline/applicants/${a.id}/review`, admin, { decision: 'approve' });
+  };
+
+  // 3. Application: one with the link just sent; one half done (ID read from the PhilSys QR);
+  //    one complete and waiting for Admin.
+  const nina = await applicant('Nina', 'Valdez', 'La Pasta', 'Santa Rosa City', 'Balibago', '09171230023');
+  await orientationDone(nina);
+  await call('POST', `/pipeline/applicants/${nina.id}/links`, sales, { origin });
+  const irene = await applicant('Irene', 'Bernardo', 'La Pasta', 'Santa Rosa City', 'Tagapo', '09171230031');
+  await orientationDone(irene);
+  await fillApplication(irene, '09171230031', 'Brgy. Tagapo, Santa Rosa City, Laguna', {
+    qr: { bd: '1990-06-02', iss: 'national-id.gov.ph', n_f: 'IRENE', n_l: 'BERNARDO', n_m: 'CRUZ', pcn: '4567890123456789', s: 'Female' },
+    keys: ['personal', 'contact', 'valid_id', 'site', 'experience', 'funds'],
+  });
   const xavier = await applicant('Xavier', 'Jimenez', 'Kkopi', 'Cabuyao City', 'Pulo', '09171230021');
   await orientationDone(xavier);
-  await call('POST', `/pipeline/applicants/${xavier.id}/links`, sales, { origin });
-  await site(xavier, 2);
+  await fillApplication(xavier, '09171230021', 'Brgy. Pulo, Cabuyao City, Laguna');
+  await call('POST', `/pipeline/applicants/${xavier.id}/submit`, sales);
+
+  // 4. LOI & Site: one with the LOI link sent and 2 of 4 photos; one complete and waiting for Admin.
+  const ramon = await applicant('Ramon', 'Aquino', 'Kkopi', 'Cabuyao City', 'Pulo', '09171230024');
+  await orientationDone(ramon);
+  await applicationDone(ramon, '09171230024', 'Brgy. Pulo, Cabuyao City, Laguna');
+  await call('POST', `/pipeline/applicants/${ramon.id}/links`, sales, { origin });
+  await site(ramon, 2);
   const zaldy = await applicant('Zaldy', 'Ferrer', 'GoDo', 'Biñan City', 'Canlalay', '09171230022');
   await orientationDone(zaldy);
+  await applicationDone(zaldy, '09171230022', 'Brgy. Canlalay, Biñan City, Laguna');
   await site(zaldy);
   await signLoi(zaldy);
   await call('POST', `/pipeline/applicants/${zaldy.id}/submit`, sales);
-  const nina = await applicant('Nina', 'Valdez', 'La Pasta', 'Santa Rosa City', 'Balibago', '09171230023');
-  await orientationDone(nina);
 
-  // Application & Contract: link opened, ID read from the QR, form half done.
-  const irene = await applicant('Irene', 'Bernardo', 'La Pasta', 'Santa Rosa City', 'Tagapo', '09171230031');
-  await orientationDone(irene);
-  await site(irene);
-  await signLoi(irene);
-  await call('POST', `/pipeline/applicants/${irene.id}/submit`, sales);
-  for (const p of (await q(`select (site -> 'photos') as p from applicants where id = $1`, [irene.id]))[0].p ? Object.values((await q(`select site -> 'photos' as p from applicants where id = $1`, [irene.id]))[0].p) : []) {
-    await call('GET', `/applicants/${irene.id}/documents/${p}/download`, admin).catch(() => null);
-  }
-  for (const d of await q(`select id from signed_documents where applicant_id = $1`, [irene.id])) await call('GET', `/pipeline/applicants/${irene.id}/signed/${d.id}`, admin);
-  await call('POST', `/pipeline/applicants/${irene.id}/review`, admin, { decision: 'approve', site_visited: 'yes', site_visited_on: new Date().toISOString().slice(0, 10) });
-  const { token, s } = await openLink(irene);
-  const idForm = new FormData();
-  idForm.set('qr_text', JSON.stringify({ bd: '1990-06-02', iss: 'national-id.gov.ph', n_f: 'IRENE', n_l: 'BERNARDO', n_m: 'CRUZ', pcn: '4567890123456789', s: 'Female' }));
-  idForm.set('file', new File([PHOTO], 'philsys.png', { type: 'image/png' }));
-  await call('POST', `/public/links/${token}/id`, undefined, idForm, { 'x-link-session': s });
-  for (const [k, v] of Object.entries({
-    personal: { birthdate: '1990-06-02', civil_status: 'Married', nationality: 'Filipino', occupation: 'Bakery owner' },
-    contact: { mobile: '09171230031', viber: true, home_address: 'Brgy. Tagapo, Santa Rosa City, Laguna' }, valid_id: {}, site: { confirmed: true },
-    experience: { has_business: true, business: 'Home bakery', years: 6, franchised_before: false }, funds: { sources: ['Savings', 'Business income'] },
-  })) await call('PUT', `/public/links/${token}/application/${k}`, undefined, v, { 'x-link-session': s });
+  // 5. Agreement & Payment: the site approved, the agreement link sent (not signed yet).
+  const liza = await applicant('Liza', 'Ramos', 'Daily Dash', 'Santa Rosa City', 'Tagapo', '09171230032');
+  await orientationDone(liza);
+  await applicationDone(liza, '09171230032', 'Brgy. Tagapo, Santa Rosa City, Laguna');
+  await site(liza);
+  await signLoi(liza);
+  await call('POST', `/pipeline/applicants/${liza.id}/submit`, sales);
+  await openAll(liza);
+  await call('POST', `/pipeline/applicants/${liza.id}/review`, admin, { decision: 'approve', site_visited: 'yes', site_visited_on: new Date().toISOString().slice(0, 10) });
+  await call('POST', `/pipeline/applicants/${liza.id}/links`, sales, { origin });
 
-  return { inquiries: 5, applicants: 8 };
+  return { inquiries: 5, applicants: 10 };
 }

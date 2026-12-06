@@ -113,9 +113,9 @@ redesignRoutes.get('/pipeline/applicants', staff, async (c) => {
 
 const describeLocked: Record<string, string[]> = {
   orientation: ['Orientation & Tasting booked in Scheduling', 'Attendance and chosen brand logged by Sales'],
+  application: ['Application form filled in and e-signed by the applicant', 'One valid ID (PhilSys QR read automatically)'],
   loi_site: ['Signed Letter of Intent (e-sign link or paper copy)', 'Proposed site: PSGC address, type, floor area, 4 photos'],
-  application: ['Application form filled in and e-signed by the applicant', 'One valid ID (PhilSys QR read automatically)', 'Franchise agreement e-signed'],
-  payment: ['Each required payment recorded with OR/AR or reference number and receipt', 'Admin verifies each payment'],
+  payment: ['Franchise agreement e-signed by the applicant', 'Each required payment recorded with OR/AR or reference number and receipt, verified by Admin'],
   training: ['Crew training booked, attended and logged'],
   activation: ['Branch created from the approved site', 'Franchisee invite accepted'],
 };
@@ -130,8 +130,10 @@ redesignRoutes.get('/pipeline/applicants/:applicant', staff, async (c) => {
   const stages = [];
   for (const s of STAGES.filter((x) => x !== 'active')) {
     const idx = STAGES.indexOf(s);
-    const state = idx < STAGES.indexOf(current) ? 'done' : s === current ? 'current' : 'locked';
     const sub = await submissionOf(db, a.id, s);
+    // Done: passed (an earlier stage) or approved: a later stage approved under the earlier order
+    // (LOI & Site before Application) also shows as done.
+    const state = s === current ? 'current' : idx < STAGES.indexOf(current) || sub?.state === 'approved' ? 'done' : 'locked';
     stages.push({
       key: s, ...STAGE_INFO[s], state, submission: sub,
       items: state === 'locked' ? describeLocked[s].map((label) => ({ label, done: false, detail: '' })) : await checklist(db, a, s),
@@ -279,7 +281,8 @@ redesignRoutes.post('/pipeline/applicants/:applicant/links', staff, async (c) =>
   editable(a);
   await assertAssignedSales(c, a);
   const stage = stageOf(a);
-  if (!['loi_site', 'application'].includes(stage)) fail('stage', 'Applicant links are for the LOI & Site and Application & Contract stages.');
+  if (!['application', 'loi_site', 'payment'].includes(stage)) fail('stage', 'Applicant links are for the Application, LOI & Site, and Agreement & Payment stages.');
+  if (stage === 'payment' && (await latestSigned(db, a.id, 'agreement'))) fail('stage', 'The franchise agreement is already signed.');
   if (!a.email) fail('email', 'The applicant has no email. Add it to the applicant first.');
   const [settings] = await db.query(`select link_expiry_days from pipeline_settings where id = 1`);
   const days = Number(settings?.link_expiry_days ?? 7);
@@ -290,10 +293,10 @@ redesignRoutes.post('/pipeline/applicants/:applicant/links', staff, async (c) =>
     [a.id, stage, hash, a.email, expires, c.get('user').id]);
   const origin = String((await readInput(c)).origin ?? c.req.header('origin') ?? '').replace(/\/+$/, '');
   const url = `${origin}/link/${token}`;
-  const what = stage === 'loi_site' ? 'sign your Letter of Intent' : 'fill in your application form, add your valid ID and sign the franchise agreement';
+  const what = { loi_site: 'sign your Letter of Intent', application: 'fill in your application form and add your valid ID', payment: 'sign your franchise agreement' }[stage as 'loi_site' | 'application' | 'payment'];
   await sendEmail(db, {
     to: a.email, kind: 'applicant_link', related_type: 'applicant', related_id: a.id,
-    subject: `Franchise Titan: ${stage === 'loi_site' ? 'sign your Letter of Intent' : 'your application form'}`,
+    subject: `Franchise Titan: ${{ loi_site: 'sign your Letter of Intent', application: 'your application form', payment: 'sign your franchise agreement' }[stage as 'loi_site' | 'application' | 'payment']}`,
     body: `Hi ${a.full_name},\n\nPlease open this private link to ${what}:\n${url}\n\nWhen you open it we email you a 6-digit code. The link expires on ${expires.toDateString()}.\nNo account or password is needed.\n\nFranchise Titan`,
   });
   await audit(c, db, 'applicant.link_sent', { type: APPLICANT_MODEL, id: a.id }, null, { stage, email: a.email, expires_at: expires.toISOString() });

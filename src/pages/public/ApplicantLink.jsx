@@ -1,6 +1,6 @@
 // What the applicant sees on the Applicant link (no account): a code emailed to them, then only the
-// current stage's tasks — sign the LOI (stage 3), or the application form, valid ID and franchise
-// agreement (stage 4). Works on phone and computer. Canvas: "Applicant link".
+// current stage's tasks — the application form and valid ID (stage 3), the LOI (stage 4) or the franchise
+// agreement (stage 5). Works on phone and computer. Canvas: "Applicant link".
 import React, { useCallback, useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { PublicShell } from './InquireForm';
@@ -174,7 +174,7 @@ function ApplicationForm({ call, start, back }) {
     <div className={box}>
       <button type="button" className="self-start bg-transparent border-0 text-[#4f46e5] text-[13px] font-semibold cursor-pointer p-0" onClick={back}>← Back</button>
       <h1 className="m-0 text-[22px] font-extrabold">Application form · {count} of 9</h1>
-      <p className="m-0 text-[13.5px] text-[#5b6278]">Your name, contact and site are already filled in from earlier steps. Saved as you go.</p>
+      <p className="m-0 text-[13.5px] text-[#5b6278]">Your name, contact and preferred location are already filled in from earlier steps. Saved as you go.</p>
       <div className="flex flex-wrap gap-[6px]">{form.sections.map((s) => (
         <button key={s.key} type="button" onClick={() => setStep(s.key)} disabled={Boolean(form.submitted_at)}
           className={`min-h-[34px] px-3 rounded-full border text-[12.5px] font-semibold cursor-pointer ${step === s.key ? 'border-[#4f46e5] bg-[#eef0ff]' : done[s.key] ? 'border-[#bbf7d0] bg-[#f0fdf4]' : 'border-[#dfe3ee] bg-white'}`}>{done[s.key] ? '✓ ' : ''}{s.label}</button>
@@ -213,8 +213,9 @@ function Section({ k, form, call, onSave }) {
       <label className="flex gap-2 items-center text-[14px]"><input type="checkbox" checked={v.viber} onChange={(e) => set('viber', e.target.checked)} /> Also on Viber</label>
       <L label="Home address (street, barangay, city)"><input className={input} value={v.home_address} onChange={(e) => set('home_address', e.target.value)} /></L>{saveButton(!PH_PHONE.test(v.mobile))}</div>);
     case 'valid_id': return <ValidId form={form} call={call} onDone={() => onSave('valid_id', {})} />;
-    case 'site': return (<div className="flex flex-col gap-3"><b>Proposed site</b><p className="m-0 text-[14px]">{form.prefill.site ?? 'Your Sales contact has not filled in the site yet.'}</p>
-      <label className="flex gap-2 items-center text-[14px]"><input type="checkbox" checked={v.confirmed} onChange={(e) => set('confirmed', e.target.checked)} /> This is the site I applied for</label>{saveButton(!v.confirmed)}</div>);
+    case 'site': return (<div className="flex flex-col gap-3"><b>Preferred location</b><p className="m-0 text-[14px]">{form.prefill.site ?? 'No preferred location on record yet: tell your Sales contact the area you have in mind.'}</p>
+      <span className="text-[12.5px] text-[#5b6278]">The exact site is chosen after the application, with your Sales contact.</span>
+      <label className="flex gap-2 items-center text-[14px]"><input type="checkbox" checked={v.confirmed} onChange={(e) => set('confirmed', e.target.checked)} /> This is the area where I plan to open the franchise</label>{saveButton(!v.confirmed)}</div>);
     case 'experience': return (<div className="flex flex-col gap-3"><b>Business experience</b>
       <label className="flex gap-2 items-center text-[14px]"><input type="checkbox" checked={v.has_business} onChange={(e) => set('has_business', e.target.checked)} /> I run or ran a business</label>
       {v.has_business && <><L label="What business"><input className={input} value={v.business} onChange={(e) => set('business', e.target.value)} /></L><L label="Years"><input type="number" min="0" className={input} value={v.years} onChange={(e) => set('years', e.target.value)} /></L></>}

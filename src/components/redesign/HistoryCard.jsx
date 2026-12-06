@@ -11,8 +11,8 @@ export const EVENT_LABEL = {
   converted: 'Created from the inquiry', sales_assigned: 'Sales assigned',
 };
 export const STAGE_FILTERS = [
-  ['orientation', 'Orientation & Tasting'], ['loi_site', 'LOI & Site'], ['application', 'Application & Contract'],
-  ['payment', 'Payment'], ['training', 'Setup & Training'], ['activation', 'Branch & Activation'],
+  ['orientation', 'Orientation & Tasting'], ['application', 'Application'], ['loi_site', 'LOI & Site'],
+  ['payment', 'Agreement & Payment'], ['training', 'Setup & Training'], ['activation', 'Branch & Activation'],
 ];
 // Older-process statuses read as the new stage they belong to.
 const LEGACY = {

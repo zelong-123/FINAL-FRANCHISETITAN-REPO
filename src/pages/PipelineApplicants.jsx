@@ -145,9 +145,9 @@ export default function PipelineApplicants() {
 // and open the record; a card moves only when Admin verifies its stage.
 const GOALS = {
   orientation: 'Attend, taste, choose a brand',
+  application: 'E-signed application form, valid ID',
   loi_site: 'Signed LOI, site details and photos',
-  application: 'E-signed form, valid ID, agreement',
-  payment: 'Every required payment verified',
+  payment: 'Agreement signed, every required payment verified',
   training: 'Kiosk set up, crew trained',
   activation: 'Branch created, invite accepted',
 };

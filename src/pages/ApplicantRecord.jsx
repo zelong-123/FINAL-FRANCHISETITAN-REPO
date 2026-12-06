@@ -213,9 +213,9 @@ const StateChip = ({ label, tone }) => <span className={`flex-none px-[11px] py-
 
 const DESCR = {
   orientation: "Book one orientation session and confirm the applicant's chosen brand after attendance.",
+  application: 'The applicant fills in the application form and adds one valid ID on the Applicant link.',
   loi_site: 'The applicant signs the Letter of Intent; Sales adds the proposed site with 4 photos.',
-  application: 'The applicant fills in the application form, adds a valid ID and signs the agreement.',
-  payment: 'Record each required payment with its receipt; Admin verifies each one.',
+  payment: 'The applicant signs the franchise agreement; each required payment is recorded with its receipt and verified by Admin.',
   training: 'Book one crew training (same brand) and log attendance after it starts.',
   activation: 'Admin creates the branch and invites the franchisee; it is active once accepted.',
 };
@@ -276,6 +276,7 @@ function StageView({ data, stage, role, canEdit, onChanged, reload }) {
       {stage.key === 'orientation' && stage.state === 'current' && <SessionCard data={data} stage={stage} role={role} what="Orientation" />}
       {stage.key === 'loi_site' && !locked && <LoiSite data={data} canEdit={canEdit} role={role} onChanged={onChanged} reload={reload} />}
       {stage.key === 'application' && !locked && <Application data={data} canEdit={canEdit} onChanged={onChanged} />}
+      {stage.key === 'payment' && !locked && <Agreement data={data} canEdit={canEdit} onChanged={onChanged} />}
       {stage.key === 'payment' && !locked && <PaymentStage applicantId={data.id} active={stage.state === 'current'} onChanged={reload} />}
       {stage.key === 'training' && stage.state === 'current' && <SessionCard data={data} stage={stage} role={role} what="Training" />}
     </>
@@ -529,7 +530,7 @@ function Application({ data, canEdit, onChanged }) {
     <>
       <Card>
         <SectionTitle>Applicant link</SectionTitle>
-        <p className="m-0 text-[13px] text-muted">The applicant fills in the form, adds the ID and signs the agreement through one private link (email code, no account). Details already known are filled in for them.</p>
+        <p className="m-0 text-[13px] text-muted">The applicant fills in the form and adds the ID through one private link (email code, no account). Details already known are filled in for them.</p>
         {lastLink && <span className="text-[12.5px] text-muted">Sent {fmtDateTime(lastLink.created_at)}{lastLink.opened_at ? ` · opened ${fmtDateTime(lastLink.opened_at)}` : ' · not opened yet'} · expires {fmtDate(lastLink.expires_at)}</span>}
         {canEdit && <Button variant="primary" className="w-max" busy={busy} onClick={sendLink}>{lastLink ? 'Resend link' : 'Send the Applicant link'}</Button>}
         {link && <span className="flex gap-2 items-center text-[12px]"><code className="break-all text-text">{link.url}</code><Button variant="outline" className="min-h-[32px]" onClick={() => navigator.clipboard?.writeText(link.url)}>Copy</Button></span>}
@@ -551,7 +552,7 @@ function Application({ data, canEdit, onChanged }) {
       <Card>
         <SectionTitle right={<span className={`text-[12px] font-bold ${form?.submitted_at ? 'text-[#16a34a]' : 'text-[#d97706]'}`}>{form?.submitted_at ? `Signed ${fmtDateTime(form.submitted_at)}` : `${doneCount} of 9 sections filled`}</span>}>2 · Application form</SectionTitle>
         <div className="grid grid-cols-2 md:grid-cols-3 gap-2">
-          {['Personal details', 'Contact', 'Valid ID', 'Proposed site', 'Business experience', 'Source of funds', 'Ownership type', 'Character references', 'Declaration'].map((label, i) => {
+          {['Personal details', 'Contact', 'Valid ID', 'Preferred location', 'Business experience', 'Source of funds', 'Ownership type', 'Character references', 'Declaration'].map((label, i) => {
             const key = ['personal', 'contact', 'valid_id', 'site', 'experience', 'funds', 'ownership', 'references', 'declaration'][i];
             const ok = form?.data?.sections_done?.[key];
             return <span key={key} className={`flex gap-2 items-center px-[10px] py-[9px] rounded-[6px] bg-surface-subtle text-[12.5px] ${ok ? 'text-text' : 'text-muted'}`}><b className={ok ? 'text-[#16a34a]' : 'text-muted'}>{ok ? '✓' : '○'}</b>{label}</span>;
@@ -559,6 +560,36 @@ function Application({ data, canEdit, onChanged }) {
         </div>
       </Card>
     </>
+  );
+}
+
+/** Stage 5: the franchise agreement, e-signed by the applicant on the Applicant link before the payments. */
+function Agreement({ data, canEdit, onChanged }) {
+  const [busy, setBusy] = useState(false);
+  const [link, setLink] = useState(null);
+  const [msg, setMsg] = useState('');
+  const signed = data.signed.find((d) => d.kind === 'agreement');
+  const item = data.stages.find((s) => s.key === 'payment')?.items?.find((i) => i.key === 'agreement');
+  const lastLink = data.links.find((l) => l.stage === 'payment');
+  const sendLink = async () => {
+    setBusy(true); setMsg('');
+    try { const r = await api.post(`/pipeline/applicants/${data.id}/links`, { origin: window.location.origin }); setLink(r.data); setMsg(r.message); onChanged('Agreement link sent.'); } catch (e) { setMsg(firstValidationMessage(e)); } finally { setBusy(false); }
+  };
+  return (
+    <Card>
+      <SectionTitle right={<span className={`text-[12px] font-bold ${item?.done ? 'text-[#16a34a]' : 'text-[#d97706]'}`}>{item?.done ? (signed ? `E-signed · ${fmtDateTime(signed.signed_at)}` : 'Older record') : 'Not signed yet'}</span>}>1 · Franchise agreement</SectionTitle>
+      {signed ? <SignedRow data={data} doc={signed} />
+        : item?.done ? <p className="m-0 text-[13px] text-muted">{item.detail}.</p>
+          : (
+            <>
+              <p className="m-0 text-[13px] text-muted">The system fills in the agreement (name, brand, approved site, required payments); the applicant signs it on their phone after a code sent to {data.applicant.email ?? 'their email'}. Payments follow the signed agreement.</p>
+              {lastLink && <span className="text-[12.5px] text-muted">Last link: sent {fmtDateTime(lastLink.created_at)}{lastLink.opened_at ? ` · opened ${fmtDateTime(lastLink.opened_at)}` : ' · not opened yet'} · expires {fmtDate(lastLink.expires_at)}</span>}
+              {canEdit && <Button variant="primary" className="w-max" busy={busy} onClick={sendLink}>{lastLink ? 'Resend link' : 'Send for e-signature'}</Button>}
+              {link && <span className="flex gap-2 items-center text-[12px]"><code className="break-all text-text">{link.url}</code><Button variant="outline" className="min-h-[32px]" onClick={() => navigator.clipboard?.writeText(link.url)}>Copy</Button></span>}
+              {msg && <span className="text-[12.5px] text-muted">{msg}</span>}
+            </>
+          )}
+    </Card>
   );
 }
 
@@ -653,7 +684,7 @@ function ReviewBox({ data, stage, onDone }) {
       onDone(r.message);
     } catch (e) { setError(firstValidationMessage(e)); } finally { setBusy(''); }
   };
-  const label = { orientation: 'attendance', loi_site: 'LOI & site', application: 'application', payment: 'payments', training: 'training' }[stage.key];
+  const label = { orientation: 'attendance', application: 'application', loi_site: 'LOI & site', payment: 'agreement & payments', training: 'training' }[stage.key];
   return (
     <div className="border border-[#6366f1]/60 rounded-[8px] bg-panel p-[16px_18px] flex flex-col gap-3">
       <div className="flex justify-between items-center gap-2 flex-wrap"><b className="text-[15px] text-text">Admin review · {stage.label}</b>
