@@ -29,7 +29,7 @@ export default function SectionTabs({ set, extra }) {
         return (
           <NavLink key={t.to} to={t.to} end aria-current={on ? 'page' : undefined}
             className={`px-[14px] py-[10px] -mb-px border-b-2 text-[14px] font-semibold no-underline ${on ? 'border-[#6366f1] text-text' : 'border-transparent text-muted hover:text-text'}`}>
-            {t.label}{extra?.[t.label] ? <span className="ml-2 min-w-[20px] h-[20px] px-[6px] rounded-full bg-[#ef4444] text-white text-[11px] font-extrabold inline-grid place-items-center">{extra[t.label]}</span> : null}
+            {t.label}{extra?.[t.label] ? <span className="ml-2 min-w-[20px] h-[20px] px-[6px] rounded-[6px] bg-[#ef4444] text-white text-[11px] font-extrabold inline-grid place-items-center">{extra[t.label]}</span> : null}
           </NavLink>
         );
       })}

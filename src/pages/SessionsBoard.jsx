@@ -31,7 +31,7 @@ const manila = (opts) => new Intl.DateTimeFormat('en-PH', { timeZone: 'Asia/Mani
 const dayKey = (d) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila' }).format(new Date(d));
 const dayLabel = (d) => manila({ weekday: 'short', month: 'short', day: 'numeric' }).format(new Date(d));
 const time = (d) => manila({ hour: 'numeric', minute: '2-digit' }).format(new Date(d));
-const field = 'min-h-[36px] px-2 rounded-[9px] border border-input-line bg-input-bg text-text text-[13px]';
+const field = 'min-h-[36px] px-2 rounded-[6px] border border-input-line bg-input-bg text-text text-[13px]';
 
 export default function SessionsBoard() {
   const { role } = useAuth();
@@ -109,7 +109,7 @@ export default function SessionsBoard() {
 
   return (
     <div className="page-container w-full max-w-[1680px] mx-auto box-border px-[clamp(6px,0.7vw,12px)] pt-[4px] pb-[24px] flex flex-col gap-[18px]">
-      {toast && <div role="status" className="fixed bottom-5 right-5 z-50 px-4 py-3 rounded-[12px] bg-[#16a34a] text-white text-[14px] font-semibold shadow-xl">{toast}</div>}
+      {toast && <div role="status" className="fixed bottom-5 right-5 z-50 px-4 py-3 rounded-[8px] bg-[#16a34a] text-white text-[14px] font-semibold shadow-xl">{toast}</div>}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="m-0 text-[26px] font-extrabold text-text uppercase tracking-[.02em]">Pipeline sessions</h1>
         <div className="flex gap-2 flex-wrap items-center">
@@ -124,11 +124,11 @@ export default function SessionsBoard() {
 
       <div className="flex gap-[6px] flex-wrap items-center">
         {[['all', 'All', 'var(--muted)'], ['orientation', 'Orientation & Tasting', TYPE_COLOR.orientation], ['training', 'Crew training', TYPE_COLOR.training]].map(([k, l, col]) => (
-          <button key={k} type="button" onClick={() => setType(k)} className={`min-h-[36px] px-3 rounded-full border text-[12.5px] font-semibold cursor-pointer inline-flex items-center gap-2 ${type === k ? 'border-[#6366f1] bg-surface-strong text-text' : 'border-line text-muted bg-transparent'}`}>
+          <button key={k} type="button" onClick={() => setType(k)} className={`min-h-[36px] px-3 rounded-[6px] border text-[12.5px] font-semibold cursor-pointer inline-flex items-center gap-2 ${type === k ? 'border-[#6366f1] bg-surface-strong text-text' : 'border-line text-muted bg-transparent'}`}>
             <span className="w-[9px] h-[9px] rounded-full" style={{ background: col }} />{l}</button>
         ))}
         <button type="button" aria-pressed={showDone} onClick={() => { setShowDone(!showDone); setPicked(null); setQueue(''); }}
-          className={`min-h-[36px] px-3 rounded-full border text-[12.5px] font-semibold cursor-pointer inline-flex items-center gap-2 ${showDone ? 'border-[#16a34a] bg-[rgba(34,197,94,.12)] text-[#16a34a]' : 'border-line text-muted bg-transparent'}`}>
+          className={`min-h-[36px] px-3 rounded-[6px] border text-[12.5px] font-semibold cursor-pointer inline-flex items-center gap-2 ${showDone ? 'border-[#16a34a] bg-[rgba(34,197,94,.12)] text-[#16a34a]' : 'border-line text-muted bg-transparent'}`}>
           <FaCalendarCheck aria-hidden="true" /> Show completed
         </button>
         {showDone && (
@@ -142,7 +142,7 @@ export default function SessionsBoard() {
           </span>
         )}
         {focusApplicant && <span className="inline-flex items-center gap-2 ml-2 text-[12.5px] text-muted">Showing one applicant only<Link to="/activities" onClick={() => setPicked(null)} className="font-semibold text-accent">Show everyone</Link></span>}
-        <label className="ml-auto flex-[0_1_420px] min-w-[240px] flex items-center gap-2 min-h-[38px] px-3 border border-input-line rounded-[10px] bg-input-bg text-muted text-[13px]">Search
+        <label className="ml-auto flex-[0_1_420px] min-w-[240px] flex items-center gap-2 min-h-[38px] px-3 border border-input-line rounded-[6px] bg-input-bg text-muted text-[13px]">Search
           <input aria-label="Search sessions" placeholder="Applicant, code, handler, place" value={searchText} onChange={(e) => setSearchText(e.target.value)} className="flex-1 min-w-0 border-0 bg-transparent text-text text-[14px] outline-none" />
         </label>
       </div>
@@ -150,7 +150,7 @@ export default function SessionsBoard() {
       {showDone && <span className="-mt-[8px] text-[12.5px] text-muted">Completed and verified sessions of {doneBy === 'month' ? manila({ month: 'long', year: 'numeric' }).format(new Date(`${doneMonth}-01T00:00:00+08:00`)) : manila({ month: 'long', day: 'numeric', year: 'numeric' }).format(new Date(`${doneDay}T00:00:00+08:00`))}, newest first.</span>}
 
       <div className="flex flex-wrap gap-4 items-start">
-        <div className="flex-[999_1_640px] min-w-0 border border-line rounded-[14px] bg-panel overflow-x-auto">
+        <div className="flex-[999_1_640px] min-w-0 border border-line rounded-[8px] bg-panel overflow-x-auto">
           <div className="min-w-[860px]">
             <div className="grid grid-cols-[1.8fr_1.6fr_1.3fr_1.4fr_1.2fr_1.7fr] gap-3 px-4 py-3 border-b border-line text-[11px] font-bold tracking-[.08em] uppercase text-muted">
               <span>Applicants</span><span>Session</span><span>When</span><span>Where</span><span>Handler</span><span>Status</span>
@@ -184,7 +184,7 @@ export default function SessionsBoard() {
         {selected && <SessionPanel key={selected.key} session={selected} role={role} focusApplicant={focusApplicant} onClose={() => setPicked(null)} onDone={after} />}
       </div>
 
-      <div className="flex flex-wrap gap-[14px] items-center px-4 py-3 border border-dashed border-line-strong rounded-[12px] text-[12px] text-muted">
+      <div className="flex flex-wrap gap-[14px] items-center px-4 py-3 border border-dashed border-line-strong rounded-[8px] text-[12px] text-muted">
         <b className="text-text">Session types</b>
         <span className="inline-flex items-center gap-[6px]"><span className="w-[10px] h-[10px] rounded-full" style={{ background: TYPE_COLOR.orientation }} />Orientation &amp; Tasting · stage 2 · up to 5 · office or online</span>
         <span className="inline-flex items-center gap-[6px]"><span className="w-[10px] h-[10px] rounded-full" style={{ background: TYPE_COLOR.training }} />Crew training · stage 6 · 1 · same brand</span>
@@ -261,14 +261,14 @@ function SessionPanel({ session, role, focusApplicant, onDone, onClose }) {
       onDone(action === 'approve' ? `Schedule approved for ${p.full_name}.` : `Schedule rejected for ${p.full_name}.`);
     } catch (e) { setError(firstValidationMessage(e)); } finally { setBusy(false); }
   };
-  const pill = 'min-h-[32px] px-[10px] rounded-full border text-[12px] font-bold cursor-pointer';
+  const pill = 'min-h-[32px] px-[10px] rounded-[6px] border text-[12px] font-bold cursor-pointer';
   const offPill = 'border-line text-muted bg-transparent';
   const canAdjust = (p) => staff && (['Scheduled', 'In session', 'Needs log'].includes(p.live_status) || (p.live_status === 'Log overdue' && isSales) || (p.live_status === 'Did Not Attend' && !p.rebooked));
 
   return (
-    <aside ref={panelRef} aria-label="Session detail" className={`flex-[1_1_380px] max-w-[440px] min-w-0 border border-line rounded-[14px] bg-panel flex flex-col animate-[panel-in_.22s_ease-out] ${PANEL_STICKY}`}>
+    <aside ref={panelRef} aria-label="Session detail" className={`flex-[1_1_380px] max-w-[440px] min-w-0 border border-line rounded-[8px] bg-panel flex flex-col animate-[panel-in_.22s_ease-out] ${PANEL_STICKY}`}>
       <div className="p-[18px] border-b border-line flex flex-col gap-2">
-        <span className="flex items-center gap-2"><button type="button" aria-label="Close details" title="Close (Esc)" onClick={onClose} className="order-last ml-auto flex-none w-[32px] h-[32px] rounded-[9px] border border-line bg-transparent text-muted text-[18px] leading-none cursor-pointer hover:text-text hover:bg-hover">×</button><span className="w-[10px] h-[10px] rounded-full" style={{ background: TYPE_COLOR[session.type] }} /><span className="text-[18px] font-extrabold text-text">{session.label}</span></span>
+        <span className="flex items-center gap-2"><button type="button" aria-label="Close details" title="Close (Esc)" onClick={onClose} className="order-last ml-auto flex-none w-[32px] h-[32px] rounded-[6px] border border-line bg-transparent text-muted text-[18px] leading-none cursor-pointer hover:text-text hover:bg-hover">×</button><span className="w-[10px] h-[10px] rounded-full" style={{ background: TYPE_COLOR[session.type] }} /><span className="text-[18px] font-extrabold text-text">{session.label}</span></span>
         <span className="text-[13px] text-muted">{fmtDateTime(session.starts_at)} – {time(session.ends_at)}</span>
         {[['Brand', session.brand || '—'], ['Where', session.venue ?? '—'], ['Handler', session.handler ?? '—'], ['Status', session.status]].map(([k, v]) => (
           <div key={k} className="flex justify-between gap-3 text-[13px]"><span className="text-muted">{k}</span><span className="text-right text-text">{v}</span></div>
@@ -285,7 +285,7 @@ function SessionPanel({ session, role, focusApplicant, onDone, onClose }) {
           const loggable = open.includes(p);
           const overdue = p.live_status === 'Log overdue';
           return (
-            <div key={p.id} className={`flex flex-col gap-2 px-3 py-[10px] rounded-[10px] bg-surface-subtle border ${p.applicant_id === focusApplicant && showAll ? 'border-[#6366f1]' : 'border-line'}`}>
+            <div key={p.id} className={`flex flex-col gap-2 px-3 py-[10px] rounded-[6px] bg-surface-subtle border ${p.applicant_id === focusApplicant && showAll ? 'border-[#6366f1]' : 'border-line'}`}>
               <div className="flex flex-wrap justify-between items-center gap-2">
                 <span className="flex flex-col gap-[2px] min-w-0"><Link to={`/applicants/${p.applicant_id}`} className="text-[13px] font-extrabold uppercase tracking-[.02em] text-accent">{p.full_name}</Link><span className="text-[11.5px] text-muted">{p.applicant_code} · {p.live_status === 'Did Not Attend' ? `Did Not Attend${p.no_show_reason ? ` — ${p.no_show_reason}` : ''}${p.rebooked ? ' · new date booked' : ''}` : p.live_status}</span></span>
                 {loggable ? (

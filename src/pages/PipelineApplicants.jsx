@@ -57,10 +57,10 @@ export default function PipelineApplicants() {
         <div className="flex flex-col gap-1">
           <h1 className="m-0 text-[26px] font-extrabold text-text uppercase tracking-[.02em]">{board ? 'Stage board' : 'Applicant monitoring'}</h1>
         </div>
-        <div className="inline-flex p-[3px] rounded-[11px] border border-line bg-panel" role="group" aria-label="Layout">
+        <div className="inline-flex p-[3px] rounded-[6px] border border-line bg-panel" role="group" aria-label="Layout">
           {[['list', 'List'], ['board', 'Board']].map(([k, l]) => {
             const on = (k === 'board') === board;
-            return <button key={k} type="button" aria-pressed={on} onClick={() => setView(k)} className={`min-h-[36px] px-4 rounded-[8px] border-0 text-[13px] font-semibold cursor-pointer ${on ? 'bg-surface-strong text-text' : 'bg-transparent text-muted hover:text-text'}`}>{l}</button>;
+            return <button key={k} type="button" aria-pressed={on} onClick={() => setView(k)} className={`min-h-[36px] px-4 rounded-[6px] border-0 text-[13px] font-semibold cursor-pointer ${on ? 'bg-surface-strong text-text' : 'bg-transparent text-muted hover:text-text'}`}>{l}</button>;
           })}
         </div>
       </div>
@@ -75,24 +75,24 @@ export default function PipelineApplicants() {
           const on = stage === s.key;
           return (
             <button key={s.key} type="button" role="tab" aria-selected={on} onClick={() => setStage(s.key)}
-              className={`min-h-[36px] px-3 rounded-full border text-[12.5px] font-semibold cursor-pointer inline-flex items-center gap-2 ${on ? 'border-[#6366f1] bg-surface-strong text-text' : 'border-line text-muted bg-transparent'}`}>
-              {s.number ? `${s.number}. ` : ''}{s.short}<span className="min-w-[22px] px-[7px] py-[1px] rounded-full bg-surface-subtle text-text-secondary text-[11px]">{data?.counts?.[s.key] ?? 0}</span>
+              className={`min-h-[36px] px-3 rounded-[6px] border text-[12.5px] font-semibold cursor-pointer inline-flex items-center gap-2 ${on ? 'border-[#6366f1] bg-surface-strong text-text' : 'border-line text-muted bg-transparent'}`}>
+              {s.number ? `${s.number}. ` : ''}{s.short}<span className="min-w-[22px] px-[7px] py-[1px] rounded-[6px] bg-surface-subtle text-text-secondary text-[11px]">{data?.counts?.[s.key] ?? 0}</span>
             </button>
           );
         })}
       </div>}
 
       <div className="flex flex-wrap gap-2">
-        <label className="flex-[1_1_260px] flex items-center gap-2 min-h-[40px] px-3 border border-input-line rounded-[10px] bg-input-bg text-muted text-[13px]">Search
+        <label className="flex-[1_1_260px] flex items-center gap-2 min-h-[40px] px-3 border border-input-line rounded-[6px] bg-input-bg text-muted text-[13px]">Search
           <input aria-label="Search applicants" placeholder="Name, code, phone, email" value={query} onChange={(e) => setQuery(e.target.value)} className="flex-1 min-w-0 border-0 bg-transparent text-text text-[14px] outline-none" />
         </label>
-        <label className="flex items-center gap-[6px] min-h-[40px] px-3 border border-input-line rounded-[10px] bg-input-bg text-muted text-[12.5px]">Brand
+        <label className="flex items-center gap-[6px] min-h-[40px] px-3 border border-input-line rounded-[6px] bg-input-bg text-muted text-[12.5px]">Brand
           <select value={brand} onChange={(e) => setBrand(e.target.value)} className="border-0 bg-transparent text-text text-[13px] font-semibold"><option value="">All brands</option>{brands.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select>
         </label>
-        <label className="flex items-center gap-[6px] min-h-[40px] px-3 border border-input-line rounded-[10px] bg-input-bg text-muted text-[12.5px]">Waiting on
+        <label className="flex items-center gap-[6px] min-h-[40px] px-3 border border-input-line rounded-[6px] bg-input-bg text-muted text-[12.5px]">Waiting on
           <select value={waiting} onChange={(e) => setWaiting(e.target.value)} className="border-0 bg-transparent text-text text-[13px] font-semibold"><option value="">Anyone</option><option>Admin</option><option>Sales</option><option>Applicant</option></select>
         </label>
-        <label className="flex items-center gap-[6px] min-h-[40px] px-3 border border-input-line rounded-[10px] bg-input-bg text-muted text-[12.5px]">Follow-up
+        <label className="flex items-center gap-[6px] min-h-[40px] px-3 border border-input-line rounded-[6px] bg-input-bg text-muted text-[12.5px]">Follow-up
           <select value={flag} onChange={(e) => setFlag(e.target.value)} className="border-0 bg-transparent text-text text-[13px] font-semibold"><option value="">Any</option><option value="overdue">Overdue</option><option value="stalled">Stalled</option></select>
         </label>
       </div>
@@ -100,7 +100,7 @@ export default function PipelineApplicants() {
       {error && <Notice type="error">{error}</Notice>}
       {board ? <StageBoard data={data} rows={rows} loading={loading} onOpen={(id) => navigate(`/applicants/${id}`)} /> : (
       <div className="flex flex-wrap gap-4 items-start">
-        <div className="flex-[999_1_640px] min-w-0 border border-line rounded-[14px] bg-panel overflow-x-auto">
+        <div className="flex-[999_1_640px] min-w-0 border border-line rounded-[8px] bg-panel overflow-x-auto">
           <div className="min-w-[880px]">
             <div className="grid grid-cols-[2.1fr_1.6fr_2.4fr_1.1fr_.8fr_1.1fr] gap-3 px-4 py-3 border-b border-line text-[11px] font-bold tracking-[.08em] uppercase text-muted">
               <span>Applicant</span><span>Stage</span><span>Next action</span><span>Waiting on</span><span>Days</span><span>Sales</span>
@@ -130,7 +130,7 @@ export default function PipelineApplicants() {
       </div>
       )}
 
-      <div className="flex flex-wrap gap-[14px] items-center px-4 py-3 border border-dashed border-line-strong rounded-[12px] text-[12px] text-muted">
+      <div className="flex flex-wrap gap-[14px] items-center px-4 py-3 border border-dashed border-line-strong rounded-[8px] text-[12px] text-muted">
         <b className="text-text">Button colors</b>
         {[['#6366f1', 'Primary: submit, save, next'], ['#22c55e', 'Approve / verify'], ['#fbbf24', 'Return for correction'], ['#f87171', 'Reject / delete']].map(([c, t]) => (
           <span key={t} className="inline-flex items-center gap-[6px]"><span className="w-[14px] h-[14px] rounded-[4px]" style={{ background: c }} />{t}</span>
@@ -162,10 +162,10 @@ function StageBoard({ data, rows, loading, onOpen }) {
         {cols.map((col) => {
           const cards = rows.filter((r) => r.stage === col.key);
           return (
-            <section key={col.key} aria-label={col.label} className="flex flex-col gap-[10px] p-3 border border-line rounded-[14px] bg-surface-subtle min-h-[220px]">
+            <section key={col.key} aria-label={col.label} className="flex flex-col gap-[10px] p-3 border border-line rounded-[8px] bg-surface-subtle min-h-[220px]">
               <div className="flex justify-between items-center gap-2">
                 <span className="text-[13px] font-extrabold text-text">{col.number}. {col.label}</span>
-                <span className="px-2 py-[1px] rounded-full bg-surface-strong text-text-secondary text-[11.5px] font-bold">{cards.length}</span>
+                <span className="px-2 py-[1px] rounded-[6px] bg-surface-strong text-text-secondary text-[11.5px] font-bold">{cards.length}</span>
               </div>
               <span className="text-[11.5px] text-muted">{GOALS[col.key]}</span>
               {cards.length === 0 && <span className="text-[12px] text-muted italic py-2">No applicants in this stage.</span>}
@@ -173,15 +173,15 @@ function StageBoard({ data, rows, loading, onOpen }) {
                 const edge = c.flag === 'Stalled' ? '#ef4444' : c.flag ? '#d97706' : c.waiting_on === 'Admin' ? '#6366f1' : 'var(--border)';
                 return (
                   <button key={c.id} type="button" onClick={() => onOpen(c.id)}
-                    className="text-left flex flex-col gap-[6px] p-[11px_12px] rounded-[11px] border border-line bg-panel cursor-pointer hover:bg-hover text-text"
+                    className="text-left flex flex-col gap-[6px] p-[11px_12px] rounded-[6px] border border-line bg-panel cursor-pointer hover:bg-hover text-text"
                     style={{ borderLeft: `3px solid ${edge}` }}>
                     <span className="flex justify-between gap-[6px]"><span className="text-[13.5px] font-bold">{c.name}</span><span className="text-[11px] text-muted whitespace-nowrap">{c.days_in_stage} d</span></span>
                     <span className="text-[11.5px] text-muted">{c.brand ?? 'No brand yet'} · {c.sales ?? 'Unassigned'}</span>
                     <span className="text-[12px] text-text">{c.next_action}</span>
                     <span className="flex gap-[6px] flex-wrap">
-                      {c.waiting_on && <span className={`px-2 py-[2px] rounded-full text-[10.5px] font-extrabold ${WHO_CHIP[c.waiting_on] ?? WHO_CHIP.Applicant}`}>{c.waiting_on}</span>}
-                      {c.submission?.state === 'returned' && <span className="px-2 py-[2px] rounded-full text-[10.5px] font-extrabold bg-[rgba(251,191,36,.14)] text-[#d97706]">RETURNED</span>}
-                      {c.flag && <span className={`px-2 py-[2px] rounded-full text-[10.5px] font-extrabold bg-[rgba(248,113,113,.14)] ${c.flag === 'Stalled' ? 'text-[#ef4444]' : 'text-[#d97706]'}`}>{c.flag.toUpperCase()}</span>}
+                      {c.waiting_on && <span className={`px-2 py-[2px] rounded-[6px] text-[10.5px] font-extrabold ${WHO_CHIP[c.waiting_on] ?? WHO_CHIP.Applicant}`}>{c.waiting_on}</span>}
+                      {c.submission?.state === 'returned' && <span className="px-2 py-[2px] rounded-[6px] text-[10.5px] font-extrabold bg-[rgba(251,191,36,.14)] text-[#d97706]">RETURNED</span>}
+                      {c.flag && <span className={`px-2 py-[2px] rounded-[6px] text-[10.5px] font-extrabold bg-[rgba(248,113,113,.14)] ${c.flag === 'Stalled' ? 'text-[#ef4444]' : 'text-[#d97706]'}`}>{c.flag.toUpperCase()}</span>}
                     </span>
                   </button>
                 );
@@ -202,16 +202,16 @@ function SidePanel({ row, role, onOpen, onClose }) {
   const at = row.stage_index + 1; // 1. Inquiry is always done: Orientation is the 2nd of 7 segments
   const primary = role === 'admin' && row.waiting_on === 'Admin' ? 'Open to review' : 'Open stage page';
   return (
-    <aside ref={panelRef} aria-label="Applicant detail" className={`flex-[1_1_340px] max-w-[420px] min-w-0 border border-line rounded-[16px] bg-panel flex flex-col animate-[panel-in_.22s_ease-out] ${PANEL_STICKY}`}>
+    <aside ref={panelRef} aria-label="Applicant detail" className={`flex-[1_1_340px] max-w-[420px] min-w-0 border border-line rounded-[8px] bg-panel flex flex-col animate-[panel-in_.22s_ease-out] ${PANEL_STICKY}`}>
       <div className="p-[20px_22px] border-b border-line flex justify-between items-start gap-3">
         <div className="flex flex-col gap-[6px] min-w-0">
           <span className="flex flex-wrap items-center gap-[10px]">
             <span className="text-[19px] font-extrabold text-text">{row.name}</span>
-            {row.flag && <span className={`px-[10px] py-[3px] rounded-full text-[12px] font-bold ${row.flag === 'Stalled' ? 'bg-[rgba(239,68,68,.14)] text-[#f87171]' : 'bg-[rgba(239,68,68,.12)] text-[#fca5a5]'}`}>{row.flag}</span>}
+            {row.flag && <span className={`px-[10px] py-[3px] rounded-[6px] text-[12px] font-bold ${row.flag === 'Stalled' ? 'bg-[rgba(239,68,68,.14)] text-[#f87171]' : 'bg-[rgba(239,68,68,.12)] text-[#fca5a5]'}`}>{row.flag}</span>}
           </span>
           <span className="font-mono text-[12.5px] text-muted tracking-[.03em]">{row.code} · {row.brand ?? 'No brand'}</span>
         </div>
-        <button type="button" aria-label="Close details" title="Close (Esc)" onClick={onClose} className="flex-none w-[32px] h-[32px] rounded-[9px] border-0 bg-transparent text-muted text-[20px] leading-none cursor-pointer hover:text-text hover:bg-hover">×</button>
+        <button type="button" aria-label="Close details" title="Close (Esc)" onClick={onClose} className="flex-none w-[32px] h-[32px] rounded-[6px] border-0 bg-transparent text-muted text-[20px] leading-none cursor-pointer hover:text-text hover:bg-hover">×</button>
       </div>
       <div className="p-[18px_22px] flex flex-col gap-4">
         <div className="flex flex-col gap-[10px]">
@@ -226,7 +226,7 @@ function SidePanel({ row, role, onOpen, onClose }) {
         {row.checklist.length > 0 && (
           <div className="flex flex-col gap-[10px]">
             <span className="flex justify-between items-baseline gap-2"><span className="text-[11.5px] font-extrabold tracking-[.06em] uppercase text-muted">Current checklist</span><span className="text-[12px] font-semibold text-muted">{done} of {row.checklist.length} ready</span></span>
-            <ul className="m-0 p-0 list-none border border-line rounded-[12px] divide-y divide-line">
+            <ul className="m-0 p-0 list-none border border-line rounded-[8px] divide-y divide-line">
               {row.checklist.map((c) => {
                 const Icon = c.done ? FaCircleCheck : FaRegCircle;
                 const text = c.brief ?? c.detail;

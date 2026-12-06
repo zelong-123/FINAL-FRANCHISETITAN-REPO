@@ -25,7 +25,7 @@ export const stageOfEvent = (h) => {
   return STAGE_FILTERS.some(([k]) => k === raw) ? raw : LEGACY[raw] ?? null;
 };
 const dayOf = (d) => (d ? new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila' }).format(new Date(d)) : '');
-const field = 'min-h-[34px] px-2 rounded-[9px] border border-input-line bg-input-bg text-text text-[12.5px]';
+const field = 'min-h-[34px] px-2 rounded-[6px] border border-input-line bg-input-bg text-text text-[12.5px]';
 
 export default function HistoryCard({ items = [], defaultOpen = false, title = 'History' }) {
   const [open, setOpen] = useState(defaultOpen);

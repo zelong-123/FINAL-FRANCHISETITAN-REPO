@@ -17,7 +17,7 @@ const STATUS_STYLE = {
   rejected: 'bg-[rgba(239,68,68,.14)] text-[#ef4444]',
 };
 const BADGE_STYLE = { unpaid: 'text-[#d97706]', for_verification: 'text-[#6366f1]', completed: 'text-[#16a34a]' };
-const input = 'min-h-[40px] px-3 rounded-[10px] border border-input-line bg-input-bg text-text text-[13.5px] w-full';
+const input = 'min-h-[40px] px-3 rounded-[6px] border border-input-line bg-input-bg text-text text-[13.5px] w-full';
 const label = 'flex flex-col gap-[6px] text-[12.5px] font-semibold text-text-secondary';
 
 async function openFile(path) {
@@ -59,18 +59,18 @@ export default function PaymentStage({ applicantId, active, onChanged }) {
     <div className="flex flex-col gap-[14px]">
       {/* Summary */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-[10px]">
-        <div className="p-[12px_16px] rounded-[12px] border border-line bg-panel flex flex-col gap-[6px]">
+        <div className="p-[12px_16px] rounded-[8px] border border-line bg-panel flex flex-col gap-[6px]">
           <span className="text-[12px] font-semibold text-muted">Verified</span>
           <span className="text-[22px] font-extrabold text-[#16a34a] tabular-nums">{verified} of {total}</span>
           <span className="h-[5px] rounded-full bg-surface-strong overflow-hidden"><span className="block h-full bg-[#22c55e]" style={{ width: `${pct}%` }} /></span>
           <span className={`text-[11.5px] font-bold ${BADGE_STYLE[record.badge] ?? 'text-muted'}`}>{record.badge_label}</span>
         </div>
-        <div className="p-[12px_16px] rounded-[12px] border border-line bg-panel flex flex-col gap-[4px]">
+        <div className="p-[12px_16px] rounded-[8px] border border-line bg-panel flex flex-col gap-[4px]">
           <span className="text-[12px] font-semibold text-muted">Waiting on</span>
           <span className="text-[22px] font-extrabold text-[#6366f1]">{waiting.who}</span>
           <span className="text-[12.5px] text-text-secondary">{waiting.what}</span>
         </div>
-        <div className="p-[12px_16px] rounded-[12px] border border-line bg-panel flex flex-col gap-[4px] min-w-0">
+        <div className="p-[12px_16px] rounded-[8px] border border-line bg-panel flex flex-col gap-[4px] min-w-0">
           <span className="text-[12px] font-semibold text-muted">Package or basis</span>
           <span className="text-[14px] font-bold text-text">{record.basis_note || 'Not set yet'}</span>
           {record.loi_document && (
@@ -141,7 +141,7 @@ export default function PaymentStage({ applicantId, active, onChanged }) {
         </Card>
       </div>
 
-      <p className="m-0 flex items-start gap-2 px-[14px] py-[10px] rounded-[10px] border border-dashed border-line-strong text-[12px] text-muted">
+      <p className="m-0 flex items-start gap-2 px-[14px] py-[10px] rounded-[6px] border border-dashed border-line-strong text-[12px] text-muted">
         <FaCircleInfo aria-hidden="true" className="mt-[2px] flex-none" /> {record.note || 'Proof of payment only. No amounts are stored or computed (Scope and Limitation).'}
       </p>
     </div>
@@ -174,7 +174,7 @@ function PaymentRow({ n, item, active, onRecord, onEdit, onOpen, onVerify, onRej
           <div className="flex flex-wrap items-center gap-2 pl-[36px]">
             {(e.receipts ?? []).map((d) => (
               <button key={d.id} type="button" onClick={() => onOpen(e, d)}
-                className="inline-flex items-center gap-[6px] min-h-[30px] px-[10px] rounded-[8px] border border-line bg-surface-subtle text-[12px] font-semibold text-accent cursor-pointer max-w-[260px]">
+                className="inline-flex items-center gap-[6px] min-h-[30px] px-[10px] rounded-[6px] border border-line bg-surface-subtle text-[12px] font-semibold text-accent cursor-pointer max-w-[260px]">
                 <FaReceipt aria-hidden="true" /><span className="truncate">{d.original_name}</span>{d.viewed_by_me === false && <span className="text-[10.5px] text-[#d97706]">· not opened</span>}
               </button>
             ))}
@@ -245,7 +245,7 @@ function PlanEditor({ record, onSave, onCancel }) {
           <span key={it.id ?? `new-${i}`} className="flex gap-2 items-center">
             <input value={it.name} disabled={it.locked} onChange={(e) => { setPreset('custom'); setItems(items.map((x, j) => (j === i ? { ...x, name: e.target.value } : x))); }} className={input} placeholder="e.g. Reservation Fee" />
             {it.locked ? <span className="text-[11.5px] text-muted whitespace-nowrap">Has an entry · locked</span>
-              : <button type="button" aria-label={`Remove ${it.name || 'payment'}`} onClick={() => { setPreset('custom'); setItems(items.filter((_, j) => j !== i)); }} className="w-[36px] h-[36px] rounded-[9px] border border-line bg-transparent text-[#ef4444] cursor-pointer grid place-items-center"><FaTrash aria-hidden="true" /></button>}
+              : <button type="button" aria-label={`Remove ${it.name || 'payment'}`} onClick={() => { setPreset('custom'); setItems(items.filter((_, j) => j !== i)); }} className="w-[36px] h-[36px] rounded-[6px] border border-line bg-transparent text-[#ef4444] cursor-pointer grid place-items-center"><FaTrash aria-hidden="true" /></button>}
           </span>
         ))}
         <Button variant="outline" className="w-max min-h-[34px]" onClick={() => { setPreset('custom'); setItems([...items, { id: null, name: '', locked: false }]); }}><FaPlus aria-hidden="true" /> Add a payment</Button>
@@ -316,18 +316,18 @@ function EntryForm({ record, item, entry, onSend, onCancel, onOpen }) {
         <span className="text-[12.5px] font-semibold text-text-secondary">Receipt * <span className="font-normal text-muted">· {rule.accept.join(', ').toUpperCase()} · up to {rule.max_mb} MB · {rule.max_files} files max</span></span>
         <div className="flex flex-wrap gap-2">
           {(base?.receipts ?? []).filter((d) => keep.includes(d.id)).map((d) => (
-            <span key={d.id} className="inline-flex items-center gap-2 min-h-[32px] px-[10px] rounded-[8px] border border-line bg-surface-subtle text-[12px]">
+            <span key={d.id} className="inline-flex items-center gap-2 min-h-[32px] px-[10px] rounded-[6px] border border-line bg-surface-subtle text-[12px]">
               <button type="button" onClick={() => onOpen(base, d)} className="bg-transparent border-0 p-0 text-accent font-semibold cursor-pointer">{d.original_name}</button>
               <button type="button" aria-label={`Remove ${d.original_name}`} onClick={() => setKeep(keep.filter((x) => x !== d.id))} className="bg-transparent border-0 p-0 text-[#ef4444] cursor-pointer">×</button>
             </span>
           ))}
           {files.map((file, i) => (
-            <span key={`${file.name}-${i}`} className="inline-flex items-center gap-2 min-h-[32px] px-[10px] rounded-[8px] border border-line bg-surface-subtle text-[12px] text-text">
+            <span key={`${file.name}-${i}`} className="inline-flex items-center gap-2 min-h-[32px] px-[10px] rounded-[6px] border border-line bg-surface-subtle text-[12px] text-text">
               {file.name}<button type="button" aria-label={`Remove ${file.name}`} onClick={() => setFiles(files.filter((_, j) => j !== i))} className="bg-transparent border-0 p-0 text-[#ef4444] cursor-pointer">×</button>
             </span>
           ))}
           {count < rule.max_files && (
-            <label className="inline-flex items-center gap-2 min-h-[32px] px-[12px] rounded-[8px] border border-dashed border-line-strong text-[12px] font-semibold text-accent cursor-pointer">
+            <label className="inline-flex items-center gap-2 min-h-[32px] px-[12px] rounded-[6px] border border-dashed border-line-strong text-[12px] font-semibold text-accent cursor-pointer">
               <FaPlus aria-hidden="true" /> Add receipt
               <input type="file" accept={rule.accept.map((x) => `.${x}`).join(',')} multiple className="sr-only" onChange={(e) => { addFiles([...e.target.files]); e.target.value = ''; }} />
             </label>
