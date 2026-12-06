@@ -26,10 +26,10 @@ export function MiniCalendar({ month, selectedDate, todayDate, sessions, onMonth
         <strong className="text-text text-[14px] font-[700]">{title}</strong>
         <button type="button" aria-label="Next month" className="inline-flex items-center justify-center w-[32px] h-[32px] border border-line rounded-[8px] [background:transparent] text-muted hover:text-text" onClick={() => { setSlide('ms-cal-grid-next'); onMonth(shiftMonth(month, 1)); }}><FaChevronRight aria-hidden="true" /></button>
       </div>
-      {indicator && !plain && <span aria-hidden="true" className="ms-day-indicator absolute z-0 w-[32px] h-[32px] rounded-[50%] [background:#070A13] [border:2px_solid_#5b7fc0] pointer-events-none" style={{ left: indicator.left, top: indicator.top }} />}
-      <table key={month} className={`w-full border-collapse text-center text-[13px] ${slide}`}>
+      {indicator && !plain && <span aria-hidden="true" className="ms-day-indicator absolute z-0 w-[30px] h-[30px] rounded-[50%] [background:#070A13] [border:2px_solid_#5b7fc0] pointer-events-none" style={{ left: indicator.left, top: indicator.top }} />}
+      <table key={month} className={`w-full table-fixed border-collapse text-center text-[13px] ${slide}`}>
         <thead>
-          <tr>{DAY_HEADINGS.map((day) => <th key={day} className="text-muted text-[14px] font-[800] pb-[4px]">{day}</th>)}</tr>
+          <tr>{DAY_HEADINGS.map((day) => <th key={day} className="p-0 pb-[6px] text-muted text-[12px] font-semibold normal-case tracking-normal">{day}</th>)}</tr>
         </thead>
         <tbody>
           {weeks.map((week, index) => (
@@ -40,13 +40,13 @@ export function MiniCalendar({ month, selectedDate, todayDate, sessions, onMonth
                 const selected = date === selectedDate;
                 const isToday = date === todayDate;
                 return (
-                  <td key={cell} className={`p-[5px_2px] ${plain && activeWeekStart && date >= activeWeekStart && date <= activeWeekEnd ? '[background:rgba(59,91,143,.18)]' : ''}`}>
+                  <td key={cell} className={`p-[3px_0] ${plain && activeWeekStart && date >= activeWeekStart && date <= activeWeekEnd ? '[background:rgba(59,91,143,.18)]' : ''}`}>
                     <button
                       type="button"
                       aria-label={date}
                       aria-pressed={selected}
                       onClick={() => onPickDate(date)}
-                      className={`relative w-[32px] h-[32px] mx-auto rounded-[50%] flex flex-col items-center justify-center text-text text-[17px] border-0 shadow-none [background:transparent] ${selected ? 'font-[750]' : ''} ${isToday ? 'text-accent' : ''}`}
+                      className={`relative w-[30px] h-[30px] mx-auto p-0 rounded-[50%] flex flex-col items-center justify-center text-text text-[14px] font-mono tabular-nums border-0 shadow-none [background:transparent] ${selected ? 'font-[750]' : ''} ${isToday ? 'text-accent' : ''}`}
                     >
                       {Number(date.slice(8))}
                       <span className="relative z-[1] flex items-center gap-[2px] h-[4px]" aria-hidden="true">

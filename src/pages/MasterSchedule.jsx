@@ -175,6 +175,8 @@ export default function MasterSchedule({ embedded = false, refreshKey = 0, sessi
     else if (mode === 'week') pickDay(addDays(weekStart, step * 7));
     else pickDay(shiftBusinessDay(dayDate, step));
   };
+  // The calendar skips weekends: on a Saturday or Sunday the title names the Monday shown.
+  const shownDay = shiftBusinessDay(addDays(dayDate, -1), 1);
   const goToday = () => { pickDay(todayDate); setMiniMonth(monthOf(todayDate)); };
 
   const hasFilters = Boolean(filters.activity_type || filters.brand_id || filters.handler_id || filters.status || filters.merge_suggested);
@@ -483,8 +485,8 @@ export default function MasterSchedule({ embedded = false, refreshKey = 0, sessi
             {mode === 'month'
               ? new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric', timeZone: 'Asia/Manila' }).format(new Date(`${miniMonth}-01T12:00:00+08:00`))
               : mode === 'week'
-              ? `${new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'Asia/Manila' }).format(new Date(`${dayDate}T12:00:00+08:00`))} – ${new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'Asia/Manila' }).format(new Date(`${addDays(weekStart, 4)}T12:00:00+08:00`))}`
-              : new Intl.DateTimeFormat('en-US', { weekday: 'long', month: 'short', day: 'numeric', year: 'numeric', timeZone: 'Asia/Manila' }).format(new Date(`${dayDate}T12:00:00+08:00`))}
+              ? `${new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'Asia/Manila' }).format(new Date(`${shownDay}T12:00:00+08:00`))} – ${new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'Asia/Manila' }).format(new Date(`${addDays(weekStart, 4)}T12:00:00+08:00`))}`
+              : new Intl.DateTimeFormat('en-US', { weekday: 'long', month: 'short', day: 'numeric', year: 'numeric', timeZone: 'Asia/Manila' }).format(new Date(`${shownDay}T12:00:00+08:00`))}
           </strong>
           <div ref={customRef} className="relative justify-self-end">
             <button type="button" aria-expanded={customOpen} className={`${TOOL_BUTTON} h-[32px] gap-[7px]`} onClick={() => setCustomOpen((open) => !open)}><FaRegCalendar aria-hidden="true" className="text-[12px] text-muted" /> Custom</button>
@@ -526,6 +528,7 @@ export default function MasterSchedule({ embedded = false, refreshKey = 0, sessi
           slotMaxTime="18:00:00"
           slotDuration="00:30:00"
           slotLabelInterval="01:00:00"
+          slotLabelFormat={{ hour: 'numeric', minute: '2-digit', meridiem: 'short' }}
           allDaySlot={false}
           dayHeaderContent={(arg) => {
             // Sentence case: "Mon" (month), "Mon 7" (week and day).

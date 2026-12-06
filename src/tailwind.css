@@ -423,6 +423,9 @@
 .ms-calendar .fc-timegrid-event .ms-event-body strong { font-size: 12px; font-weight: 650; }
 .ms-calendar .ms-mode-day .fc .fc-timegrid-event-harness { right: 0 !important; width: auto !important; padding: 0 8px; }
 .ms-calendar .ms-mode-day .fc .fc-col-header-cell-cushion { padding: 10px 14px; }
+/* Did Not Attend: the session card turns red all around, with the soft red glow it always had. */
+.ms-calendar .fc-event.is-did-not-attend { border-color: #ef4444 !important; box-shadow: 0 0 0 1px rgba(239, 68, 68, .45), 0 0 18px rgba(239, 68, 68, .32); }
+.ms-calendar .fc-event.is-did-not-attend:hover { box-shadow: 0 0 0 1px rgba(239, 68, 68, .6), 0 0 22px rgba(239, 68, 68, .42); }
 
 
 /* Schedule form (Set Again / create / edit): the native date and time pickers sit on the page's
