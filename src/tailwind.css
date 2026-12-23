@@ -26,6 +26,12 @@
   --color-danger: var(--danger);
   --color-danger-text: var(--danger-text);
   --shadow-xl: var(--shadow-xl);
+  /* Shared tokens of Inquiries and Branches: values under "Design tokens" at the end of this file. */
+  --color-primary: var(--primary);
+  --color-primary-soft: var(--primary-soft);
+  --color-primary-text: var(--primary-text);
+  --color-raised: var(--raised);
+  --radius-metric: var(--metric-radius);
 
   --animate-ambient: ambient-float 13s ease-in-out infinite alternate;
   --animate-card-in: card-in .7s cubic-bezier(.16, 1, .3, 1) both;
@@ -1568,3 +1574,63 @@ td button:hover:not(:disabled) { color: var(--text); border-color: var(--border-
 /* Redesign: the details panel slides in from the right when a row is picked. */
 @keyframes panel-in { from { opacity: 0; transform: translateX(24px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { [class*='panel-in'] { animation: none !important; } }
+
+/* ---- Design tokens (Inquiries, Branches): change a colour here, not in the pages. ----
+   One indigo accent (--primary) for the main action and what is selected; every status has one hue. */
+:root {
+  --primary: #5b5eea; --primary-hover: #4d50dc; --primary-text: #a5b0ff; --primary-soft: color-mix(in srgb, var(--primary) 14%, transparent);
+  --raised: #182033;
+  --metric-radius: 10px;
+  --tone-new: #38bdf8; --tone-endorsed: #34d399; --tone-applicant: #2dd4bf; --tone-reached: #4ade80;
+  --tone-rose: #fb7185; --tone-amber: #fbbf24; --tone-red: #f87171; --tone-slate: #a3afc7;
+  --ease-ui: cubic-bezier(.2, 0, 0, 1);
+}
+@layer components {
+  /* Put `tone-*` on an element, then `tone-badge` / `tone-text` / `tone-chip` read its colour. */
+  .tone-new { --tone: var(--tone-new); } .tone-endorsed { --tone: var(--tone-endorsed); } .tone-applicant { --tone: var(--tone-applicant); }
+  .tone-reached { --tone: var(--tone-reached); } .tone-rose { --tone: var(--tone-rose); } .tone-amber { --tone: var(--tone-amber); }
+  .tone-red { --tone: var(--tone-red); } .tone-slate { --tone: var(--tone-slate); } .tone-primary { --tone: var(--primary-text); }
+  .tone-badge { display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--tone) 28%, transparent);
+    background: color-mix(in srgb, var(--tone) 12%, transparent); color: var(--tone); font-size: 12px; font-weight: 650; line-height: 1.35; white-space: nowrap; }
+  .tone-badge::before { content: ''; flex: none; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+  .tone-text { color: var(--tone); }
+  .tone-icon { color: var(--tone); background: color-mix(in srgb, var(--tone) 13%, transparent); }
+
+  .ui-focus:focus-visible, .ui-chip:focus-visible, .ui-btn:focus-visible { outline: 2px solid var(--primary-text); outline-offset: 2px; }
+  .ui-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 40px; padding: 0 16px; border: 1px solid transparent; border-radius: 10px;
+    font-size: 13.5px; font-weight: 650; white-space: nowrap; cursor: pointer; transition: background-color .16s var(--ease-ui), border-color .16s var(--ease-ui), color .16s var(--ease-ui), transform .16s var(--ease-ui); }
+  .ui-btn:active:not(:disabled) { transform: scale(.98); }
+  .ui-btn:disabled { cursor: not-allowed; opacity: .55; }
+  .ui-btn-primary { background: var(--primary); color: #fff; } .ui-btn-primary:hover:not(:disabled) { background: var(--primary-hover); }
+  .ui-btn-secondary { background: transparent; color: var(--text); border-color: var(--border-strong); } .ui-btn-secondary:hover:not(:disabled) { background: var(--hover); }
+  .ui-btn-tertiary { background: transparent; color: var(--primary-text); padding: 0 10px; } .ui-btn-tertiary:hover:not(:disabled) { background: var(--hover); }
+  .ui-btn-danger { background: transparent; color: var(--tone-rose); border-color: color-mix(in srgb, var(--tone-rose) 45%, transparent); } .ui-btn-danger:hover:not(:disabled) { background: color-mix(in srgb, var(--tone-rose) 10%, transparent); }
+  @media (pointer: coarse) { .ui-btn, .ui-chip { min-height: 44px; } }
+
+  .ui-chip { display: inline-flex; align-items: center; gap: 7px; min-height: 38px; padding: 0 11px; border: 1px solid var(--border-strong); border-radius: 10px; background: transparent;
+    color: var(--text-secondary); font-size: 13px; font-weight: 600; cursor: pointer; transition: background-color .16s var(--ease-ui), border-color .16s var(--ease-ui), color .16s var(--ease-ui), transform .14s var(--ease-ui); }
+  .ui-chip:hover { background: var(--hover); color: var(--text); }
+  .ui-chip:active { transform: scale(.97); }
+  .ui-chip[aria-checked='true'], .ui-chip[aria-pressed='true'] { color: var(--tone); border-color: color-mix(in srgb, var(--tone) 60%, transparent); background: color-mix(in srgb, var(--tone) 13%, transparent); }
+
+  .ui-field { width: 100%; min-height: 42px; border: 1px solid var(--input-border); border-radius: 10px; background: var(--input-bg); color: var(--text); font-size: 14px; outline: none;
+    transition: border-color .16s var(--ease-ui), box-shadow .16s var(--ease-ui); }
+  .ui-field::placeholder { color: var(--placeholder); }
+  .ui-field:hover { border-color: var(--border-strong); }
+  .ui-field:focus { border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-soft); }
+  .ui-field option { background: var(--panel); color: var(--text); }
+
+  /* A scrolling area: thin visible bar, and a soft shade at the edge that still has content. */
+  .ui-scroll { overflow-y: auto; scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--muted) 60%, transparent) transparent;
+    background: linear-gradient(var(--panel) 40%, transparent) top / 100% 28px no-repeat local, linear-gradient(transparent, var(--panel) 60%) bottom / 100% 28px no-repeat local,
+      linear-gradient(rgba(0, 0, 0, .28), transparent) top / 100% 10px no-repeat scroll, linear-gradient(transparent, rgba(0, 0, 0, .28)) bottom / 100% 10px no-repeat scroll; }
+
+  .ui-fade { animation: ui-fade .17s var(--ease-ui) both; }
+  .ui-toast { animation: ui-toast .2s var(--ease-ui) both; }
+  .ui-row-new { animation: ui-fade .3s var(--ease-ui) both; }
+  .ui-row-out { opacity: 0; transform: translateX(28px); transition: opacity .18s var(--ease-ui), transform .18s var(--ease-ui); }
+  .ui-skeleton { border-radius: 6px; background: linear-gradient(90deg, var(--surface-subtle) 25%, var(--surface-strong) 45%, var(--surface-subtle) 65%) 0 0 / 300% 100%; animation: ui-shimmer 1.3s linear infinite; }
+}
+@keyframes ui-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes ui-toast { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes ui-shimmer { from { background-position: 100% 0; } to { background-position: 0 0; } }
