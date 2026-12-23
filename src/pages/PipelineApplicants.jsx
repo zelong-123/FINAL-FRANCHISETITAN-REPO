@@ -10,7 +10,7 @@ import useLiveRefresh from '../lib/useLiveRefresh';
 import { useAuth } from '../context/AuthContext';
 import { Notice } from '../components/ApiUi';
 import { Button, MetricCard, Pager, StageBar, WaitingChip, WHO_STYLE, usePaged, PANEL_STICKY, usePanelInView } from '../components/redesign/ui';
-import { FaCalendarDay, FaCircleCheck, FaCircleExclamation, FaRegCircle, FaTriangleExclamation, FaUserClock } from 'react-icons/fa6';
+import { FaCalendarDay, FaChevronDown, FaCircleCheck, FaCircleExclamation, FaRegCircle, FaTriangleExclamation, FaUserClock } from 'react-icons/fa6';
 
 const FLAG = { Overdue: 'text-[#d97706]', Stalled: 'text-[#ef4444]' };
 const days = (n) => `${n} day${n === 1 ? '' : 's'}`;
@@ -37,6 +37,8 @@ export default function PipelineApplicants() {
   const [waiting, setWaiting] = useState('');
   const [flag, setFlag] = useState('');
   const [picked, setPicked] = useState(null);
+  // The stage bars are hidden until the Stage title is clicked.
+  const [showBars, setShowBars] = useState(false);
   // Every applicant comes in one answer, so the stage tabs, the filters and the search switch at once here.
   const remote = useRemote(() => api.get('/pipeline/applicants', { stage: 'all', everything: 1 }).then((r) => { lastList.user = user?.id; lastList.data = r.data; return r.data; }), [user?.id]);
   const { error } = remote;
@@ -125,7 +127,7 @@ export default function PipelineApplicants() {
         <div className="flex-[999_1_640px] min-w-0 border border-line rounded-[8px] bg-panel overflow-x-auto">
           <div className="min-w-[620px]">
             <div className={`grid ${cols} gap-x-8 px-5 py-3 border-b border-line text-[11px] font-bold tracking-[.08em] uppercase text-muted`}>
-              <span>Applicant</span><span>Stage</span><span>Waiting on</span>{showSales && <span>Sales</span>}
+              <span>Applicant</span><button type="button" aria-expanded={showBars} title={showBars ? 'Hide the progress bars' : 'Show the progress bars'} onClick={() => setShowBars(!showBars)} className="ui-focus justify-self-start inline-flex items-center gap-[7px] p-0 border-0 bg-transparent [font:inherit] tracking-[.08em] uppercase text-muted cursor-pointer hover:text-text">Stage <FaChevronDown aria-hidden="true" className={`text-[10px] transition-transform duration-150 ${showBars ? 'rotate-180' : ''}`} /></button><span>Waiting on</span>{showSales && <span>Sales</span>}
             </div>
             {loading ? <SkeletonRows cols={cols} showSales={showSales} /> : rows.length === 0 ? (
               <div className="p-6 text-[14px] text-muted">{query || brand || waiting || flag ? 'No applicant matches these filters.' : 'No applicants here. New applicants appear when Admin creates them from endorsed inquiries.'}</div>
@@ -138,7 +140,7 @@ export default function PipelineApplicants() {
                   <span className="flex flex-col gap-[2px] min-w-0"><span className="text-[15px] font-bold truncate">{r.name}</span><span className="text-[12.5px] text-muted">{r.code} · {r.brand ?? 'No brand yet'}</span></span>
                   <span className="flex flex-col gap-[6px] min-w-0 max-w-[270px]">
                     <span className="flex items-baseline gap-2"><span className="text-[13px] font-semibold text-text-secondary truncate">{r.stage_number ? `${r.stage_number}. ` : ''}{r.stage_short}</span>{r.flag && <span className={`flex-none text-[12px] font-semibold ${FLAG[r.flag]}`}>{r.flag}</span>}</span>
-                    <StageBar index={r.stage_index} height={4} />
+                    {showBars && <span className="ui-fade"><StageBar index={r.stage_index} height={4} /></span>}
                     <span className="text-[12px] text-muted tabular-nums">{stageDays(r)}</span>
                   </span>
                   <span><WaitingChip who={r.waiting_on} size="text-[14px]" /></span>
@@ -170,7 +172,7 @@ const SkeletonRows = ({ cols, showSales }) => (
     {Array.from({ length: 8 }, (_, i) => (
       <div key={i} className={`grid ${cols} gap-x-8 items-center px-5 py-[14px] min-h-[76px] border-b border-line`}>
         <span className="flex flex-col gap-[8px]"><span className="ui-skeleton h-[14px] w-[62%]" /><span className="ui-skeleton h-[10px] w-[44%]" /></span>
-        <span className="flex flex-col gap-[8px] max-w-[270px]"><span className="ui-skeleton h-[12px] w-[50%]" /><span className="ui-skeleton h-[4px] w-full" /><span className="ui-skeleton h-[10px] w-[80%]" /></span>
+        <span className="flex flex-col gap-[8px] max-w-[270px]"><span className="ui-skeleton h-[12px] w-[50%]" /><span className="ui-skeleton h-[10px] w-[80%]" /></span>
         <span className="ui-skeleton h-[13px] w-[60px]" />{showSales && <span className="ui-skeleton h-[12px] w-[70%]" />}
       </div>
     ))}

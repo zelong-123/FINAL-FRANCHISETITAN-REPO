@@ -179,19 +179,16 @@ export function SignaturePad({ onChange, height = 150 }) {
 /** A compact metric card, the size of Warehouse inventory's: icon, label, count in the card's color.
  * The hint shows on hover. Clicking filters the table; clicking again clears it.
  * `quiet`: plain colours (number and icon) and a smaller icon without a background.
- * `tonal` (Inquiries): the icon sits on a soft chip of its status hue (`tone`, see tailwind.css).
  * The corners of every card: --metric-radius in tailwind.css. */
-export function MetricCard({ icon: Icon, label, count, color, hint, on = false, onClick, quiet = false, tonal = false, tone = '' }) {
-  const plain = quiet || tonal;
-  const none = tonal && count === 0;
+export function MetricCard({ icon: Icon, label, count, color, hint, on = false, onClick, quiet = false }) {
   return (
     <button type="button" onClick={onClick} aria-pressed={on} title={hint ? `${hint}${on ? ' — click to clear the filter' : ''}` : undefined}
-      className={`ui-focus relative isolate overflow-hidden flex items-center gap-3 min-w-[190px] p-[9px_14px] border rounded-metric bg-panel text-left cursor-pointer transition-[border-color,box-shadow,background-color] duration-150 hover:border-primary ${tonal ? '' : "after:content-[''] after:absolute after:-top-[34px] after:-right-[34px] after:w-[84px] after:h-[84px] after:rounded-full after:[background:radial-gradient(circle_at_30%_30%,_color-mix(in_srgb,_var(--tile-tone)_12%,_transparent),_color-mix(in_srgb,_var(--tile-tone)_3%,_transparent)_70%)] after:-z-10"} ${on ? 'border-primary shadow-[0_0_0_3px_var(--primary-soft)]' : 'border-line'} ${tone}`}
+      className={`ui-focus relative isolate overflow-hidden flex items-center gap-3 min-w-[190px] p-[9px_14px] border rounded-metric bg-panel text-left cursor-pointer transition-[border-color,box-shadow,background-color] duration-150 hover:border-primary after:content-[''] after:absolute after:-top-[34px] after:-right-[34px] after:w-[84px] after:h-[84px] after:rounded-full after:[background:radial-gradient(circle_at_30%_30%,_color-mix(in_srgb,_var(--tile-tone)_12%,_transparent),_color-mix(in_srgb,_var(--tile-tone)_3%,_transparent)_70%)] after:-z-10 ${on ? 'border-primary shadow-[0_0_0_3px_var(--primary-soft)]' : 'border-line'}`}
       style={{ '--tile-tone': color }}>
-      <span aria-hidden="true" className={`flex-none grid place-items-center ${tonal ? `w-[34px] h-[34px] rounded-[9px] text-[15px] ${none ? 'bg-surface-subtle text-muted' : 'tone-icon'}` : quiet ? 'rounded-[6px] w-[22px] h-[22px] text-[14px] text-text-secondary' : 'rounded-[6px] w-[34px] h-[34px] text-[15px]'}`} style={plain ? undefined : { color }}>{Icon && <Icon />}</span>
+      <span aria-hidden="true" className={`flex-none grid place-items-center ${quiet ? 'rounded-[6px] w-[22px] h-[22px] text-[14px] text-text-secondary' : 'rounded-[6px] w-[34px] h-[34px] text-[15px]'}`} style={quiet ? undefined : { color }}>{Icon && <Icon />}</span>
       <span className="flex flex-col min-w-0">
         <span className="text-text-secondary text-[12px] font-semibold whitespace-nowrap">{label}</span>
-        <strong className={`text-[20px] font-extrabold leading-[1.1] tabular-nums ${none ? 'text-muted' : plain ? 'text-text' : ''}`} style={plain ? undefined : { color }}>{count}</strong>
+        <strong className={`text-[20px] font-extrabold leading-[1.1] tabular-nums ${quiet ? 'text-text' : ''}`} style={quiet ? undefined : { color }}>{count}</strong>
       </span>
     </button>
   );

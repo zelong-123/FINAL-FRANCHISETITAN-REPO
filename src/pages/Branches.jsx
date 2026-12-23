@@ -25,7 +25,7 @@ import { changedAgo, lastCountLabel, sortWorstFirst, STOCK_ORDER } from '../lib/
 import { setHeaderCrumb } from '../lib/headerCrumbs';
 import useLiveRefresh from '../lib/useLiveRefresh';
 import { COUNT_AMBER_DAYS, getBranchDisplay, sortNeedsAttention } from '../components/branches/branchDisplay';
-import { ArchivedSwitch, BranchGridCard, BranchPager, BranchTable, CompactRow, LayoutToggle, LevelBar, readLayout, rememberLayout, SummaryPanel, SummaryStrip } from '../components/branches/BranchViews';
+import { ArchivedSwitch, BranchGridCard, BranchPager, BranchTable, CompactRow, LayoutToggle, LevelBar, readLayout, rememberLayout, SummaryPanel } from '../components/branches/BranchViews';
 
 import dailyDashLogo from '../assets/dailydash_new.png';
 import goDoLogo from '../assets/godo_new.png';
@@ -1862,7 +1862,6 @@ export default function Branches() {
                     )}
                 </div>
               </header>
-              {selected && <SummaryStrip branch={selected} amberDays={amberDays} />}
 
               <div className="bp-full-grid grid [align-items:start] gap-[14px] [animation:bpFadeUp_.26s_var(--bp-ease)_both] max-[1181px]:later:grid-cols-[minmax(0,_1fr)] motion-reduce:later:[animation:none] later:grid-cols-[minmax(0,_1fr)] later-2:[grid-template-areas:'inventory'_'requests'_'attention'_'deliveries'_'detail'] [@container_bp-full_(min-width:860px)]:later-2:grid-cols-[minmax(0,_1fr)_minmax(0,_1fr)] [@container_bp-full_(min-width:860px)]:later-3:[grid-template-areas:'inventory_inventory'_'requests_requests'_'attention_deliveries'_'detail_detail'] max-[1181px]:later-4:[grid-template-areas:'inventory'_'requests'_'attention'_'deliveries'_'detail'] [@container_bp-full_(min-width:860px)_and_(max-width:99999px)]:later-5:[grid-template-areas:'inventory_inventory'_'requests_requests'_'attention_deliveries'_'detail_detail']" key={selectedId}>
                 {sections}

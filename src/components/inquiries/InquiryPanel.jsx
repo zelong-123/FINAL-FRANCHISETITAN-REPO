@@ -17,13 +17,7 @@ const Heading = ({ children }) => <h3 className="m-0 text-[14px] font-bold text-
 
 export default function InquiryPanel({ row, role, onDone, onEndorsed, onClose }) {
   const ref = usePanelInView(row?.id ?? 0);
-  if (!row) {
-    return (
-      <aside aria-label="Inquiry detail" className={`hidden @min-[1120px]/page:flex ${FRAME}`}>
-        <div className="min-h-[260px] flex-1 grid place-items-center p-6 text-center text-[13.5px] text-muted">Select an inquiry to view details</div>
-      </aside>
-    );
-  }
+  if (!row) return null; // no lead picked: the table takes the full width
   return (
     <aside ref={ref} aria-label="Inquiry detail" className={`flex ${FRAME}`}>
       <PanelBody key={row.id} row={row} role={role} onDone={onDone} onEndorsed={onEndorsed} onClose={onClose} />

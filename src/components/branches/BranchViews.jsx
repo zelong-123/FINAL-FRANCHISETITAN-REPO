@@ -1,5 +1,5 @@
 // The Branches panel's pieces: the grid card, the list table, the compact rows and the summary panel of
-// the half view, and the summary strip of the full view. Colours: "Design tokens" in src/tailwind.css.
+// the half view, and the level bar of the full view. Colours: "Design tokens" in src/tailwind.css.
 // Names: getBranchDisplay (the brand is said by its logo, the full name stays in the tooltip).
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { FaAngleLeft, FaAngleRight, FaChevronDown, FaExpand, FaGrip, FaListUl, FaXmark } from 'react-icons/fa6';
@@ -44,7 +44,8 @@ export function ArchivedSwitch({ on, onChange }) {
   );
 }
 
-export const StatusPill = ({ branch }) => { const s = branchStatus(branch); return <span className={`tone-badge ${s.tone}`}>{s.label}</span>; };
+/** Status as coloured text: no border, no background. */
+export const StatusText = ({ branch }) => { const s = branchStatus(branch); return <span className={`${s.tone} tone-text text-[12px] font-semibold`}>{s.label}</span>; };
 
 export function HealthBar({ branch, height = 8 }) {
   const h = branchHealth(branch);
@@ -59,7 +60,7 @@ const Materials = ({ branch }) => {
   const h = branchHealth(branch);
   return <><b className="font-semibold text-text">{formatNumber(h.total)}</b> material{h.total === 1 ? '' : 's'} · {formatNumber(h.low)} low · {formatNumber(h.critical)} critical</>;
 };
-const LastCount = ({ branch, amberDays }) => <span className={`font-semibold tabular-nums ${countTone(branch.last_count_at, amberDays)}`} title={branch.is_stale ? `No physical count in ${amberDays}+ days: on-hand figures may be higher than actual` : undefined}>{lastCountLabel(branch.last_count_at)}</span>;
+const LastCount = ({ branch, amberDays }) => <span className={`text-[12px] font-semibold tabular-nums ${countTone(branch.last_count_at, amberDays)}`} title={branch.is_stale ? `No physical count in ${amberDays}+ days: on-hand figures may be higher than actual` : undefined}>{lastCountLabel(branch.last_count_at)}</span>;
 const requestText = (branch) => { const n = Number(branch.open_request_count || 0); return n ? `${formatNumber(n)} open` : 'None'; };
 
 /** The brand's own image on its colour, never wider than a quarter of the card. The square images have
@@ -123,7 +124,7 @@ export function BranchGridCard({ branch, display, brand, brandLabel, amberDays, 
         </span>
         <BrandTile brand={brand} label={brandLabel} className="w-[25%] max-w-[64px] h-[44px]" />
       </span>
-      <span><StatusPill branch={branch} /></span>
+      <span><StatusText branch={branch} /></span>
       <span className="flex flex-col gap-[7px]"><span className="text-[13px] text-text-secondary"><Materials branch={branch} /></span><HealthBar branch={branch} /></span>
       <span className="flex flex-col gap-[7px]">
         <Line label="Request"><span className="font-semibold">{requestText(branch)}</span></Line>
@@ -148,7 +149,7 @@ export function BranchTable({ rows, amberDays }) {
           className={`ui-focus scroll-mt-[140px] ${LIST_GRID} min-h-[68px] py-[8px] border-b border-line last:border-b-0 cursor-pointer transition-colors hover:bg-hover has-[[role=menu]]:relative has-[[role=menu]]:z-[6] ${highlighted ? HIGHLIGHT : ''}`}>
           <span role="cell" className="flex items-center gap-3 min-w-0"><BrandTile brand={brand} label={brandLabel} className="w-[50px] h-[36px]" />
             <span className="min-w-0 flex flex-col gap-[2px]"><b className="text-[14px] font-semibold text-text truncate">{display.title}</b><span className="flex gap-2 text-[12.5px] text-muted truncate">{display.subtitle}<Demo branch={branch} /></span></span></span>
-          <span role="cell" className={MID}><StatusPill branch={branch} /></span>
+          <span role="cell" className={MID}><StatusText branch={branch} /></span>
           <span role="cell" className={`flex flex-col gap-[6px] min-w-0 ${MID}`}><span className="text-[12.5px] text-text-secondary truncate"><Materials branch={branch} /></span><HealthBar branch={branch} height={6} /></span>
           <span role="cell" className={`text-[13px] font-semibold text-text ${WIDE}`}>{requestText(branch)}</span>
           <span role="cell" className={`text-[13px] ${WIDE}`}><LastCount branch={branch} amberDays={amberDays} /></span>
@@ -167,7 +168,7 @@ export function CompactRow({ branch, display, brand, brandLabel, amberDays, acti
       {active && <span aria-hidden="true" className="absolute left-0 top-0 bottom-0 w-[3px] bg-primary" />}
       <BrandTile brand={brand} label={brandLabel} className="w-[46px] h-[34px]" />
       <span className="flex-1 min-w-0 flex flex-col gap-[2px]"><b className="text-[14px] font-semibold text-text truncate">{display.title}</b><span className="text-[12.5px] text-muted truncate">{display.subtitle}</span></span>
-      <span className="flex-none flex flex-col items-end gap-[4px]"><StatusPill branch={branch} /><span className="text-[12px]"><LastCount branch={branch} amberDays={amberDays} /></span></span>
+      <span className="flex-none flex flex-col items-end gap-[4px]"><StatusText branch={branch} /><span className="text-[12px]"><LastCount branch={branch} amberDays={amberDays} /></span></span>
     </button>
   );
 }
@@ -203,7 +204,7 @@ export function SummaryPanel({ branch, display, brand, brandLabel, amberDays, op
           <span className="flex-1 min-w-0 flex flex-col gap-[2px]" title={display.fullName}><h2 className="m-0 text-[16px] font-bold leading-[1.3] text-text">{display.title}</h2><span className="text-[12.5px] text-muted">{display.subtitle}</span></span>
           <button type="button" onClick={onClose} aria-label="Close branch details" title="Close (Esc)" className="ui-focus flex-none grid place-items-center w-[32px] h-[32px] p-0 rounded-[8px] border-0 bg-transparent text-muted cursor-pointer hover:bg-hover hover:text-text"><FaXmark aria-hidden="true" /></button>
         </div>
-        <div className="flex items-center justify-between gap-2"><StatusPill branch={branch} /><BranchPager at={at} total={total} onStep={onStep} /></div>
+        <div className="flex items-center justify-between gap-2"><StatusText branch={branch} /><BranchPager at={at} total={total} onStep={onStep} /></div>
       </header>
       <div key={branch.id} className="ui-fade ui-scroll flex-1 min-h-0 flex flex-col gap-[18px] p-[16px]">
         <div className="flex flex-col gap-[9px]"><HealthBar branch={branch} height={10} /><Legend branch={branch} /></div>
@@ -223,7 +224,7 @@ export function SummaryPanel({ branch, display, brand, brandLabel, amberDays, op
               {attention.length === 0 ? <span className="text-[13px] text-text-secondary">Everything is within level.</span> : attention.slice(0, 4).map((item) => (
                 <span key={item.material_id ?? item.label} className="flex items-center justify-between gap-3 text-[13px]">
                   <span className="min-w-0 flex flex-col"><b className="font-semibold text-text truncate">{item.label}</b><span className="text-[12px] text-muted">{formatQuantity(item.on_hand ?? 0, item.unit)} left</span></span>
-                  <span className={`tone-badge ${item.status === 'low' ? 'tone-amber' : 'tone-rose'}`}>{item.status === 'low' ? 'Low' : item.status === 'out' ? 'No stock' : 'Critical'}</span>
+                  <span className={`flex-none tone-text text-[12px] font-semibold ${item.status === 'low' ? 'tone-amber' : 'tone-rose'}`}>{item.status === 'low' ? 'Low' : item.status === 'out' ? 'No stock' : 'Critical'}</span>
                 </span>
               ))}
               {attention.length > 4 && <span className="text-[12.5px] text-muted">{attention.length - 4} more in the full view</span>}
@@ -238,18 +239,6 @@ export function SummaryPanel({ branch, display, brand, brandLabel, amberDays, op
         )}
       </div>
       <footer className="flex-none p-[14px_16px] border-t border-line bg-panel-2"><button type="button" className="ui-btn ui-btn-primary w-full" onClick={onFull}><FaExpand aria-hidden="true" /> Open full view</button></footer>
-    </div>
-  );
-}
-
-/** Full view: the same facts as the panel, on one line under the banner. */
-export function SummaryStrip({ branch, amberDays }) {
-  return (
-    <div className="grid grid-cols-[auto_minmax(200px,1.6fr)_repeat(2,minmax(110px,.6fr))] max-[900px]:grid-cols-2 items-center gap-[14px_24px] mb-[14px] p-[14px_18px] rounded-[14px] border border-line bg-panel">
-      <StatusPill branch={branch} />
-      <span className="flex flex-col gap-[8px]"><HealthBar branch={branch} /><Legend branch={branch} /></span>
-      <span className="flex flex-col gap-[2px]"><span className="text-[12px] text-muted">Requests</span><b className="text-[14px] font-semibold text-text">{requestText(branch)}</b></span>
-      <span className="flex flex-col gap-[2px]"><span className="text-[12px] text-muted">Last count</span><span className="text-[14px]"><LastCount branch={branch} amberDays={amberDays} /></span></span>
     </div>
   );
 }

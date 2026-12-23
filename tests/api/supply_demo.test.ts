@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ADMIN, PASSWORD, setup } from '../support/harness.ts';
 import { seedSupplyDemo } from '../../supabase/seed/supplyDemo.ts';
+import { addRecentCounts, COUNT_DAYS } from '../../supabase/seed/demo/recentCounts.ts';
 
 const { pg, app, call, login } = await setup();
 
@@ -34,4 +35,19 @@ test('the demo has every state, real forecast numbers and a Critical item', asyn
   assert.ok(lines.some((l: any) => l.critical), 'Fresh milk is Critical');
   const again = await seedSupplyDemo(pg as any, app, { local: true, password: PASSWORD });
   assert.ok(again.skipped, 'a second run changes nothing');
+});
+
+test('demo: a recent physical count moves only the last count; the stock stays; running it again adds nothing', async () => {
+  const db = { query: async (sql: string, params: any[] = []) => (await pg.query(sql, params)).rows as any[] } as any;
+  await db.query(`update profittrack_operations set occurred_at = now() - interval '30 days' where id in (select operation_id from profittrack_counts)`);
+  const stock = async () => JSON.stringify(await db.query(`select b.material_id, b.quantity_milli, m.stock_status from profittrack_material_balances b join profittrack_materials m on m.id = b.material_id order by 1`));
+  const before = await stock();
+  const done = await addRecentCounts(db);
+  assert.ok(done.length >= 1);
+  assert.equal(done[0].to, COUNT_DAYS[0]);
+  assert.equal(await stock(), before, 'balances and statuses unchanged');
+  const admin = await login(ADMIN);
+  const branch = (await call('GET', '/branches/overview', { token: admin })).json.data.branches.find((b: any) => Number(b.id) === Number(done[0].id));
+  assert.equal(branch.is_stale, false);
+  assert.equal((await addRecentCounts(db)).length, 0);
 });

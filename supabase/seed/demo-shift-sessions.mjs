@@ -3,6 +3,7 @@
 // Logged, Did Not Attend and cancelled sessions keep their dates; Wendy Chua stays as the overdue example.
 // Also: older-demo applicants count their days in stage from their last change, not from the seeding day,
 // then most get 1 to 5 days in their stage, so only the Overdue/Stalled examples are late.
+// Branches get one recent physical count equal to their stock, so they are not all "29 days ago".
 // Run it again the day before the redefense: the days keep counting, and 7 days turns Overdue.
 //
 //   npm run demo:shift                 dry run: prints what would move, changes nothing
@@ -13,6 +14,7 @@ import fs from 'node:fs';
 import postgres from 'postgres';
 import { postgresDb } from '../functions/api/lib/db.ts';
 import { fixStageDates, LATE_EXAMPLES, setDemoStageDays, shiftOpenSessions } from './demo/shiftSessions.ts';
+import { addRecentCounts } from './demo/recentCounts.ts';
 
 const apply = process.argv.includes('--apply');
 const env = Object.fromEntries(fs.readFileSync('.env', 'utf8').split(/\r?\n/).filter((l) => /^[A-Z0-9_]+=/.test(l))
@@ -28,6 +30,9 @@ try {
     const staged = await setDemoStageDays(tx);
     for (const x of staged) console.log(`  ${x.name} (${x.stage}): ${x.from} -> ${x.to} days in stage`);
     console.log(`Days in stage set for ${staged.length} applicant(s); late examples: ${Object.entries(LATE_EXAMPLES).map(([n, d]) => `${n} ${d} d`).join(', ')}.`);
+    const counted = await addRecentCounts(tx);
+    for (const x of counted) console.log(`  ${x.name}: last count ${x.from ?? 'never'} -> ${x.to} day(s) ago (${x.materials} materials, no change in stock)`);
+    console.log(`Recent physical count added for ${counted.length} branch(es).`);
     console.log(r.weeks ? `Open sessions moved ${r.weeks} week(s) ahead: ${r.activities} bookings, ${r.sessions} sessions.` : 'Nothing to move: no open session has passed.');
     if (!apply) throw ROLLBACK;
   });

@@ -5,7 +5,7 @@
 // stays at /inquiries/older. Pieces: src/components/inquiries.
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { FaArrowDown, FaArrowUp, FaCircleCheck, FaCircleQuestion, FaEnvelopeCircleCheck, FaFileLines, FaInbox, FaMagnifyingGlass, FaPlus, FaShareNodes, FaUserPlus } from 'react-icons/fa6';
+import { FaArrowDown, FaArrowUp, FaSort, FaCircleCheck, FaCircleQuestion, FaEnvelopeCircleCheck, FaFileLines, FaInbox, FaMagnifyingGlass, FaPlus, FaShareNodes, FaUserPlus } from 'react-icons/fa6';
 import { api } from '../lib/api';
 import useRemote from '../lib/useRemote';
 import useLiveRefresh from '../lib/useLiveRefresh';
@@ -17,7 +17,7 @@ import ShareForm from '../components/inquiries/ShareForm';
 import WalkInForm from '../components/inquiries/WalkInForm';
 import { NEEDS_ACTION, NEW_HINT, RECENT_MS, STATUS, ageTone, agoText, brandLabel, daysAgo, locationLabel, sourceLabel } from '../components/inquiries/constants';
 
-// The header buttons and the Sort list drive the same value: 'default' or 'column:asc|desc'.
+// A column title sorts the table: first click A to Z, second Z to A, third back to the latest action first.
 const COLUMNS = [
   { key: 'name', label: 'Inquirer', value: (r) => r.lead_name },
   { key: 'brand', label: 'Brand', value: brandLabel, cls: '@max-[560px]/table:hidden' },
@@ -26,13 +26,11 @@ const COLUMNS = [
   { key: 'status', label: 'Status', value: (r) => Object.keys(STATUS).indexOf(r.status) },
   { key: 'age', label: 'Age', value: (r) => -new Date(r.created_at).getTime() },
 ];
-const SORT_LABEL = { name: ['Name, A to Z', 'Name, Z to A'], brand: ['Brand, A to Z', 'Brand, Z to A'], location: ['Location, A to Z', 'Location, Z to A'], source: ['Source, A to Z', 'Source, Z to A'], status: ['Status, New first', 'Status, Applicant first'], age: ['Newest first', 'Oldest first'] };
-const SORTS = [['default', 'Latest action first'], ...['age', 'name', 'brand', 'location', 'source', 'status'].flatMap((k) => [[`${k}:asc`, SORT_LABEL[k][0]], [`${k}:desc`, SORT_LABEL[k][1]]])];
 const GRID = 'grid gap-3 px-4 items-center grid-cols-[minmax(0,2.1fr)_minmax(0,1.1fr)_minmax(0,1.5fr)_minmax(0,1.1fr)_minmax(0,1.2fr)_56px] @max-[860px]/table:grid-cols-[minmax(0,2.1fr)_minmax(0,1.1fr)_minmax(0,1.1fr)_minmax(0,1.2fr)_56px] @max-[700px]/table:grid-cols-[minmax(0,2fr)_minmax(0,1.1fr)_minmax(0,1.2fr)_56px] @max-[560px]/table:grid-cols-[minmax(0,2fr)_minmax(0,1.2fr)_48px]';
 const SOURCES = [['form', 'Public form'], ['walk_in', 'Walk-in'], ['call', 'Call'], ['facebook', 'Facebook'], ['viber', 'Viber'], ['gmail', 'Email'], ['referral', 'Referral']];
 const FILTER_BOX = 'flex items-center gap-2 min-h-[40px] px-3 rounded-[10px] border border-input-line bg-input-bg text-muted text-[12.5px] focus-within:border-primary focus-within:shadow-[0_0_0_3px_var(--primary-soft)]';
 const FILTER_INPUT = 'border-0 bg-transparent text-text text-[13px] font-semibold outline-none [&>option]:bg-panel [&>option]:text-text';
-const SHORTCUTS = 'Keyboard: ↑ ↓ move in the table · Enter opens · Esc closes · Ctrl + Enter saves a contact';
+const SHORTCUTS = 'Click a column title to sort · Keyboard: ↑ ↓ move in the table · Enter opens · Esc closes · Ctrl + Enter saves a contact';
 
 export default function InquiriesBoard() {
   const { role } = useAuth();
@@ -84,10 +82,10 @@ export default function InquiriesBoard() {
   const toContact = rows.filter((r) => r.status === 'new' && r.contact_state === 'none').length;
   const cards = [
     // Admin receives a lead only once it is endorsed, so New is Marketing's card.
-    ...(role === 'marketing' ? [{ key: 'new', icon: FaInbox, label: 'New', count: count('new'), hint: `${toContact} with no contact yet`, tone: 'tone-new' }] : []),
-    { key: 'endorsed', icon: FaUserPlus, label: role === 'admin' ? 'Endorsed, to create' : 'Endorsed', count: count('endorsed'), hint: role === 'admin' ? 'Assign a Sales user and create the applicant' : 'With Admin', tone: 'tone-endorsed' },
-    { key: 'converted', icon: FaCircleCheck, label: 'Applicant', count: count('converted'), hint: 'Already an applicant', tone: 'tone-applicant' },
-    { key: 'form_week', icon: FaFileLines, label: 'From the form this week', count: formWeek, hint: `Form ${formWeek} · walk-in/call ${week.length - formWeek}`, tone: 'tone-slate' },
+    ...(role === 'marketing' ? [{ key: 'new', icon: FaInbox, label: 'New', count: count('new'), hint: `${toContact} with no contact yet`, color: 'var(--tone-new)' }] : []),
+    { key: 'endorsed', icon: FaUserPlus, label: role === 'admin' ? 'Endorsed, to create' : 'Endorsed', count: count('endorsed'), hint: role === 'admin' ? 'Assign a Sales user and create the applicant' : 'With Admin', color: 'var(--tone-endorsed)' },
+    { key: 'converted', icon: FaCircleCheck, label: 'Applicant', count: count('converted'), hint: 'Already an applicant', color: 'var(--tone-applicant)' },
+    { key: 'form_week', icon: FaFileLines, label: 'From the form this week', count: formWeek, hint: `Form ${formWeek} · walk-in/call ${week.length - formWeek}`, color: 'var(--tone-slate)' },
   ];
   const views = [...(role === 'marketing' ? [['new', 'New']] : []), ['endorsed', 'Endorsed'], ['converted', 'Applicant'], ['form_week', 'From the form this week']]
     .map(([k, l]) => [k, k === needs ? `Needs action (${l})` : l]);
@@ -129,13 +127,13 @@ export default function InquiriesBoard() {
 
       <div className="flex flex-wrap items-center justify-between gap-[12px]">
         <section aria-label="Inquiry summary" className="flex flex-wrap items-stretch gap-[10px] max-sm:w-full max-sm:grid max-sm:grid-cols-2 max-sm:[&>button]:min-w-0">
-          {cards.map((x) => <MetricCard tonal key={x.key} icon={x.icon} label={x.label} count={loading && !data ? '–' : x.count} tone={x.tone} hint={x.hint} on={view === x.key} onClick={() => setView(view === x.key ? '' : x.key)} />)}
+          {cards.map((x) => <MetricCard quiet key={x.key} icon={x.icon} label={x.label} count={loading && !data ? '–' : x.count} color={x.color} hint={x.hint} on={view === x.key} onClick={() => setView(view === x.key ? '' : x.key)} />)}
         </section>
         {/* Only Marketing adds inquiries and shares the form. */}
         {role === 'marketing' && (
           <div className="flex gap-[10px] flex-wrap items-center">
-            <button type="button" className="ui-btn ui-btn-secondary" onClick={() => setAdding(true)}><FaPlus aria-hidden="true" /> Add walk-in or call</button>
-            <button type="button" className="ui-btn ui-btn-secondary" onClick={() => setSharing(true)}><FaShareNodes aria-hidden="true" /> Share form link / QR</button>
+            <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" onClick={() => setAdding(true)}><FaPlus aria-hidden="true" /> Add walk-in or call</button>
+            <button type="button" className="ui-btn ui-btn-primary ui-btn-sm" onClick={() => setSharing(true)}><FaShareNodes aria-hidden="true" /> Share form link / QR</button>
           </div>
         )}
       </div>
@@ -148,19 +146,16 @@ export default function InquiriesBoard() {
           <label className={FILTER_BOX}>Status
             <select value={view} onChange={(e) => setView(e.target.value)} className={FILTER_INPUT}>{views.map(([k, l]) => <option key={k} value={k}>{l}</option>)}<option value="">All statuses</option></select>
           </label>
-          <label className={FILTER_BOX}>Brand
-            <select value={brandId} onChange={(e) => setBrandId(e.target.value)} className={FILTER_INPUT}><option value="">All brands</option>{brands.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select>
-          </label>
-          <label className={FILTER_BOX}>Source
-            <select value={source} onChange={(e) => setSource(e.target.value)} className={FILTER_INPUT}><option value="">Any source</option>{SOURCES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
-          </label>
           {/* Date range: "To" appears once "From" is set; clearing "From" clears both. */}
           <label className={FILTER_BOX}>From
             <input type="date" aria-label="From date" value={dateFrom} max={dateTo || undefined} onChange={(e) => { setDateFrom(e.target.value); if (!e.target.value) setDateTo(''); }} className={FILTER_INPUT} /></label>
           {dateFrom && <label className={`ui-fade ${FILTER_BOX}`}>To
             <input type="date" aria-label="To date" value={dateTo} min={dateFrom} onChange={(e) => setDateTo(e.target.value)} className={FILTER_INPUT} /></label>}
-          <label className={FILTER_BOX}>Sort
-            <select value={sort} onChange={(e) => setSort(e.target.value)} className={FILTER_INPUT}>{SORTS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
+          <label className={FILTER_BOX}>Brand
+            <select value={brandId} onChange={(e) => setBrandId(e.target.value)} className={FILTER_INPUT}><option value="">All brands</option>{brands.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select>
+          </label>
+          <label className={FILTER_BOX}>Source
+            <select value={source} onChange={(e) => setSource(e.target.value)} className={FILTER_INPUT}><option value="">Any source</option>{SOURCES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
           </label>
           {filtered && <button type="button" className="ui-btn ui-btn-tertiary" onClick={clearFilters}>Clear filters</button>}
           <button type="button" aria-label={SHORTCUTS} title={SHORTCUTS} className="ui-focus grid place-items-center w-[32px] h-[32px] rounded-full border-0 bg-transparent text-muted text-[15px] cursor-help hover:text-text"><FaCircleQuestion aria-hidden="true" /></button>
@@ -178,19 +173,21 @@ export default function InquiriesBoard() {
                 const on = sortKey === c.key;
                 return (
                   <span key={c.key} role="columnheader" aria-sort={on ? (sortDir === 'desc' ? 'descending' : 'ascending') : 'none'} className={`min-w-0 ${c.cls ?? ''}`}>
-                    <button type="button" onClick={() => setSort(!on ? `${c.key}:asc` : sortDir === 'asc' ? `${c.key}:desc` : 'default')}
+                    <button type="button" title={!on ? `Sort by ${c.label.toLowerCase()}` : sortDir === 'asc' ? 'Sort the other way' : 'Back to the latest action first'} onClick={() => setSort(!on ? `${c.key}:asc` : sortDir === 'asc' ? `${c.key}:desc` : 'default')}
                       className={`ui-focus inline-flex items-center gap-[5px] max-w-full p-0 border-0 bg-transparent text-[12.5px] font-semibold cursor-pointer hover:text-text ${on ? 'text-text' : 'text-muted'}`}>
-                      <span className="truncate">{c.label}</span>{on && (sortDir === 'desc' ? <FaArrowDown aria-hidden="true" className="flex-none text-[10px]" /> : <FaArrowUp aria-hidden="true" className="flex-none text-[10px]" />)}
+                      <span className="truncate">{c.label}</span>{on && (sortDir === 'desc' ? <FaArrowDown aria-hidden="true" className="flex-none text-[10px]" /> : <FaArrowUp aria-hidden="true" className="flex-none text-[10px]" />)}{!on && <FaSort aria-hidden="true" className="flex-none text-[10px] opacity-50" />}
                     </button>
                   </span>
                 );
               })}
             </div>
 
+            {/* Always the height of 10 rows, so the table and the page buttons stay in place on a short page. */}
+            <div role="rowgroup" className="min-h-[680px]">
             {error ? (
-              <div role="alert" className="flex flex-col items-center gap-3 p-10 text-center text-[13.5px] text-text-secondary">{error}<button type="button" className="ui-btn ui-btn-secondary" onClick={() => reload()}>Try again</button></div>
+              <div role="alert" className="min-h-[inherit] flex flex-col items-center justify-center gap-3 p-10 text-center text-[13.5px] text-text-secondary">{error}<button type="button" className="ui-btn ui-btn-secondary" onClick={() => reload()}>Try again</button></div>
             ) : loading && !data ? <SkeletonRows /> : shown.length === 0 ? (
-              <div className="flex flex-col items-center gap-3 p-10 text-center text-[13.5px] text-muted">
+              <div className="min-h-[inherit] flex flex-col items-center justify-center gap-3 p-10 text-center text-[13.5px] text-muted">
                 <span>{filtered ? 'No inquiries match these filters.' : view === 'new' ? 'No new inquiries to work on.' : 'No inquiries here.'}{filtered && elsewhere > 0 ? ` ${elsewhere} in other statuses.` : ''}</span>
                 <span className="flex gap-2">
                   {filtered && elsewhere > 0 && <button type="button" className="ui-btn ui-btn-secondary" onClick={() => setView('')}>Show all statuses</button>}
@@ -205,13 +202,13 @@ export default function InquiriesBoard() {
               const age = daysAgo(r.created_at);
               return (
                 <div key={r.id} data-row role="row" aria-selected={on} tabIndex={i === tabRow ? 0 : -1} onClick={() => setPicked(on ? null : r.id)} onKeyDown={(e) => { if (e.target === e.currentTarget) onRowKey(e, i); }}
-                  className={`group/row relative ${GRID} min-h-[64px] py-2 border-b border-line cursor-pointer text-text transition-colors duration-150 outline-none focus-visible:shadow-[inset_0_0_0_2px_var(--primary-text)] ${leaving === r.id ? 'ui-row-out' : ''} ${on ? 'bg-[color-mix(in_srgb,var(--primary)_11%,transparent)]' : recent ? 'ui-row-new bg-[color-mix(in_srgb,var(--primary)_6%,transparent)] hover:bg-hover' : 'hover:bg-hover'}`}>
+                  className={`group/row relative ${GRID} h-[68px] border-b border-line cursor-pointer text-text transition-colors duration-150 outline-none focus-visible:shadow-[inset_0_0_0_2px_var(--primary-text)] ${leaving === r.id ? 'ui-row-out' : ''} ${on ? 'bg-[color-mix(in_srgb,var(--primary)_11%,transparent)]' : recent ? 'ui-row-new bg-[color-mix(in_srgb,var(--primary)_6%,transparent)] hover:bg-hover' : 'hover:bg-hover'}`}>
                   {on && <span aria-hidden="true" className="absolute left-0 top-0 bottom-0 w-[3px] bg-primary" />}
                   <span role="gridcell" className="flex flex-col gap-[2px] min-w-0">
                     <span className="text-[14px] font-semibold truncate" title={r.lead_name}>{r.lead_name}</span>
-                    <span className="flex flex-wrap items-center gap-x-[6px] min-h-[20px] text-[12px] text-muted">
+                    <span className="flex items-center gap-x-[6px] h-[20px] overflow-hidden text-[12px] text-muted">
                       <span className="font-mono whitespace-nowrap">{r.lead_code}</span>
-                      {recent && <span className="text-[11.5px] font-semibold text-primary-text whitespace-nowrap">Updated {agoText(since)}</span>}
+                      {recent && <span className="text-[11.5px] font-semibold text-primary-text whitespace-nowrap" title="Last action on this lead"><span className="@max-[700px]/table:hidden">Updated </span>{agoText(since)}</span>}
                       {r.lead_code && <CopyButton value={r.lead_code} label="lead code" className="flex-none h-[20px] opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100" />}
                       {r.duplicate_of_inquiry_id && <span className="tone-amber tone-text font-semibold">Possible duplicate</span>}
                     </span>
@@ -228,6 +225,7 @@ export default function InquiriesBoard() {
                 </div>
               );
             })}
+            </div>
           </div>
           {!error && <Pager paged={paged} label="inquiries" />}
         </div>
@@ -242,8 +240,8 @@ export default function InquiriesBoard() {
 
 const SkeletonRows = () => (
   <div role="status" aria-label="Loading inquiries">
-    {Array.from({ length: 6 }, (_, i) => (
-      <div key={i} className={`${GRID} min-h-[64px] border-b border-line`}>
+    {Array.from({ length: 10 }, (_, i) => (
+      <div key={i} className={`${GRID} h-[68px] border-b border-line`}>
         <span className="flex flex-col gap-[7px]"><span className="ui-skeleton h-[13px] w-[60%]" /><span className="ui-skeleton h-[10px] w-[35%]" /></span>
         <span className={`ui-skeleton h-[12px] w-[70%] ${COLUMNS[1].cls}`} /><span className={`ui-skeleton h-[12px] w-[80%] ${COLUMNS[2].cls}`} /><span className={`ui-skeleton h-[12px] w-[60%] ${COLUMNS[3].cls}`} />
         <span className="ui-skeleton h-[20px] w-[74px]" /><span className="ui-skeleton h-[12px] w-[28px]" />

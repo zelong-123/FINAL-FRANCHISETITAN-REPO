@@ -1644,6 +1644,7 @@ td button:hover:not(:disabled) { color: var(--text); border-color: var(--border-
     font-size: 13.5px; font-weight: 650; white-space: nowrap; cursor: pointer; transition: background-color .16s var(--ease-ui), border-color .16s var(--ease-ui), color .16s var(--ease-ui), transform .16s var(--ease-ui); }
   .ui-btn:active:not(:disabled) { transform: scale(.98); }
   .ui-btn:disabled { cursor: not-allowed; opacity: .55; }
+  .ui-btn-sm { min-height: 34px; padding: 0 12px; font-size: 12.5px; border-radius: 8px; gap: 7px; }
   .ui-btn-primary { background: var(--primary); color: #fff; } .ui-btn-primary:hover:not(:disabled) { background: var(--primary-hover); }
   .ui-btn-secondary { background: transparent; color: var(--text); border-color: var(--border-strong); } .ui-btn-secondary:hover:not(:disabled) { background: var(--hover); }
   .ui-btn-tertiary { background: transparent; color: var(--primary-text); padding: 0 10px; } .ui-btn-tertiary:hover:not(:disabled) { background: var(--hover); }

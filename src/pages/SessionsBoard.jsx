@@ -31,6 +31,7 @@ const NEEDS_ACTION = ['Needs log', 'Log overdue', 'Waiting for Admin'];
 const manila = (opts) => new Intl.DateTimeFormat('en-PH', { timeZone: 'Asia/Manila', ...opts });
 const dayKey = (d) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila' }).format(new Date(d));
 const dayLabel = (d) => manila({ weekday: 'short', month: 'short', day: 'numeric' }).format(new Date(d));
+const fullDate = (d) => manila({ month: 'short', day: 'numeric', year: 'numeric' }).format(new Date(d));
 const time = (d) => manila({ hour: 'numeric', minute: '2-digit' }).format(new Date(d));
 const field = 'min-h-[36px] px-2 rounded-[6px] border border-input-line bg-input-bg text-text text-[13px]';
 
@@ -150,9 +151,9 @@ export default function SessionsBoard() {
 
       <div className="flex flex-wrap gap-4 items-start">
         <div className="flex-[999_1_640px] min-w-0 border border-line rounded-[8px] bg-panel overflow-x-auto">
-          <div className="min-w-[860px]">
-            <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,1.8fr)_minmax(0,1.5fr)_minmax(0,1.4fr)] gap-x-8 px-5 py-3 border-b border-line text-[11px] font-bold tracking-[.08em] uppercase text-muted">
-              <span>Applicants</span><span>Session</span><span>When</span><span>Status</span>
+          <div className="min-w-[600px]">
+            <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,1.8fr)_minmax(0,1.5fr)_minmax(0,1.4fr)] gap-x-5 px-5 py-3 border-b border-line text-[11px] font-bold tracking-[.08em] uppercase text-muted">
+              <span>Applicants</span><span>Session</span><span>Date</span><span>Status</span>
             </div>
             {listLoading ? <LoadingState label="Loading sessions…" /> : groups.length === 0 ? <div className="p-6 text-[14px] text-muted">{showDone ? 'No completed sessions in this period.' : 'No sessions here.'}</div> : groups.map((g) => (
               <div key={g.label}>
@@ -164,11 +165,11 @@ export default function SessionsBoard() {
                   const shown = focusApplicant ? s.people.filter((p) => p.applicant_id === focusApplicant) : s.people;
                   return (
                     <button key={s.key} type="button" aria-pressed={on} onClick={() => setPicked(on ? null : s.key)}
-                      className={`w-full text-left grid grid-cols-[minmax(0,2fr)_minmax(0,1.8fr)_minmax(0,1.5fr)_minmax(0,1.4fr)] gap-x-8 items-center px-5 py-[14px] border-0 border-b border-line cursor-pointer text-text ${on ? 'bg-surface-strong' : 'bg-transparent hover:bg-hover'}`}
+                      className={`w-full text-left grid grid-cols-[minmax(0,2fr)_minmax(0,1.8fr)_minmax(0,1.5fr)_minmax(0,1.4fr)] gap-x-5 items-center px-5 py-[14px] border-0 border-b border-line cursor-pointer text-text ${on ? 'bg-surface-strong' : 'bg-transparent hover:bg-hover'}`}
                       style={{ borderLeft: `3px solid ${on ? '#6366f1' : 'transparent'}` }}>
                       <span className="flex flex-col gap-[2px]"><span className="text-[13px] font-extrabold uppercase tracking-[.02em]">{shown[0].full_name}{!focusApplicant && s.people.length > 1 ? <span className="font-semibold normal-case text-muted">, +{s.people.length - 1}</span> : ''}</span><span className="text-[11.5px] text-muted">{focusApplicant ? (shown[0].live_status) : `${s.people.length} applicant${s.people.length > 1 ? 's' : ''}`}</span></span>
                       <span className="flex items-center gap-2"><span className="flex-none w-[9px] h-[9px] rounded-full" style={{ background: TYPE_COLOR[s.type] }} /><span className="flex flex-col gap-[2px]"><span className="text-[13px] font-normal">{s.label}</span><span className="text-[11.5px] text-muted">{s.brand || '—'}</span></span></span>
-                      <span className="flex flex-col gap-[2px]"><span className="text-[13.5px] font-bold">{time(s.starts_at)} – {time(s.ends_at)}</span><span className="text-[11.5px] text-muted">{mins >= 60 ? `${Math.round(mins / 60)} hour${mins >= 120 ? 's' : ''}` : `${mins} min`}</span></span>
+                      <span className="flex flex-col gap-[2px]" title={mins >= 60 ? `${Math.round(mins / 60)} hour${mins >= 120 ? 's' : ''}` : `${mins} min`}><span className="text-[13.5px] font-bold">{fullDate(s.starts_at)}</span><span className="text-[12px] text-muted">{time(s.starts_at)} – {time(s.ends_at)}</span></span>
                       <span className={`text-[13px] font-bold ${STATUS_STYLE[focusApplicant ? shown[0].live_status : s.status] ?? 'text-muted'}`}>{focusApplicant ? shown[0].live_status : s.status}</span>
                     </button>
                   );
@@ -262,7 +263,6 @@ function SessionPanel({ session, role, focusApplicant, onDone, onClose }) {
 
   const statusTone = { 'Log overdue': 'text-[#f87171]', 'Did Not Attend': 'text-[#f87171]', 'Needs log': 'text-[#fbbf24]', 'In session': 'text-[#38bdf8]', 'Waiting for Admin': 'text-[#a5b4fc]', 'Awaiting approval': 'text-[#c084fc]', Verified: 'text-[#4ade80]' };
   const loggedCount = people.filter((p) => !['In session', 'Needs log', 'Log overdue', 'Scheduled', 'Awaiting approval'].includes(p.live_status)).length;
-  const dateLine = `${manila({ month: 'short', day: 'numeric', year: 'numeric' }).format(new Date(session.starts_at))} · ${time(session.starts_at)} – ${time(session.ends_at)}`;
   const label = 'text-[12.5px] font-semibold text-muted';
   const seg = 'flex-1 min-h-[38px] px-3 rounded-[6px] border text-[13px] font-bold cursor-pointer transition-colors';
   const wide = 'w-full min-h-[42px]';
@@ -272,7 +272,7 @@ function SessionPanel({ session, role, focusApplicant, onDone, onClose }) {
       <div className="p-[20px_22px] border-b border-line flex justify-between items-start gap-3">
         <div className="flex flex-col gap-[6px] min-w-0">
           <span className="flex items-center gap-[10px]"><span className="flex-none w-[10px] h-[10px] rounded-full" style={{ background: TYPE_COLOR[session.type] }} /><span className="text-[19px] font-extrabold text-text">{session.label}</span></span>
-          <span className="font-mono text-[13px] text-muted tracking-[.02em]">{dateLine}</span>
+          <span className="flex flex-col gap-[2px]"><span className="text-[14px] font-semibold text-text">{fullDate(session.starts_at)}</span><span className="text-[13px] text-text-secondary">{time(session.starts_at)} – {time(session.ends_at)}</span></span>
         </div>
         <button type="button" aria-label="Close details" title="Close (Esc)" onClick={onClose} className="flex-none w-[32px] h-[32px] rounded-[6px] border-0 bg-transparent text-muted text-[20px] leading-none cursor-pointer hover:text-text hover:bg-hover">×</button>
       </div>

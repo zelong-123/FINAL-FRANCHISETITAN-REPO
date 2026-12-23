@@ -11,6 +11,7 @@ import { writeWarehouse } from './warehouse.ts';
 import { applyApplicantUpdates, writePeople } from './applicants.ts';
 import type { BrandKey } from './people.ts';
 import { fixStageDates, setDemoStageDays, shiftOpenSessions } from './shiftSessions.ts';
+import { addRecentCounts } from './recentCounts.ts';
 
 const FILES: Record<string, [string, string]> = {
   application_form: ['application-form.png', 'image/png'], valid_id: ['valid-id.png', 'image/png'], bank_certificate: ['bank-certificate.png', 'image/png'],
@@ -75,6 +76,7 @@ export async function seedDefenseDemo(db: Db, files: FileStore, log: (s: string)
   const dated = await fixStageDates(db);
   log(`   ${dated} applicants: days in stage counted from their last change`);
   log(`   ${(await setDemoStageDays(db)).length} applicants: 1 to 5 days in their stage (only the Overdue/Stalled examples are late)`);
+  log(`   ${(await addRecentCounts(db)).length} branches: a recent physical count (no change in stock)`);
   const moved = await shiftOpenSessions(db);
   log(`   open sessions moved ${moved.weeks} week(s) ahead: ${moved.activities} bookings, ${moved.sessions} sessions`);
   log(`Done in ${Math.round((Date.now() - t) / 1000)} s.`);
