@@ -8,9 +8,11 @@ import {
   FaClipboardList,
   FaClockRotateLeft,
   FaStore,
+  FaMagnifyingGlass,
   FaTriangleExclamation,
   FaXmark,
 } from 'react-icons/fa6';
+import { Pager } from '../components/redesign/ui';
 import { api, firstValidationMessage } from '../lib/api';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
@@ -25,7 +27,8 @@ import { changedAgo, lastCountClass, lastCountLabel, sortWorstFirst, STOCK_ORDER
 import { setHeaderCrumb } from '../lib/headerCrumbs';
 import useLiveRefresh from '../lib/useLiveRefresh';
 import { getBranchDisplay, sortNeedsAttention } from '../components/branches/branchDisplay';
-import { ArchivedSwitch, BranchGridCard, BranchPager, BranchTable, CompactRow, LayoutToggle, LevelBar, readLayout, rememberLayout, SummaryPanel } from '../components/branches/BranchViews';
+import { ArchivedSwitch, BranchGridCard, BranchTable, CompactRow, LayoutToggle, LevelBar, readLayout, rememberLayout, SummaryPanel } from '../components/branches/BranchViews';
+import { FullHeader, MaterialIcon, MaterialMetrics, StockPill } from '../components/branches/BranchFullView';
 
 import dailyDashLogo from '../assets/dailydash_new.png';
 import goDoLogo from '../assets/godo_new.png';
@@ -233,9 +236,9 @@ function BranchSections({ ops, loading, error, role, onOpenRequests, onEditLevel
   // Worst status first (No stock, Critical, Low, Normal), then by name.
   const inventory = sortWorstFirst(ops.inventory || [])
     .filter((row) => !activeCategoryFilter || categoryKey(row.category) === activeCategoryFilter)
-    .filter((row) => !statusFilter || row.status === statusFilter)
+    // Critical includes the materials with no stock, like the cards; "No stock" alone is its own choice.
+    .filter((row) => !statusFilter || row.status === statusFilter || (statusFilter === 'critical' && row.status === 'out'))
     .filter((row) => !inventoryTerm || String(row.name || '').toLowerCase().includes(inventoryTerm));
-  const summary = ops.inventory_summary || {};
   const activeRequests = ops.active_requests || [];
   const attention = ops.needs_attention || [];
   const attentionTotal = attention.length;
@@ -299,7 +302,6 @@ function BranchSections({ ops, loading, error, role, onOpenRequests, onEditLevel
   const invPage = Math.min(inventoryPage, invLastPage);
   const invRows = inventory.slice((invPage - 1) * INVENTORY_PER_PAGE, invPage * INVENTORY_PER_PAGE);
 
-  const invMeta = { current_page: invPage, last_page: invLastPage, per_page: INVENTORY_PER_PAGE, total: inventory.length };
   const goToInventoryPage = (page) => {
     setInventoryDirection(page > invPage ? 1 : -1);
     setInventoryPage(page);
@@ -307,51 +309,30 @@ function BranchSections({ ops, loading, error, role, onOpenRequests, onEditLevel
 
   return (
     <>
-      <Section
-        title="Branch Inventory"
-        titleClassName="uppercase tracking-[.06em]!"
-        className="bp-sec-inventory [grid-area:inventory] [&_.panel-title]:[background:color-mix(in_srgb,_var(--bg)_94%,_transparent)]"
-        meta={(
-          <span className="inline-flex flex-wrap items-center justify-end gap-[10px]">
-            {brandCategories.length > 0 && (
-              <select
-                aria-label="Filter by category"
-                value={activeCategoryFilter}
-                onChange={(e) => { setCategoryFilter(e.target.value); setInventoryPage(1); }}
-                className="min-h-[40px] p-[0_12px] border border-line-strong rounded-[10px] [background:var(--panel)] text-text text-[14px] font-[600] cursor-pointer"
-              >
-                <option value="">All categories</option>
-                {brandCategories.map((category) => <option key={category.id} value={categoryKey(category.name)}>{category.name}</option>)}
-              </select>
-            )}
-            <input
-              type="search"
-              value={inventorySearch}
-              onChange={(event) => { setInventorySearch(event.target.value); setInventoryPage(1); }}
-              placeholder="Search material"
-              aria-label="Search material in this branch's inventory"
-              className="w-[180px] min-h-[40px] p-[0_12px] border border-line-strong rounded-[10px] [background:var(--panel)] text-text text-[14px] font-[600] [outline:none] placeholder:text-placeholder placeholder:font-[500] focus:border-accent focus:[box-shadow:0_0_0_3px_color-mix(in_srgb,_var(--accent)_14%,_transparent)] max-[721px]:w-full"
-            />
-            <select
-              aria-label="Filter by status"
-              value={statusFilter}
-              onChange={(e) => { setStatusFilter(e.target.value); setInventoryPage(1); }}
-              className="min-h-[40px] p-[0_12px] border border-line-strong rounded-[10px] [background:var(--panel)] text-text text-[14px] font-[600] cursor-pointer"
-            >
-              <option value="">All statuses</option>
-              {Object.keys(STOCK_ORDER).map((key) => <option key={key} value={key}>{STOCK_STATUS_LABELS[key]}</option>)}
+      <div className="[grid-area:inventory] flex flex-col gap-[14px] min-w-0">
+      <MaterialMetrics rows={ops.inventory || []} filter={statusFilter} onFilter={(key) => { setStatusFilter(key); setInventoryPage(1); }} />
+      <section aria-labelledby="branch-inventory-title" className="bp-sec-inventory data-panel min-w-0 rounded-[14px] border border-line bg-panel overflow-hidden">
+        <div className="flex flex-wrap items-center gap-[10px] p-[12px_16px] border-b border-line">
+          <h2 id="branch-inventory-title" className="m-0 mr-auto text-[15px] font-bold tracking-[.03em] uppercase text-text">Branch inventory monitoring</h2>
+          {brandCategories.length > 0 && (
+            <select aria-label="Filter by category" value={activeCategoryFilter} onChange={(e) => { setCategoryFilter(e.target.value); setInventoryPage(1); }} className="ui-field w-auto max-w-[220px] min-h-[38px] px-3 text-[13px] font-semibold cursor-pointer">
+              <option value="">All categories</option>
+              {brandCategories.map((category) => <option key={category.id} value={categoryKey(category.name)}>{category.name}</option>)}
             </select>
-            <span>
-              {inventory.length
-                ? `${formatNumber(filtered ? inventory.length : (summary.materials ?? summary.items))} material${Number(filtered ? inventory.length : (summary.materials ?? summary.items)) === 1 ? '' : 's'}`
-                : (filtered ? 'No matches' : 'No inventory yet')}
-            </span>
+          )}
+          <span className="relative block w-[200px]">
+            <input type="search" value={inventorySearch} onChange={(event) => { setInventorySearch(event.target.value); setInventoryPage(1); }} placeholder="Search material" aria-label="Search material in this branch's inventory" className="ui-field min-h-[38px] pl-3 pr-[34px] text-[13px]" />
+            {!inventorySearch && <FaMagnifyingGlass aria-hidden="true" className="absolute right-[12px] top-1/2 -translate-y-1/2 text-[13px] text-muted pointer-events-none" />}
           </span>
-        )}
-      >
+          <select aria-label="Filter by status" value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setInventoryPage(1); }} className="ui-field w-auto min-h-[38px] px-3 text-[13px] font-semibold cursor-pointer">
+            <option value="">All statuses</option>
+            {Object.keys(STOCK_ORDER).map((key) => <option key={key} value={key}>{STOCK_STATUS_LABELS[key]}</option>)}
+          </select>
+          {filtered && <button type="button" className="ui-btn ui-btn-tertiary ui-btn-sm" onClick={() => { setCategoryFilter(''); setStatusFilter(''); setInventorySearch(''); setInventoryPage(1); }}>Clear filters</button>}
+        </div>
         {(inventory.length > 0 || filtered) && (
           <div key={`${invPage}-${animateFilters ? activeCategoryFilter : ''}-${animateFilters ? statusFilter : ''}-${animateFilters ? inventoryTerm : ''}`} style={animateFilters ? undefined : { animation: `${inventoryDirection > 0 ? 'bpInventoryFromRight' : 'bpInventoryFromLeft'} .24s ease-out both` }} className={`table-wrap ${animateFilters ? 'bp-inventory-filter-enter' : ''} [.data-panel_&_table_tbody_tr[data-applicant-id]_td]:[vertical-align:middle]! later:[.data-panel_&_table_tbody_tr[data-applicant-id]_td]:pt-[14px]! later:[.data-panel_&_table_tbody_tr[data-applicant-id]_td]:pb-[14px]! later-2:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(3)]:text-[0.875rem]! later-2:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(3)]:font-[400]! [.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(3)]:leading-[1.35]! later-2:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(3)_small]:text-[0.8125rem]! [.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(3)_small]:font-[500]! later:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(3)_small]:mt-[3px]! later-2:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(4)]:text-[0.875rem]! later-2:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(4)]:font-[400]! later-3:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(5)]:text-[0.8125rem]! later-3:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(5)]:font-[450]! max-[721px]:later:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(1)_strong]:text-[1rem]! max-[721px]:later-4:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(2)]:text-[0.9375rem]! max-[721px]:later-4:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(3)]:text-[0.9375rem]! max-[721px]:later-4:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(4)]:text-[0.9375rem]! max-[721px]:later-2:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(1)_small]:text-[0.8125rem]! max-[721px]:later-2:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(2)_small]:text-[0.8125rem]! [.data-panel_&_table_tbody_tr.ap-row-readable]:cursor-pointer [.data-panel_&_table_tbody_tr.ap-row-readable]:[transition:background_.15s_ease] [.data-panel_&_table_tbody_tr.ap-row-readable:hover]:[background:rgba(123,_136,_255,_.06)] [.data-panel_&_table_tbody_tr.ap-row-readable.is-selected]:[background:rgba(123,_136,_255,_.12)] [.data-panel_&_table_tbody_tr.ap-row-readable_button]:cursor-pointer later:overflow-auto later:max-h-[none] later-2:overflow-x-auto later-2:[overflow-y:visible] later:[.bp-full-grid_.bp-sec-inventory_&]:max-h-[none] [.bp-full-grid_.bp-sec-inventory_&]:overflow-x-auto [.bp-full-grid_.bp-sec-inventory_&]:[overflow-y:visible]`}>
-            <table className="[&_th]:top-0 [&_th]:[background:color-mix(in_srgb,_var(--panel)_96%,_transparent)] [&_td_small]:text-muted later:[&_tr.is-low_td]:[background:color-mix(in_srgb,_var(--warning)_5%,_transparent)] later-2:[&_tr.is-out_td]:[background:color-mix(in_srgb,_var(--danger)_6%,_transparent)] later:min-w-[620px] later:text-[13.5px] later:[&_th]:static later:[&_th]:p-[9px_14px] later:[&_th]:text-[11.5px] [&_th]:whitespace-nowrap later:[&_td]:p-[8px_14px] [&_td]:[vertical-align:top] later:[&_td_strong]:text-[13.5px] [&_td_small]:block later:[&_td_small]:text-[11.5px] [.bp-drawer-scroll_&]:min-w-0 [.bp-drawer-scroll_&_th]:p-[10px_12px] [.bp-drawer-scroll_&_td]:p-[10px_12px]">
+            <table className="[&_td]:align-middle! [&_tbody_td]:h-[50px] [&_tbody_td]:py-[5px]! [&_th]:top-0 [&_th]:[background:color-mix(in_srgb,_var(--panel)_96%,_transparent)] [&_td_small]:text-muted later:[&_tr.is-low_td]:[background:color-mix(in_srgb,_var(--warning)_5%,_transparent)] later-2:[&_tr.is-out_td]:[background:color-mix(in_srgb,_var(--danger)_6%,_transparent)] later:min-w-[620px] later:text-[13.5px] later:[&_th]:static later:[&_th]:p-[9px_14px] later:[&_th]:text-[11.5px] [&_th]:whitespace-nowrap later:[&_td]:p-[8px_14px] [&_td]:[vertical-align:top] later:[&_td_strong]:text-[13.5px] [&_td_small]:block later:[&_td_small]:text-[11.5px] [.bp-drawer-scroll_&]:min-w-0 [.bp-drawer-scroll_&_th]:p-[10px_12px] [.bp-drawer-scroll_&_td]:p-[10px_12px]">
               <thead>
                 <tr>
                   <th>Material</th>
@@ -369,17 +350,16 @@ function BranchSections({ ops, loading, error, role, onOpenRequests, onEditLevel
                 {invRows.map((row) => (
                   <tr key={row.id} data-inv-focus={Number(row.id) === highlightMaterial ? 'true' : undefined} className={`${row.status === 'out' ? 'is-out' : row.status === 'ok' ? '' : 'is-low'}${Number(row.id) === highlightMaterial ? ' [background:color-mix(in_srgb,_var(--accent)_22%,_transparent)]' : ''}`}>
                     <td>
-                      <strong>{row.name}</strong>
-                      {row.variant && <small>{row.variant}</small>}
+                      <span className="flex items-center gap-[11px]"><MaterialIcon name={row.name} /><span className="min-w-0"><strong className="inline!">{row.name}</strong> <span className="text-muted font-normal">({row.unit})</span>{row.variant && <small>{row.variant}</small>}</span></span>
                     </td>
                     <td className="bp-col-source">{row.source || '—'}</td>
                     <td><strong>{row.on_hand_display || formatQuantity(row.on_hand, row.unit)}</strong></td>
                     <td>
                       <LevelBar row={row} />
-                      Low {row.low_level_display || '—'} · Critical {row.critical_level_display || '—'}
+                      <span className="text-[12.5px] text-text-secondary">Low {row.low_level_display || '—'} <span className="text-muted">•</span> Critical {row.critical_level_display || '—'}</span>
                       {row.levels_source === 'default' && <span className="ml-[6px] inline-flex p-[1px_6px] border border-line rounded-[999px] text-muted text-[10px] font-[650] align-middle" title="Unit defaults: Logistics has not set levels for this material">Default</span>}
                     </td>
-                    <td><b className={`font-[600] whitespace-nowrap later-5:[&.is-ok]:text-success-text later-6:[&.is-low]:text-[color:var(--warning-text)] later-7:[&.is-critical]:text-[#ff1f3d] later-7:[&.is-out]:text-danger-text is-${row.status}`}>{STOCK_STATUS_LABELS[row.status] || '—'}</b></td>
+                    <td><StockPill status={row.status} /></td>
                     <td><span className={lastCountClass(row.last_counted_at)}>{lastCountLabel(row.last_counted_at)}</span></td>
                     {costing && <td>{row.unit_cost == null ? '—' : `₱${formatNumber(row.unit_cost, 2)}`}</td>}
                     {costing && <td>{row.stock_value == null ? '—' : `₱${formatNumber(row.stock_value, 2)}`}</td>}
@@ -394,7 +374,7 @@ function BranchSections({ ops, loading, error, role, onOpenRequests, onEditLevel
                   <tr>
                     <td
                       colSpan={6 + (costing ? 2 : 0) + (role === 'logistics' ? 1 : 0)}
-                      style={{ height: INVENTORY_PER_PAGE * 60, verticalAlign: 'middle', borderBottom: 0 }}
+                      style={{ height: INVENTORY_PER_PAGE * 50, verticalAlign: 'middle', borderBottom: 0 }}
                       className="text-center"
                     >
                       <p className="m-0 text-text text-[15px] font-[740]">No materials found</p>
@@ -408,21 +388,17 @@ function BranchSections({ ops, loading, error, role, onOpenRequests, onEditLevel
                 )}
                 {invRows.length > 0 && Array.from({ length: INVENTORY_PER_PAGE - invRows.length }, (_, index) => (
                   <tr key={`empty-inventory-slot-${index}`} aria-hidden="true">
-                    <td colSpan={6 + (costing ? 2 : 0) + (role === 'logistics' ? 1 : 0)} style={{ height: 60, padding: 0, borderBottom: 0 }} />
+                    <td colSpan={6 + (costing ? 2 : 0) + (role === 'logistics' ? 1 : 0)} style={{ height: 50, padding: 0, borderBottom: 0 }} />
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
         )}
-        {inventory.length > 0 && (
-          <Pagination
-            meta={invMeta}
-            onPage={goToInventoryPage}
-            className="[&_button]:min-h-[42px]! [&_button]:p-[0_16px]! [&_button]:text-[13px]! [&_.pagination-summary]:text-[13px]! [&>div>span]:text-[13px]! [&>div]:gap-[11px]! [&>div>span]:min-w-[118px]!"
-          />
-        )}
-      </Section>
+        {inventory.length > 0 && <Pager paged={{ page: invPage, pages: invLastPage, total: inventory.length, perPage: INVENTORY_PER_PAGE, setPage: goToInventoryPage }} label="materials" />}
+        {!inventory.length && !filtered && <p className="m-0 p-[40px_20px] text-center text-[13.5px] text-muted">No inventory yet.</p>}
+      </section>
+      </div>
 
       <Section
         title="Supply requests"
@@ -1829,37 +1805,8 @@ export default function Branches() {
           )}
 
           {view === 'full' ? (
-            <section className="mt-[-30px] [animation:bpFadeUp_.3s_var(--bp-ease)_both] motion-reduce:later:[animation:none] [container-type:inline-size] [container-name:bp-full] min-w-0" aria-label="Branch overview">
-              <header className="relative flex items-center justify-between gap-4 mb-3 min-h-[76px] p-[10px_18px] overflow-hidden rounded-[14px] border-0 [background:linear-gradient(108deg,_color-mix(in_srgb,_var(--panel)_76%,_transparent)_0%,_color-mix(in_srgb,_var(--brand-color,_var(--accent))_24%,_color-mix(in_srgb,_var(--panel)_70%,_transparent))_56%,_color-mix(in_srgb,_var(--brand-color,_var(--accent))_54%,_color-mix(in_srgb,_var(--panel)_64%,_transparent))_100%)] [backdrop-filter:blur(18px)_saturate(1.45)] [box-shadow:inset_0_1px_0_color-mix(in_srgb,_var(--text)_15%,_transparent),_0_16px_38px_-26px_rgba(0,0,0,.65)] [&::after]:[content:''] [&::after]:absolute [&::after]:inset-[0_0_0_auto] [&::after]:w-[54%] [&::after]:[background:linear-gradient(270deg,_color-mix(in_srgb,_var(--brand-color,_var(--accent))_76%,_transparent),_transparent_92%)] [&::after]:pointer-events-none max-[761px]:flex-wrap max-[761px]:later:gap-2 max-[761px]:later:[&::after]:w-[66%] max-[761px]:[&::after]:opacity-[.75]" style={{ '--brand-color': getBrand(selected).color }}>
-                <div className="relative z-1 flex items-center gap-2 min-w-0">
-                  <button
-                    type="button"
-                    className="w-[44px] h-[44px] text-[18px] inline-grid place-items-center flex-none p-0 border-0 rounded-[11px] text-text-secondary [background:transparent] [transition:color_.18s_ease,_background_.18s_ease] [&:hover:not(:disabled)]:text-text [&:hover:not(:disabled)]:[background:var(--hover)] focus-visible:[outline:2px_solid_var(--accent)] focus-visible:[outline-offset:2px] ml-[2px]"
-                    onClick={backToList}
-                    aria-label="Close full view"
-                    title="Close"
-                  >
-                    <FaXmark aria-hidden="true" />
-                  </button>
-                  <span title={selected?.name} className="min-w-0 overflow-hidden text-text text-[22px] font-[780] tracking-[-.02em] text-ellipsis whitespace-nowrap [animation:bpTitleIn_.22s_var(--bp-ease)_both] motion-reduce:later:[animation:none]" key={selectedId}>{selected ? getBranchDisplay(selected, getBrand(selected).label).title : 'Branch'}</span>
-                </div>
-                <div className="relative z-1 flex-none pr-[6px] flex flex-wrap items-center gap-[18px]">
-                  <BranchPager at={Math.max(0, selectedIndex)} total={walk.length} onStep={selectAdjacent} size="w-[44px] h-[44px]" />
-                  {getBrand(selected).logo
-                    ? (
-                      <img
-                        src={getBrand(selected).logo}
-                        alt={brandLabelOf(selected)}
-                        title={brandLabelOf(selected)}
-                        draggable="false"
-                        className={`block w-auto object-contain [filter:drop-shadow(0_1px_3px_rgba(0,0,0,.3))] ${brandKeyOf(selected) === 'kkopi' ? 'h-[56px] max-w-[240px]' : 'h-[48px] max-w-[210px]'}`}
-                      />
-                    )
-                    : (
-                      <span className="text-[color:color-mix(in_srgb,_var(--brand-color,_var(--accent))_20%,_white)] text-[15px] font-[820] tracking-[.12em] uppercase">{brandLabelOf(selected)}</span>
-                    )}
-                </div>
-              </header>
+            <section className="[animation:bpFadeUp_.3s_var(--bp-ease)_both] motion-reduce:later:[animation:none] [container-type:inline-size] [container-name:bp-full] min-w-0 flex flex-col gap-[16px]" aria-label="Branch overview">
+              {selected && <FullHeader {...viewOf(selected)} syncedAt={opsForBranch?.server_time} at={Math.max(0, selectedIndex)} total={walk.length} onStep={selectAdjacent} onBack={backToList} />}
 
               <div className="bp-full-grid grid [align-items:start] gap-[14px] [animation:bpFadeUp_.26s_var(--bp-ease)_both] max-[1181px]:later:grid-cols-[minmax(0,_1fr)] motion-reduce:later:[animation:none] later:grid-cols-[minmax(0,_1fr)] later-2:[grid-template-areas:'inventory'_'requests'_'attention'_'deliveries'_'detail'] [@container_bp-full_(min-width:860px)]:later-2:grid-cols-[minmax(0,_1fr)_minmax(0,_1fr)] [@container_bp-full_(min-width:860px)]:later-3:[grid-template-areas:'inventory_inventory'_'requests_requests'_'attention_deliveries'_'detail_detail'] max-[1181px]:later-4:[grid-template-areas:'inventory'_'requests'_'attention'_'deliveries'_'detail'] [@container_bp-full_(min-width:860px)_and_(max-width:99999px)]:later-5:[grid-template-areas:'inventory_inventory'_'requests_requests'_'attention_deliveries'_'detail_detail']" key={selectedId}>
                 {sections}
