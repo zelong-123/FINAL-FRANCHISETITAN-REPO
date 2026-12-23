@@ -92,9 +92,9 @@ redesignRoutes.get('/pipeline/applicants', staff, async (c) => {
      from activity_schedules where (starts_at at time zone 'Asia/Manila')::date = $1::date and status in ('pending', 'confirmed') ${roleName(c) === 'sales' ? 'and assigned_to_user_id = $2' : ''}`,
     roleName(c) === 'sales' ? [today, c.get('user').id] : [today],
   );
-  // `everything` (Applicant monitoring): every row, so the page switches its stage tabs by itself.
+  // `everything=1` (Applicant monitoring): every row, so the page switches its stage tabs by itself.
   let list = all;
-  if (q.stage !== 'everything') list = q.stage && q.stage !== 'all' ? list.filter((r) => r.stage === q.stage) : list.filter((r) => r.stage !== 'active');
+  if (!q.everything) list = q.stage && q.stage !== 'all' ? list.filter((r) => r.stage === q.stage) : list.filter((r) => r.stage !== 'active');
   if (q.waiting) list = list.filter((r) => (r.waiting_on ?? '').toLowerCase() === String(q.waiting).toLowerCase());
   if (q.flag) list = list.filter((r) => (r.flag ?? '').toLowerCase() === String(q.flag).toLowerCase());
   if (q.queue === 'me') list = list.filter((r) => r.waiting_on === me);

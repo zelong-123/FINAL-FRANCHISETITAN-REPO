@@ -14,6 +14,8 @@ import { FaCalendarDay, FaCircleCheck, FaCircleExclamation, FaRegCircle, FaTrian
 
 const FLAG = { Overdue: 'text-[#d97706]', Stalled: 'text-[#ef4444]' };
 const days = (n) => `${n} day${n === 1 ? '' : 's'}`;
+// Until the API is updated too (right after a deploy), a row has no days as applicant: leave that part out.
+const stageDays = (r) => `${days(r.days_in_stage)} in stage${r.days_as_applicant == null ? '' : ` / ${days(r.days_as_applicant)} as applicant`}`;
 // The last list shown, per user: coming back from a record shows it at once while the fresh one loads.
 const lastList = { user: null, data: null };
 
@@ -36,7 +38,7 @@ export default function PipelineApplicants() {
   const [flag, setFlag] = useState('');
   const [picked, setPicked] = useState(null);
   // Every applicant comes in one answer, so the stage tabs, the filters and the search switch at once here.
-  const remote = useRemote(() => api.get('/pipeline/applicants', { stage: 'everything' }).then((r) => { lastList.user = user?.id; lastList.data = r.data; return r.data; }), [user?.id]);
+  const remote = useRemote(() => api.get('/pipeline/applicants', { stage: 'all', everything: 1 }).then((r) => { lastList.user = user?.id; lastList.data = r.data; return r.data; }), [user?.id]);
   const { error } = remote;
   const data = remote.data ?? (lastList.user === user?.id ? lastList.data : null);
   const loading = remote.loading && !data;
@@ -137,7 +139,7 @@ export default function PipelineApplicants() {
                   <span className="flex flex-col gap-[6px] min-w-0 max-w-[270px]">
                     <span className="flex items-baseline gap-2"><span className="text-[13px] font-semibold text-text-secondary truncate">{r.stage_number ? `${r.stage_number}. ` : ''}{r.stage_short}</span>{r.flag && <span className={`flex-none text-[12px] font-semibold ${FLAG[r.flag]}`}>{r.flag}</span>}</span>
                     <StageBar index={r.stage_index} height={4} />
-                    <span className="text-[12px] text-muted tabular-nums">{days(r.days_in_stage)} in stage / {days(r.days_as_applicant)} as applicant</span>
+                    <span className="text-[12px] text-muted tabular-nums">{stageDays(r)}</span>
                   </span>
                   <span><WaitingChip who={r.waiting_on} size="text-[14px]" /></span>
                   {showSales && <span className="text-[13.5px] text-muted">{r.sales ?? 'Unassigned'}</span>}
@@ -215,7 +217,7 @@ function StageBoard({ data, rows, loading, onOpen }) {
                   <button key={c.id} type="button" onClick={() => onOpen(c.id)}
                     className="text-left flex flex-col gap-[6px] p-[11px_12px] rounded-[6px] border border-line bg-panel cursor-pointer hover:bg-hover text-text"
                     style={{ borderLeft: `3px solid ${edge}` }}>
-                    <span className="flex justify-between gap-[6px]"><span className="text-[13.5px] font-bold">{c.name}</span><span className="text-[11px] text-muted whitespace-nowrap" title={`${days(c.days_in_stage)} in stage / ${days(c.days_as_applicant)} as applicant`}>{c.days_in_stage} d</span></span>
+                    <span className="flex justify-between gap-[6px]"><span className="text-[13.5px] font-bold">{c.name}</span><span className="text-[11px] text-muted whitespace-nowrap" title={stageDays(c)}>{c.days_in_stage} d</span></span>
                     <span className="text-[11.5px] text-muted">{c.brand ?? 'No brand yet'} · {c.sales ?? 'Unassigned'}</span>
                     <span className="text-[12px] text-text">{c.next_action}</span>
                     <span className="flex gap-[6px] flex-wrap">
@@ -261,7 +263,7 @@ function SidePanel({ row, role, onOpen, onClose }) {
           <span className="grid grid-cols-7 gap-[6px]" aria-label={`Stage ${Math.min(at + 1, total)} of ${total}`}>
             {Array.from({ length: total }, (_, i) => <span key={i} className="h-[6px] rounded-full" style={{ background: i < at ? '#34d399' : i === at ? '#6366f1' : 'var(--border)' }} />)}
           </span>
-          <span className="text-[12.5px] text-muted tabular-nums">{days(row.days_in_stage)} in stage / {days(row.days_as_applicant)} as applicant</span>
+          <span className="text-[12.5px] text-muted tabular-nums">{stageDays(row)}</span>
         </div>
         {row.checklist.length > 0 && (
           <div className="flex flex-col gap-[10px]">

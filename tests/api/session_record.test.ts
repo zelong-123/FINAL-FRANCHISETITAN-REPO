@@ -114,7 +114,7 @@ test('demo: days in stage of older-way rows count from their creation, not from 
 
 test('Overdue and Stalled count the days in the current stage; a logged contact clears them; days as applicant count from creation', async () => {
   const id = await person('Clock Person');
-  const row = async () => (await call('GET', '/pipeline/applicants?stage=everything', { token: admin })).json.data.rows.find((r: any) => r.id === id);
+  const row = async () => (await call('GET', '/pipeline/applicants?stage=all&everything=1', { token: admin })).json.data.rows.find((r: any) => r.id === id);
   await q(`update applicants set created_at = now() - interval '60 days', stage_entered_at = now() - interval '3 days' where id = $1`, [id]);
   let r = await row();
   assert.deepEqual([r.days_in_stage, r.days_as_applicant, r.flag], [3, 60, null], 'old applicant, new stage: not late');
