@@ -1,20 +1,18 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  FaAngleLeft,
   FaAngleRight,
   FaBoxesStacked,
   FaCheck,
   FaCircleExclamation,
   FaClipboardList,
   FaClockRotateLeft,
-  FaExpand,
   FaStore,
   FaTriangleExclamation,
   FaXmark,
 } from 'react-icons/fa6';
 import { api, firstValidationMessage } from '../lib/api';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import useRemote from '../lib/useRemote';
 import useCosting from '../lib/useCosting';
@@ -25,6 +23,9 @@ import { CountUp } from '../components/dashboard/Charts';
 import { supplyStatusLabel } from '../lib/supplyActions';
 import { changedAgo, lastCountLabel, sortWorstFirst, STOCK_ORDER } from '../lib/stockView';
 import { setHeaderCrumb } from '../lib/headerCrumbs';
+import useLiveRefresh from '../lib/useLiveRefresh';
+import { COUNT_AMBER_DAYS, getBranchDisplay, sortNeedsAttention } from '../components/branches/branchDisplay';
+import { ArchivedSwitch, BranchGridCard, BranchPager, BranchTable, CompactRow, LayoutToggle, LevelBar, readLayout, rememberLayout, SummaryPanel, SummaryStrip } from '../components/branches/BranchViews';
 
 import dailyDashLogo from '../assets/dailydash_new.png';
 import goDoLogo from '../assets/godo_new.png';
@@ -55,7 +56,7 @@ function activeBreakdown(summary) {
 const BRANDS = {
   dailydash: { label: 'Daily Dash', color: '#0565D6', logo: dailyDashLogo },
   kkopi: { label: 'Kkopi', color: '#F97D1B', logo: kkopiLogo },
-  lapasta: { label: 'La Pasta', color: '#AF2525', logo: laPastaLogo },
+  lapasta: { label: 'La Pasta', color: '#AF2525', logo: laPastaLogo, wide: true },
   godo: { label: 'Godo', color: '#769D32', logo: goDoLogo },
 };
 const FALLBACK_BRAND = { label: '', color: '#5b6478', logo: null };
@@ -84,145 +85,9 @@ const brandLabelOf = (branch) => getBrand(branch).label
 const LOCATION_NOT_SET = 'Location not set';
 /** The branch's place (server decides; a person's name is never a location). */
 const locationOf = (branch) => branch?.location_label || LOCATION_NOT_SET;
-const hasLocation = (branch) => Boolean(branch?.location_label);
-
-/**
- * Branch stock status from the server (worst material; one rule with the detail):
- * ok · low · critical · out (nothing on hand) · none (no inventory yet).
- */
-function stockState(branch) {
-  return branch?.stock_status || 'none';
-}
-
-/**
- * The name part of the card title, without what the card already shows: the
- * [DEMO] prefix (DEMO badge) and the trailing "· location" of "Brand · Location".
- */
-function branchBaseName(branch) {
-  const raw = String(branch?.name || '').replace(/^\s*\[demo\]\s*/i, '').trim();
-  const parts = raw.split(' · ');
-  return parts.length > 1 ? parts.slice(0, -1).join(' · ') : raw;
-}
-
-/** Red dot: an open or new request, or a critical / out-of-stock material. */
-function branchAlert(branch) {
-  const requests = Number(branch?.open_request_count || 0) + Number(branch?.pending_review_count || 0);
-  const critical = Number(branch?.critical_stock_count || 0) + Number(branch?.out_of_stock_count || 0);
-  if (!requests && !critical) return '';
-  return [
-    requests ? `${formatNumber(requests)} open request${requests === 1 ? '' : 's'}` : '',
-    critical ? `${formatNumber(critical)} critical item${critical === 1 ? '' : 's'}` : '',
-  ].filter(Boolean).join(' · ');
-}
-
-/** "4 materials · 1 low · 0 critical" */
-function materialsSummary(branch) {
-  const count = Number(branch?.materials_count || 0);
-  const critical = Number(branch?.critical_stock_count || 0) + Number(branch?.out_of_stock_count || 0);
-  return `${formatNumber(count)} material${count === 1 ? '' : 's'} · ${formatNumber(branch?.low_stock_count || 0)} low · ${formatNumber(critical)} critical`;
-}
 
 /* ------------------------------------------------------------------ *
- * Default view: one branch card. The card and the View label open the
- * same half view.
- * ------------------------------------------------------------------ */
-function BranchCard({ branch, active, onOpen, role, onEditLocation, highlighted = false }) {
-  const brand = getBrand(branch);
-  const state = stockState(branch);
-  const alert = branchAlert(branch);
-  const baseName = branchBaseName(branch);
-  const sameAsLocation = baseName.toLowerCase() === String(branch.location_label || '').toLowerCase();
-
-  const open = () => onOpen(branch);
-  const onKeyDown = (event) => {
-    if (event.target !== event.currentTarget) return;
-    if (event.key === 'Enter' || event.key === ' ') {
-      event.preventDefault();
-      open();
-    }
-  };
-
-  return (
-    <div
-      id={`branch-card-${branch.id}`}
-      className={`bp-card relative scroll-mt-[96px] gap-2 overflow-hidden [border:1px_solid_color-mix(in_srgb,_var(--text)_8%,_transparent)] rounded-[14px_14px_14px_22px] [background:linear-gradient(148deg,_color-mix(in_srgb,_var(--panel)_80%,_transparent)_0%,_color-mix(in_srgb,_var(--panel)_52%,_transparent)_58%,_color-mix(in_srgb,_var(--panel)_68%,_transparent)_100%)] [backdrop-filter:blur(16px)_saturate(1.35)] [box-shadow:inset_0_1px_0_color-mix(in_srgb,_var(--text)_11%,_transparent),_0_12px_30px_-20px_rgba(0,0,0,.6)] cursor-pointer [transition:border-color_.22s_ease,_transform_.22s_ease,_box-shadow_.22s_ease,_background_.22s_ease] [&::after]:[content:''] [&::after]:absolute [&::after]:inset-[0_0_auto_0] [&::after]:h-[62%] [&::after]:[background:linear-gradient(162deg,_color-mix(in_srgb,_var(--text)_9%,_transparent),_transparent_64%)] [&::after]:opacity-[.9] [&::after]:pointer-events-none hover:[transform:translateY(-2px)] hover:border-line-strong hover:[background:linear-gradient(148deg,_color-mix(in_srgb,_var(--panel)_90%,_transparent)_0%,_color-mix(in_srgb,_var(--panel)_64%,_transparent)_58%,_color-mix(in_srgb,_var(--panel)_78%,_transparent)_100%)] hover:[box-shadow:inset_0_1px_0_color-mix(in_srgb,_var(--text)_16%,_transparent),_0_18px_40px_-22px_rgba(0,0,0,.55),var(--shadow-md)] focus-visible:[outline:2px_solid_color-mix(in_srgb,_var(--brand-color,_var(--accent))_60%,_transparent)] focus-visible:[outline-offset:2px] later:[&.is-active]:border-[color:color-mix(in_srgb,_var(--brand-color,_var(--accent))_55%,_var(--border))] max-[761px]:later:min-h-[164px] motion-reduce:later:[transition:none] later:grid-cols-[minmax(0,_1fr)] later-2:min-h-0 later:flex flex-col later:p-[18px] ${active ? ' is-active' : ''}`}
-      data-highlighted={highlighted || undefined}
-      style={{ '--brand-color': brand.color, ...(highlighted ? { outline: '2px solid var(--accent)', outlineOffset: '3px', boxShadow: '0 0 0 6px color-mix(in srgb, var(--accent) 24%, transparent)' } : {}) }}
-      role="button"
-      tabIndex={0}
-      aria-label={`Open ${branch.name}`}
-      title={branch.name}
-      onClick={open}
-      onKeyDown={onKeyDown}
-    >
-      {alert && <span className="flex-none w-[8px] h-[8px] rounded-[50%] [background:var(--danger)] [box-shadow:0_0_0_4px_color-mix(in_srgb,_var(--danger)_16%,_transparent)] absolute top-[12px] left-[12px] z-2" title={alert} aria-label={alert} />}
-
-      {/* Brand logo on a curved corner in the brand color. */}
-      <div className="grid place-items-center [&_img]:max-w-full [&_img]:max-h-full later:[&_span]:text-[#fff] later:[&_span]:font-[760] [&_span]:text-center [&_span]:tracking-[.02em] later:absolute top-0 right-0 z-1 later:w-[104px] later:h-[84px] later:p-[2px_2px_2px_12px] later:rounded-[0_0_0_64px] later:[background:var(--brand-color,_var(--accent))] later:opacity-[1] later:[&_img]:w-full later:[&_img]:h-full [&_img]:object-contain later-4:[&_span]:text-[12px] [&_span]:leading-[1.2] [&_span]:[overflow-wrap:anywhere]" title={brandLabelOf(branch)}>
-        {brand.logo
-          ? <img src={brand.logo} alt={brandLabelOf(branch)} draggable="false" />
-          : <span>{brandLabelOf(branch)}</span>}
-      </div>
-
-      <div className="z-1 min-w-0 flex flex-col flex-[1_1_auto] later:static later:gap-0">
-        {/* "Branch name - Preferred location"; the head keeps clear of the logo. */}
-        <div className="min-h-[70px] pr-26">
-          <strong className="overflow-hidden text-text font-[760] tracking-[-.015em] text-ellipsis later-5:[&.is-unset]:text-muted [&.is-unset]:italic block later-2:text-[15px] leading-[1.35] later:whitespace-normal later:[overflow-wrap:anywhere] [&_.is-unset]:text-muted [&_.is-unset]:italic">
-            {baseName && !sameAsLocation && <>{baseName} - </>}
-            <span className={hasLocation(branch) ? '' : 'is-unset'}>{locationOf(branch)}</span>
-          </strong>
-          {(branch.is_demo || branch.archived_at) && (
-            <div className="flex flex-wrap items-center later:gap-2 later:mt-[6px]">
-              {branch.is_demo && <span className="inline-flex items-center gap-1 p-[1px_7px] border border-line rounded-[999px] text-text-secondary text-[10.5px] font-[600] leading-[1.6] whitespace-nowrap [&_img]:w-[12px] [&_img]:h-[12px] [&_img]:object-contain later-5:[&.is-brand]:text-[color:var(--badge-color,_var(--text))] [&.is-brand]:border-[color:color-mix(in_srgb,_var(--badge-color,_var(--border))_45%,_transparent)] later-6:[&.is-portal]:text-success-text later:[&.is-portal]:border-[color:color-mix(in_srgb,_var(--success-text)_40%,_transparent)] later-7:[&.is-noportal]:text-muted later-8:[&.is-demo]:text-[color:var(--warning-text)] later-2:[&.is-demo]:border-[color:color-mix(in_srgb,_var(--warning-text)_40%,_transparent)] [&.is-demo]:tracking-[.04em] later-9:[&.is-archived]:text-danger-text later-3:[&.is-archived]:border-[color:color-mix(in_srgb,_var(--danger-text)_40%,_transparent)] is-demo" title="Sample / demo data">DEMO</span>}
-              {branch.archived_at && <span className="text-muted text-[12px]">Archived</span>}
-            </div>
-          )}
-        </div>
-        {!hasLocation(branch) && role === 'admin' && (
-          <button
-            type="button"
-            className="self-start mt-1 p-0 border-0 [background:none] text-accent-text text-[11.5px] font-[600] cursor-pointer hover:[text-decoration:underline] focus-visible:[text-decoration:underline]"
-            onClick={(event) => { event.stopPropagation(); onEditLocation?.(branch); }}
-          >
-            Edit location
-          </button>
-        )}
-
-        <div className="flex flex-col later:gap-0 later:mt-[6px]">
-          <span className="last:border-b-0 [&_small]:text-muted [&_small]:font-[720] [&_small]:tracking-[.06em] [&_small]:uppercase [&_b]:text-text-secondary [&_b]:font-[720] [&_b.is-normal]:text-success-text [&_b.is-low]:text-[color:var(--warning-text)] [&_b.is-critical]:text-[#ff1f3d] [&_b.is-ok]:text-success-text [&_b.is-out]:text-danger-text [&_b.is-none]:text-muted flex items-baseline justify-between gap-3 later:p-[9px_0] border-b later:border-b-line [&_small]:flex-none later-7:[&_small]:text-[11px] later-2:[&_b]:text-[13.5px] [&_b]:text-right">
-            <small>Status</small>
-            <b className={`bp-card-state is-${state}`}>{STOCK_STATUS_LABELS[state] || STOCK_STATUS_LABELS.none}</b>
-          </span>
-          <span className="last:border-b-0 [&_small]:text-muted [&_small]:font-[720] [&_small]:tracking-[.06em] [&_small]:uppercase [&_b]:text-text-secondary [&_b]:font-[720] [&_b.is-normal]:text-success-text [&_b.is-low]:text-[color:var(--warning-text)] [&_b.is-critical]:text-[#ff1f3d] [&_b.is-ok]:text-success-text [&_b.is-out]:text-danger-text [&_b.is-none]:text-muted flex items-baseline justify-between gap-3 later:p-[9px_0] border-b later:border-b-line [&_small]:flex-none later-7:[&_small]:text-[11px] later-2:[&_b]:text-[13.5px] [&_b]:text-right">
-            <small>Materials</small>
-            <b>{materialsSummary(branch)}</b>
-          </span>
-          <span className="last:border-b-0 [&_small]:text-muted [&_small]:font-[720] [&_small]:tracking-[.06em] [&_small]:uppercase [&_b]:text-text-secondary [&_b]:font-[720] [&_b.is-normal]:text-success-text [&_b.is-low]:text-[color:var(--warning-text)] [&_b.is-critical]:text-[#ff1f3d] [&_b.is-ok]:text-success-text [&_b.is-out]:text-danger-text [&_b.is-none]:text-muted flex items-baseline justify-between gap-3 later:p-[9px_0] border-b later:border-b-line [&_small]:flex-none later-7:[&_small]:text-[11px] later-2:[&_b]:text-[13.5px] [&_b]:text-right">
-            <small>Request</small>
-            <b>{formatNumber(branch.open_request_count)}</b>
-          </span>
-          <span className="last:border-b-0 [&_small]:text-muted [&_small]:font-[720] [&_small]:tracking-[.06em] [&_small]:uppercase [&_b]:text-text-secondary [&_b]:font-[720] [&_b.is-normal]:text-success-text [&_b.is-low]:text-[color:var(--warning-text)] [&_b.is-critical]:text-[#ff1f3d] [&_b.is-ok]:text-success-text [&_b.is-out]:text-danger-text [&_b.is-none]:text-muted flex items-baseline justify-between gap-3 later:p-[9px_0] border-b later:border-b-line [&_small]:flex-none later-7:[&_small]:text-[11px] later-2:[&_b]:text-[13.5px] [&_b]:text-right">
-            <small>Last count</small>
-            <b className={branch.is_stale ? 'text-[color:var(--warning-text)]! font-[400]!' : ''} title={branch.is_stale ? 'No physical count in 3+ days: on-hand figures may be higher than actual' : undefined}>{lastCountLabel(branch.last_count_at)}{branch.is_stale && branch.materials_count ? ' · stale' : ''}</b>
-          </span>
-        </div>
-
-        <div className="flex justify-end mt-auto pt-3">
-          <button
-            type="button"
-            className="ghost-button justify-center later:[&:hover:not(:disabled)]:text-text later:[&:hover:not(:disabled)]:border-accent later:[&:hover:not(:disabled)]:[background:var(--hover)] focus-visible:[outline:2px_solid_var(--accent)] focus-visible:[outline-offset:2px] [.branch-production-line_&]:min-h-[40px] small [&.ghost-button]:min-h-[32px] [&.ghost-button]:p-[0_10px] [&.ghost-button]:text-[12px] right-[16px] bottom-[14px] z-2 inline-flex items-center later-2:gap-[5px] later-2:min-h-[30px] later-2:p-[0_12px] border later-2:border-line rounded-[10px] text-text-secondary later-2:[background:color-mix(in_srgb,_var(--panel)_72%,_transparent)] later-2:font-[760] later-2:[transition:color_.18s_ease,_border-color_.18s_ease,_background_.18s_ease] [.bp-card:hover_&]:text-text later-2:[.bp-card:hover_&]:border-line-strong [.bp-card:hover_&]:[background:var(--hover)] later-3:text-[12.5px] later:static"
-            onClick={(event) => { event.stopPropagation(); open(); }}
-          >
-            Action
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-/* ------------------------------------------------------------------ *
- * Branch sections (half + full view). `inventory` is the branch's own
+ * Branch sections (full view; the half view shows a summary, components/branches). `inventory` is the branch's own
  * raw-material ledger: the same rows the branch portal reads.
  * ------------------------------------------------------------------ */
 /* Full view: a click anywhere on a panel (not on one of its controls) centres it on screen. */
@@ -447,7 +312,7 @@ function BranchSections({ ops, loading, error, role, onOpenRequests, onEditLevel
         titleClassName="uppercase tracking-[.06em]!"
         className="bp-sec-inventory [grid-area:inventory] [&_.panel-title]:[background:color-mix(in_srgb,_var(--bg)_94%,_transparent)]"
         meta={(
-          <span className="inline-flex flex-wrap items-center gap-[12px]">
+          <span className="inline-flex flex-wrap items-center justify-end gap-[10px]">
             {brandCategories.length > 0 && (
               <select
                 aria-label="Filter by category"
@@ -492,7 +357,7 @@ function BranchSections({ ops, loading, error, role, onOpenRequests, onEditLevel
                   <th>Material</th>
                   <th className="bp-col-source">Source</th>
                   <th>On hand</th>
-                  <th>Low / Critical</th>
+                  <th>Level</th>
                   <th>Status</th>
                   <th>Last count</th>
                   {costing && <th>Unit cost</th>}
@@ -506,12 +371,12 @@ function BranchSections({ ops, loading, error, role, onOpenRequests, onEditLevel
                     <td>
                       <strong>{row.name}</strong>
                       {row.variant && <small>{row.variant}</small>}
-                      <small className="hidden [.bp-drawer-scroll_&]:block">{row.source || '—'}</small>
                     </td>
                     <td className="bp-col-source">{row.source || '—'}</td>
                     <td><strong>{row.on_hand_display || formatQuantity(row.on_hand, row.unit)}</strong></td>
                     <td>
-                      {row.low_level_display || '—'} / {row.critical_level_display || '—'}
+                      <LevelBar row={row} />
+                      Low {row.low_level_display || '—'} · Critical {row.critical_level_display || '—'}
                       {row.levels_source === 'default' && <span className="ml-[6px] inline-flex p-[1px_6px] border border-line rounded-[999px] text-muted text-[10px] font-[650] align-middle" title="Unit defaults: Logistics has not set levels for this material">Default</span>}
                     </td>
                     <td><b className={`font-[600] whitespace-nowrap later-5:[&.is-ok]:text-success-text later-6:[&.is-low]:text-[color:var(--warning-text)] later-7:[&.is-critical]:text-[#ff1f3d] later-7:[&.is-out]:text-danger-text is-${row.status}`}>{STOCK_STATUS_LABELS[row.status] || '—'}</b></td>
@@ -1604,12 +1469,11 @@ export default function Branches() {
   // 'default' (list) | 'half' (list + panel) | 'full' (five sections only)
   const [view, setView] = useState('default');
   const [selectedId, setSelectedId] = useState(null);
+  const [params, setParams] = useSearchParams();
+  const layout = readLayout(params);
+  const setLayout = (next) => { rememberLayout(next); setParams((p) => { p.set('layout', next); return p; }, { replace: true }); };
   const [branchPick, setBranchPick] = useState('');
   const [brandFilter, setBrandFilter] = useState('');
-  // Half view: 6 cards per page; a card picked from a lower page is pinned to the first slot.
-  const LIST_PER_PAGE = 6;
-  const [pinnedId, setPinnedId] = useState(null);
-  const [listPage, setListPage] = useState(1);
   const [notice, setNotice] = useState('');
   const [actionError, setActionError] = useState('');
   const [panelClosing, setPanelClosing] = useState(false);
@@ -1659,17 +1523,12 @@ export default function Branches() {
     if (branchPick && !branches.some((branch) => String(branch.id) === String(branchPick))) setBranchPick('');
   }, [branches, branchPick]);
 
-  const pinnedFirst = useMemo(() => {
-    const pinned = filtered.find((branch) => Number(branch.id) === Number(pinnedId));
-    return pinned ? [pinned, ...filtered.filter((branch) => branch !== pinned)] : filtered;
-  }, [filtered, pinnedId]);
-  const listLastPage = Math.max(1, Math.ceil(pinnedFirst.length / LIST_PER_PAGE));
-  const listCurPage = Math.min(listPage, listLastPage);
-  const listItems = view === 'half'
-    ? pinnedFirst.slice((listCurPage - 1) * LIST_PER_PAGE, listCurPage * LIST_PER_PAGE)
-    : pinnedFirst;
-
-  const selectedIndex = branches.findIndex((branch) => Number(branch.id) === Number(selectedId));
+  // What needs work first: Critical, Low, Healthy, Archived; the oldest count first in each group.
+  const ordered = useMemo(() => sortNeedsAttention(filtered), [filtered]);
+  // Previous / next walks the list as shown (a branch opened from an alert may be outside the filter).
+  const walk = ordered.some((branch) => Number(branch.id) === Number(selectedId)) ? ordered : sortNeedsAttention(branches);
+  const selectedIndex = walk.findIndex((branch) => Number(branch.id) === Number(selectedId));
+  const amberDays = Number(payload?.summary?.stale_count_days) || COUNT_AMBER_DAYS;
 
   // Clear a running close timer when the page unmounts.
   useEffect(() => () => {
@@ -1725,13 +1584,6 @@ export default function Branches() {
     }
     setPanelClosing(false);
     setSelectedId(branch.id);
-    // A card below the first row of the visible list is pinned to the top slot; a card in the first row goes back.
-    const cardEl = document.getElementById(`branch-card-${branch.id}`);
-    const firstEl = cardEl?.parentElement?.firstElementChild;
-    const onPage1 = listCurPage === 1 && pinnedFirst.findIndex((item) => Number(item.id) === Number(branch.id)) < LIST_PER_PAGE;
-    const isLower = !onPage1 || (cardEl && firstEl && cardEl.getBoundingClientRect().top > firstEl.getBoundingClientRect().top + 8);
-    setPinnedId(isLower ? branch.id : null);
-    setListPage(1);
     setView('half');
     setNotice('');
     setActionError('');
@@ -1755,8 +1607,7 @@ export default function Branches() {
       setPanelClosing(false);
       setView('default');
       setSelectedId(null);
-      setPinnedId(null);
-    }, 220);
+    }, 150);
   };
 
   // While a branch is open (half or full view) the header trail ends with its name:
@@ -1779,8 +1630,8 @@ export default function Branches() {
   };
 
   const selectAdjacent = (offset) => {
-    const next = branches[selectedIndex + offset];
-    if (!next) return;
+    if (selectedIndex < 0 || walk.length < 2) return;
+    const next = walk[(selectedIndex + offset + walk.length) % walk.length];
     setSelectedId(next.id);
     setNotice('');
     setActionError('');
@@ -1839,9 +1690,10 @@ export default function Branches() {
       if (branchPick) setBranchPick('');
       if (branch.is_demo && !showDemo) setShowDemo(true);
     }
-    // Open the branch in half view, pinned to the first slot like a normal card click.
     openBranch(branch);
     setFocusMaterial(materialId == null ? null : { id: Number(materialId), key: Date.now() });
+    // A material is shown in its row of the inventory, which is in the full view.
+    if (materialId != null) { setView('full'); return; }
     const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     let tries = 0;
     // Wait for the re-render (a few frames at most) before scrolling.
@@ -1863,6 +1715,38 @@ export default function Branches() {
     };
     window.requestAnimationFrame(attempt);
   };
+
+  useLiveRefresh(() => void syncNow());
+
+  // ← → walk the branches while one is open; Esc closes the half view. Not while typing or in a window.
+  const keys = useRef(null);
+  useEffect(() => { keys.current = { view, step: selectAdjacent, close: backToList }; });
+  useEffect(() => {
+    const onKey = (event) => {
+      const { view: now, step, close } = keys.current;
+      if (now === 'default' || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
+      if (event.target.closest?.('input, select, textarea, [role="menu"], [role="radiogroup"], [contenteditable="true"]') || document.querySelector('[role="dialog"]')) return;
+      if (event.key === 'ArrowLeft') { event.preventDefault(); step(-1); }
+      else if (event.key === 'ArrowRight') { event.preventDefault(); step(1); }
+      else if (event.key === 'Escape' && now === 'half') close();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  // One row's data for every view, and its Action menu: the branch page's own actions, nothing new.
+  const viewOf = (branch) => ({
+    branch, brand: getBrand(branch), brandLabel: brandLabelOf(branch), display: getBranchDisplay(branch, getBrand(branch).label), amberDays,
+    highlighted: Number(branch.id) === highlightedId,
+    actions: [
+      { label: 'View summary', run: () => openBranch(branch) },
+      { label: 'Open full view', run: () => { openBranch(branch); setView('full'); } },
+      ...(role === 'admin' ? [
+        { label: 'Edit location', run: () => setBranchAction({ kind: 'location', branch }) },
+        branch.archived_at ? { label: 'Restore branch', run: () => setBranchAction({ kind: 'restore', branch }) } : { label: 'Archive branch', danger: true, run: () => setBranchAction({ kind: 'archive', branch }) },
+      ] : []),
+    ],
+  });
 
   const [levelsTarget, setLevelsTarget] = useState(null);
   const [branchAction, setBranchAction] = useState(null);
@@ -1959,29 +1843,10 @@ export default function Branches() {
                   >
                     <FaXmark aria-hidden="true" />
                   </button>
-                  <button
-                    type="button"
-                    className="w-[44px] h-[44px] text-[18px] inline-grid place-items-center flex-none p-0 border-0 rounded-[11px] text-text-secondary [background:transparent] [transition:color_.18s_ease,_background_.18s_ease] [&:hover:not(:disabled)]:text-text [&:hover:not(:disabled)]:[background:var(--hover)] focus-visible:[outline:2px_solid_var(--accent)] focus-visible:[outline-offset:2px]"
-                    onClick={() => selectAdjacent(-1)}
-                    disabled={selectedIndex <= 0}
-                    aria-label="Previous branch"
-                    title="Previous branch"
-                  >
-                    <FaAngleLeft aria-hidden="true" />
-                  </button>
-                  <span className="min-w-0 overflow-hidden text-text text-[22px] font-[780] tracking-[-.02em] text-ellipsis whitespace-nowrap [animation:bpTitleIn_.22s_var(--bp-ease)_both] motion-reduce:later:[animation:none]" key={selectedId}>{selected?.name || 'Branch'}</span>
-                  <button
-                    type="button"
-                    className="w-[44px] h-[44px] text-[18px] inline-grid place-items-center flex-none p-0 border-0 rounded-[11px] text-text-secondary [background:transparent] [transition:color_.18s_ease,_background_.18s_ease] [&:hover:not(:disabled)]:text-text [&:hover:not(:disabled)]:[background:var(--hover)] focus-visible:[outline:2px_solid_var(--accent)] focus-visible:[outline-offset:2px]"
-                    onClick={() => selectAdjacent(1)}
-                    disabled={selectedIndex < 0 || selectedIndex >= branches.length - 1}
-                    aria-label="Next branch"
-                    title="Next branch"
-                  >
-                    <FaAngleRight aria-hidden="true" />
-                  </button>
+                  <span title={selected?.name} className="min-w-0 overflow-hidden text-text text-[22px] font-[780] tracking-[-.02em] text-ellipsis whitespace-nowrap [animation:bpTitleIn_.22s_var(--bp-ease)_both] motion-reduce:later:[animation:none]" key={selectedId}>{selected ? getBranchDisplay(selected, getBrand(selected).label).title : 'Branch'}</span>
                 </div>
-                <div className="relative z-1 flex-none pr-[6px] flex items-center">
+                <div className="relative z-1 flex-none pr-[6px] flex flex-wrap items-center gap-[18px]">
+                  <BranchPager at={Math.max(0, selectedIndex)} total={walk.length} onStep={selectAdjacent} size="w-[44px] h-[44px]" />
                   {getBrand(selected).logo
                     ? (
                       <img
@@ -1997,115 +1862,52 @@ export default function Branches() {
                     )}
                 </div>
               </header>
+              {selected && <SummaryStrip branch={selected} amberDays={amberDays} />}
 
               <div className="bp-full-grid grid [align-items:start] gap-[14px] [animation:bpFadeUp_.26s_var(--bp-ease)_both] max-[1181px]:later:grid-cols-[minmax(0,_1fr)] motion-reduce:later:[animation:none] later:grid-cols-[minmax(0,_1fr)] later-2:[grid-template-areas:'inventory'_'requests'_'attention'_'deliveries'_'detail'] [@container_bp-full_(min-width:860px)]:later-2:grid-cols-[minmax(0,_1fr)_minmax(0,_1fr)] [@container_bp-full_(min-width:860px)]:later-3:[grid-template-areas:'inventory_inventory'_'requests_requests'_'attention_deliveries'_'detail_detail'] max-[1181px]:later-4:[grid-template-areas:'inventory'_'requests'_'attention'_'deliveries'_'detail'] [@container_bp-full_(min-width:860px)_and_(max-width:99999px)]:later-5:[grid-template-areas:'inventory_inventory'_'requests_requests'_'attention_deliveries'_'detail_detail']" key={selectedId}>
                 {sections}
               </div>
             </section>
           ) : (
-            <div className={`bp-body grid grid-cols-[minmax(0,_1fr)_0px] [align-items:start] gap-0 [transition:grid-template-columns_.32s_var(--bp-ease),_gap_.32s_var(--bp-ease)] [&.is-open]:grid-cols-[minmax(0,_1fr)_minmax(340px,_440px)] [&.is-open]:gap-4 max-[1181px]:later:grid-cols-[minmax(0,_1fr)] max-[1181px]:later:gap-[14px] max-[1181px]:later:[&.is-open]:grid-cols-[minmax(0,_1fr)] max-[1181px]:later:[&.is-open]:gap-[14px] motion-reduce:later:[transition:none] min-[1181px]:later-2:[&.is-open]:grid-cols-[minmax(0,_1fr)_minmax(400px,_38%)] ${view === 'half' ? ' is-open' : ''}${panelClosing ? ' is-closing' : ''}`}>                <section className="data-panel overflow-hidden mb-[18px] min-[1182px]:mb-0 border rounded-[12px] [border-color:color-mix(in_srgb,_var(--border-strong)_55%,_transparent)] [background:#0A0E19] [box-shadow:var(--shadow-sm)] [transition:border-color_.2s_ease,_box-shadow_.2s_ease] hover:[border-color:color-mix(in_srgb,_var(--border-strong)_85%,_transparent)] [.branch-detail-grid_&]:m-0 [.branch-portal-financial>&]:p-[18px] [.branch-portal-financial>section&]:p-[18px] [.branch-portal-financial_&>h2]:m-[0_0_8px] [.branch-portal-financial_&>h2]:text-text [.branch-portal-financial_&>h2]:text-[14px] [.branch-portal-financial_&>h2]:tracking-[-.02em] [.branch-portal-financial_&>p]:m-[0_0_14px] [.branch-portal-financial_&>p]:text-muted [.branch-portal-financial_&>p]:text-[10px] [.branch-portal-financial_&>p]:leading-[1.65] min-w-0 [container-type:inline-size] [container-name:bp-list] p-0 later:hover:[box-shadow:none]" aria-labelledby="bp-list-title">
-                <div className="bp-list-head flex flex-wrap items-center justify-between gap-[12px_20px] p-[14px_18px] border-b border-b-line later-2:[&_h2]:m-0 [&_h2]:text-text later-2:[&_h2]:text-[20px] later:[&_h2]:font-[760] later-2:[&_h2]:tracking-[.06em]">
-                  <div className="min-w-0 flex flex-col">
-                    <h2 id="bp-list-title" className="uppercase">Branches</h2>
-                    <small className="text-muted text-[12px] [letter-spacing:0] normal-case">{filtered.length} of {branches.length} branches</small>
-                  </div>
-                  <div className="flex items-center gap-3 mb-[14px] [&_select]:min-h-[40px] [&_select]:p-[0_12px] [&_select]:border [&_select]:border-line-strong [&_select]:rounded-[12px] [&_select]:[background:var(--panel)] [&_select]:text-text [&_select]:text-[14px] [&_select]:font-[600] [&_select]:cursor-pointer [&_input]:flex-[1_1_auto] [&_input]:min-w-0 [&_input]:min-h-[40px] [&_input]:p-[9px_13px] [&_input]:border [&_input]:border-input-line [&_input]:rounded-[12px] [&_input]:[outline:none] [&_input]:text-text [&_input]:[background:var(--input-bg)] [&_input]:[transition:border-color_.18s_ease,_box-shadow_.18s_ease,_background_.18s_ease] [&_input::placeholder]:text-placeholder [&_input:hover]:border-line-strong later:[&_input:focus]:border-accent [&_input:focus]:[box-shadow:0_0_0_4px_color-mix(in_srgb,_var(--accent)_11%,_transparent)] [&_input:focus]:[background:var(--input-focus-bg)] [&_small]:flex-none [&_small]:text-muted later:[&_small]:text-[10px] [&_small]:whitespace-nowrap max-[761px]:flex-wrap max-[761px]:[&_small]:w-full [.bp-list-head_&]:flex-[1_1_260px] [.bp-list-head_&]:max-w-[520px] [.bp-list-head_&]:m-0">
-                    <select
-                      aria-label="Sort by brand"
-                      value={brandFilter}
-                      onChange={(event) => setBrandFilter(event.target.value)}
-                    >
+            <div className="flex items-start gap-[16px] max-[1000px]:flex-col">
+              <section aria-labelledby="bp-list-title" className="@container/branches flex-1 min-w-0 w-full rounded-[16px] border border-line bg-panel">
+                <div className="flex flex-col gap-[10px] p-[16px_18px] border-b border-line">
+                  <div className="flex flex-wrap items-center gap-[12px]">
+                    <span className="flex flex-col mr-auto"><h2 id="bp-list-title" className="m-0 text-[18px] font-bold text-text">Branches</h2><span className="text-[12.5px] text-muted">{filtered.length} of {branches.length} branches</span></span>
+                    <select aria-label="Filter by brand" value={brandFilter} onChange={(event) => setBrandFilter(event.target.value)} className="ui-field w-auto px-3 font-semibold cursor-pointer">
                       <option value="">All brands</option>
                       {Object.entries(BRANDS).map(([key, brand]) => <option key={key} value={key}>{brand.label}</option>)}
                     </select>
-                    <BranchLookup branches={lookupBranches} value={branchPick} onChange={setBranchPick} />
+                    <span className="flex flex-[0_1_300px] min-w-[200px] [&_input]:min-h-[42px] [&_input]:px-3 [&_input]:rounded-[10px] [&_input]:border [&_input]:border-input-line [&_input]:bg-input-bg [&_input]:text-text [&_input]:text-[14px] [&_input]:outline-none [&_input:focus]:border-primary [&_input:focus]:shadow-[0_0_0_3px_var(--primary-soft)] [&_input::placeholder]:text-placeholder">
+                      <BranchLookup branches={lookupBranches} value={branchPick} onChange={setBranchPick} />
+                    </span>
+                    {view !== 'half' && <LayoutToggle value={layout} onChange={setLayout} />}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-[6px_18px] text-[12.5px] text-muted">
+                    <span className="mr-auto">Needs attention first, oldest count first</span>
+                    <label className="inline-flex items-center gap-[6px] cursor-pointer"><input type="checkbox" className="accent-[var(--primary)]" checked={showDemo} onChange={(event) => setShowDemo(event.target.checked)} /> Show demo data</label>
+                    {role === 'admin' && <ArchivedSwitch on={showArchived} onChange={setShowArchived} />}
                   </div>
                 </div>
-                {(role === 'admin' || (view === 'half' && listLastPage > 1)) && (
-                <div className="flex flex-wrap items-center justify-end gap-[8px_16px] p-[4px_18px_0]">
-                  <div className="flex flex-wrap gap-[6px_14px] text-text-secondary text-[12px] [&_label]:inline-flex [&_label]:items-center [&_label]:gap-[5px] [&_label]:cursor-pointer">
-                    {role === 'admin' && (
-                      <label><input type="checkbox" checked={showArchived} onChange={(event) => setShowArchived(event.target.checked)} /> Show archived</label>
-                    )}
-                    {view === 'half' && listLastPage > 1 && (
-                      <span className="inline-flex items-center gap-[8px] text-text-secondary text-[14px] font-[600]">
-                        <button type="button" className="inline-grid place-items-center w-[42px] h-[42px] p-0 border-0 [background:transparent] text-[30px] text-text-secondary cursor-pointer disabled:opacity-[.35] disabled:cursor-default hover:text-text" disabled={listCurPage <= 1} onClick={() => setListPage(listCurPage - 1)} aria-label="Previous page">‹</button>
-                        <span>{listCurPage} / {listLastPage}</span>
-                        <button type="button" className="inline-grid place-items-center w-[42px] h-[42px] p-0 border-0 [background:transparent] text-[30px] text-text-secondary cursor-pointer disabled:opacity-[.35] disabled:cursor-default hover:text-text" disabled={listCurPage >= listLastPage} onClick={() => setListPage(listCurPage + 1)} aria-label="Next page">›</button>
-                      </span>
-                    )}
-                  </div>
-                </div>
-                )}
-
-                {!filtered.length ? (
-                  <EmptyState
-                    label="No branches match your search."
-                    detail="Try a different branch name, location or brand."
-                  />
+                {!ordered.length ? (
+                  <EmptyState label="No branches match your search." detail="Try a different branch name, location or brand." />
+                ) : view === 'half' ? (
+                  <div aria-label="Branches">{ordered.map((branch) => { const v = viewOf(branch); return <CompactRow key={branch.id} {...v} active={Number(branch.id) === Number(selectedId)} onOpen={() => openBranch(branch)} />; })}</div>
+                ) : layout === 'list' ? (
+                  <BranchTable amberDays={amberDays} rows={ordered.map((branch) => ({ ...viewOf(branch), open: () => openBranch(branch) }))} />
                 ) : (
-                  <div className="grid gap-[14px] max-[1381px]:later:grid-cols-[repeat(2,_minmax(0,_1fr))] max-[761px]:later-2:grid-cols-[minmax(0,_1fr)] later-4:grid-cols-[repeat(auto-fill,_minmax(280px,_1fr))] p-[10px_18px_18px]" aria-label="Branches">
-                    {listItems.map((branch) => (
-                      <BranchCard
-                        key={branch.id}
-                        branch={branch}
-                        active={view === 'half' && Number(branch.id) === Number(selectedId)}
-                        onOpen={openBranch}
-                        role={role}
-                        onEditLocation={(branch) => setBranchAction({ kind: 'location', branch })}
-                        highlighted={Number(branch.id) === highlightedId}
-                      />
-                    ))}
+                  <div aria-label="Branches" className="grid gap-[14px] p-[16px_18px_18px] grid-cols-[repeat(auto-fill,minmax(min(230px,100%),1fr))]">
+                    {ordered.map((branch) => <BranchGridCard key={branch.id} {...viewOf(branch)} onOpen={() => openBranch(branch)} />)}
                   </div>
                 )}
-
-                <div className="flex flex-wrap items-center justify-end gap-[6px_14px] p-[10px_18px_16px] text-text-secondary text-[12px] [&_label]:inline-flex [&_label]:items-center [&_label]:gap-[5px] [&_label]:cursor-pointer">
-                  <label><input type="checkbox" checked={showDemo} onChange={(event) => setShowDemo(event.target.checked)} /> Show demo data</label>
-                </div>
               </section>
 
-              <aside
-                className="relative min-w-0 self-stretch overflow-hidden min-[1182px]:[&>div]:absolute min-[1182px]:[&>div]:inset-0 opacity-[0] [transform:translateX(18px)] [transition:opacity_.26s_var(--bp-ease),_transform_.32s_var(--bp-ease)] pointer-events-none [.bp-body.is-open_&]:opacity-[1] [.bp-body.is-open_&]:[transform:translateX(0)] [.bp-body.is-open_&]:pointer-events-auto later:[.bp-body.is-closing_&]:opacity-[0] later:[.bp-body.is-closing_&]:[transform:translateX(22px)] max-[1181px]:later:max-h-[none] max-[1181px]:later:[transform:translateY(12px)] max-[1181px]:later-2:[.bp-body.is-open_&]:[transform:translateY(0)] max-[1181px]:later-3:[.bp-body.is-closing_&]:[transform:translateY(10px)] motion-reduce:later:[transition:none]"
-                aria-label="Selected branch"
-                aria-hidden={view !== 'half'}
-              >
-                {selected && (
-                  <div className="h-full flex flex-col overflow-hidden rounded-[12px] [border:1px_solid_color-mix(in_srgb,_var(--border-strong)_55%,_transparent)] [box-shadow:0_14px_34px_-26px_rgba(0,0,0,.7)] [background:var(--bp-surface)]">
-                    <header className="flex-none flex items-start justify-between gap-2 p-[10px_12px_9px] border-b border-b-line [background:linear-gradient(120deg,_color-mix(in_srgb,_var(--brand-color,_var(--accent))_12%,_transparent),_transparent_62%)]" style={{ '--brand-color': getBrand(selected).color }}>
-                      <div className="min-w-0 later:[&_h2]:m-[1px_0_1px] [&_h2]:text-text later:[&_h2]:text-[18px] [&_h2]:font-[780] later:[&_h2]:tracking-[-.02em] [&_small]:text-text-secondary [&_small]:font-[700] later-3:[&_small]:text-[10.5px]">
-                        <span className="text-[color:var(--brand-color,_var(--accent))] text-[9px] font-[780] tracking-[.1em] uppercase">{brandLabelOf(selected)}</span>
-                        <h2>{locationOf(selected)}</h2>
-                        <small>{selected.name}</small>
-                      </div>
-                      <div className="flex items-center gap-[2px] flex-none">
-                        <button
-                          type="button"
-                          className="w-[34px] h-[34px] inline-grid place-items-center p-0 border border-transparent rounded-[10px] text-[var(--accent-text)] [background:transparent] [transition:color_.18s_ease,_background_.18s_ease] hover:text-text hover:[background:var(--hover)] focus-visible:[outline:2px_solid_var(--accent)] focus-visible:[outline-offset:2px] [&_svg]:[transform-origin:center] [&_svg]:[animation:bpFullIconGlow_2.6s_ease-in-out_infinite] motion-reduce:[&_svg]:[animation:none]"
-                          onClick={openFull}
-                          aria-label="Open full view"
-                          title="Full view"
-                          tabIndex={view === 'half' ? 0 : -1}
-                        >
-                          <FaExpand aria-hidden="true" />
-                        </button>
-                        <button
-                          type="button"
-                          className="w-[34px] h-[34px] inline-grid place-items-center p-0 border border-transparent rounded-[10px] text-muted [background:transparent] [transition:color_.18s_ease,_background_.18s_ease,_transform_.18s_ease] hover:text-text hover:[background:var(--hover)] hover:[transform:translateY(-1px)] focus-visible:[outline:2px_solid_var(--accent)] focus-visible:[outline-offset:2px]"
-                          onClick={backToList}
-                          aria-label="Close branch details"
-                          title="Close"
-                          tabIndex={view === 'half' ? 0 : -1}
-                        >
-                          <FaXmark aria-hidden="true" />
-                        </button>
-                      </div>
-                    </header>
-                    <div className="bp-drawer-scroll flex-[1_1_auto] min-h-0 flex flex-col gap-3 p-[14px] overflow-y-auto [overscroll-behavior:contain] max-[1181px]:max-h-[70dvh] [&>*]:flex-none [&_.bp-col-source]:hidden">
-                      {sections}
-                    </div>
-                  </div>
-                )}
-              </aside>
+              {view === 'half' && selected && (
+                <aside aria-label="Selected branch" className={`flex-none w-[350px] max-[1000px]:w-full max-[1000px]:order-first sticky max-[1000px]:static top-[calc(var(--header-height,72px)+12px)] max-h-[calc(100vh-var(--header-height,72px)-24px)] max-[1000px]:max-h-none transition-opacity duration-150 ${panelClosing ? 'opacity-0' : 'ui-fade'}`}>
+                  <SummaryPanel {...viewOf(selected)} ops={opsForBranch} loading={operations.loading} error={operations.error} onRetry={() => operations.reload?.()} at={Math.max(0, selectedIndex)} total={walk.length}
+                    onStep={selectAdjacent} onClose={backToList} onFull={openFull} onRequests={() => navigate(`/supply-requests?tab=all&location_id=${selectedId}`)} />
+                </aside>
+              )}
             </div>
           )}
         </>
