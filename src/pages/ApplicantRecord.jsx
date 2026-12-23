@@ -80,7 +80,7 @@ export default function ApplicantRecord() {
   const selected = view === 'inquiry' ? 'inquiry' : shown?.key;
 
   return (
-    <div className="page-container w-full max-w-[1680px] mx-auto box-border px-[clamp(6px,0.7vw,12px)] pt-[4px] pb-[24px] flex flex-col gap-[16px]">
+    <div className="page-container w-full max-w-[1680px] mx-auto box-border px-[14px] min-[861px]:pl-[34px] min-[861px]:pr-[20px] pt-[4px] pb-[24px] flex flex-col gap-[16px]">
       <SectionTabs set="applicants" />
       <Link to="/applicants" className="text-[12.5px] font-semibold text-muted hover:text-text w-max no-underline">← Applicants</Link>
       {toast && <div role="status" className="fixed bottom-5 right-5 z-50 px-4 py-3 rounded-[8px] bg-[#16a34a] text-white text-[14px] font-semibold shadow-xl">{toast}</div>}

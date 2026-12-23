@@ -196,7 +196,7 @@ export default function ApplicationDetailPage() {
   const stateOf = (k) => rec.stages.find((s) => s.key === k)?.state;
 
   return (
-    <div className="page-container w-full max-w-[1680px] mx-auto box-border px-[clamp(6px,0.7vw,12px)] pt-[4px] pb-[24px] flex flex-col gap-[16px]">
+    <div className="page-container w-full max-w-[1680px] mx-auto box-border px-[14px] min-[861px]:pl-[34px] min-[861px]:pr-[20px] pt-[4px] pb-[24px] flex flex-col gap-[16px]">
       <SectionTabs set="applicants" />
       <Link to="/applicants/older?tab=detail" className="text-[13px] font-semibold text-accent w-max">← Back to Application Detail</Link>
       <div className="flex flex-wrap justify-between items-center gap-3 p-[18px_20px] border border-line rounded-[16px] bg-panel">

@@ -66,8 +66,10 @@ test('applicant follow-ups: only the assigned Sales user, recorded in the applic
 test('days in the current stage and the Overdue badge (7 days by default)', async () => {
   const old = await applicant('converted');
   await q(`insert into applicant_stage_histories (applicant_id, from_stage, to_stage, changed_at, event) values ($1, null, 'converted', now() - interval '10 days', 'converted')`, [old]);
+  await q(`update applicants set stage_entered_at = null where id = $1`, [old]); // a row without the date reads its history
   const fresh = await applicant('converted');
   await q(`insert into applicant_stage_histories (applicant_id, from_stage, to_stage, changed_at, event) values ($1, null, 'converted', now() - interval '3 days', 'converted')`, [fresh]);
+  await q(`update applicants set stage_entered_at = now() - interval '3 days' where id = $1`, [fresh]);
   const rows = (await call('GET', '/applicants?per_page=100', { token: admin })).json.data;
   const a = rows.find((r: any) => r.id === old);
   const b = rows.find((r: any) => r.id === fresh);

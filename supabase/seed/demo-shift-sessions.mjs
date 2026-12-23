@@ -2,8 +2,8 @@
 // started) ahead by whole weeks, on the database in .env, so they are not all "Log overdue".
 // Logged, Did Not Attend and cancelled sessions keep their dates; Wendy Chua stays as the overdue example.
 // Also: older-demo applicants count their days in stage from their last change, not from the seeding day,
-// and late demo applicants get one recent contact ("demo data") so only the Overdue/Stalled examples stay late.
-// Run it again the day before the redefense: a contact turns Overdue again after 7 days.
+// then most get 1 to 5 days in their stage, so only the Overdue/Stalled examples are late.
+// Run it again the day before the redefense: the days keep counting, and 7 days turns Overdue.
 //
 //   npm run demo:shift                 dry run: prints what would move, changes nothing
 //   npm run demo:shift -- --apply      for real (one transaction)
@@ -12,7 +12,7 @@
 import fs from 'node:fs';
 import postgres from 'postgres';
 import { postgresDb } from '../functions/api/lib/db.ts';
-import { fixStageDates, freshenDemoContacts, LATE_EXAMPLES, shiftOpenSessions } from './demo/shiftSessions.ts';
+import { fixStageDates, LATE_EXAMPLES, setDemoStageDays, shiftOpenSessions } from './demo/shiftSessions.ts';
 
 const apply = process.argv.includes('--apply');
 const env = Object.fromEntries(fs.readFileSync('.env', 'utf8').split(/\r?\n/).filter((l) => /^[A-Z0-9_]+=/.test(l))
@@ -25,8 +25,9 @@ try {
     const r = await shiftOpenSessions(tx);
     const dated = await fixStageDates(tx);
     console.log(`Days in stage fixed for ${dated} older-demo applicant(s).`);
-    const fresh = await freshenDemoContacts(tx);
-    console.log(`Recent contact added for ${fresh} late demo applicant(s); kept late as examples: ${LATE_EXAMPLES.join(', ')}.`);
+    const staged = await setDemoStageDays(tx);
+    for (const x of staged) console.log(`  ${x.name} (${x.stage}): ${x.from} -> ${x.to} days in stage`);
+    console.log(`Days in stage set for ${staged.length} applicant(s); late examples: ${Object.entries(LATE_EXAMPLES).map(([n, d]) => `${n} ${d} d`).join(', ')}.`);
     console.log(r.weeks ? `Open sessions moved ${r.weeks} week(s) ahead: ${r.activities} bookings, ${r.sessions} sessions.` : 'Nothing to move: no open session has passed.');
     if (!apply) throw ROLLBACK;
   });

@@ -352,7 +352,6 @@
 .ms-calendar .fc .fc-event.ms-event { transition: transform .4s cubic-bezier(.33,0,.2,1) .15s, box-shadow .4s ease .15s; transform-origin: center center; }
 .ms-calendar .fc .fc-event.ms-event:hover { transform: scale(1.04); z-index: 20; box-shadow: 0 10px 28px rgba(0, 0, 0, .45); transition-delay: .15s; }
 .ms-calendar .fc-timegrid-event .ms-event-body strong { font-size: 12px; font-weight: 720; }
-.ms-calendar .fc .fc-timegrid-event-harness { right: auto !important; width: min(260px, 100%) !important; padding: 0 2px; }
 .ms-calendar .fc .fc-timegrid-now-indicator-line { box-shadow: 0 0 0 1px rgba(0, 0, 0, .2); }
 .ms-calendar .fc-event.is-cancelled { opacity: .55; }
 .ms-calendar .fc-event.is-merged { opacity: .55; }
@@ -427,11 +426,55 @@
 .ms-calendar .fc-daygrid-event { margin: 3px 6px; border-left-width: 2px; border-radius: 5px; }
 .ms-calendar .fc-daygrid-event .ms-event-body.ms-chip { display: block; padding: 3px 8px; }
 .ms-calendar .fc-timegrid-event .ms-event-body strong { font-size: 12px; font-weight: 650; }
-.ms-calendar .ms-mode-day .fc .fc-timegrid-event-harness { right: 0 !important; width: auto !important; padding: 0 8px; }
 .ms-calendar .ms-mode-day .fc .fc-col-header-cell-cushion { padding: 10px 14px; }
-/* Did Not Attend: the session card turns red all around, with the soft red glow it always had. */
-.ms-calendar .fc-event.is-did-not-attend { border-color: #ef4444 !important; box-shadow: 0 0 0 1px rgba(239, 68, 68, .45), 0 0 18px rgba(239, 68, 68, .32); }
-.ms-calendar .fc-event.is-did-not-attend:hover { box-shadow: 0 0 0 1px rgba(239, 68, 68, .6), 0 0 22px rgba(239, 68, 68, .42); }
+/* The pinned session card (EventBody): stroke and tint of --ms-tone on the whole card. Sessions at the
+   same time stand side by side (slotEventOverlap off). */
+.ms-calendar .fc .fc-event.ms-event { border: 1.5px solid var(--ms-tone) !important; border-radius: 10px; background: color-mix(in srgb, var(--ms-tone) 15%, #0d1322) !important; box-shadow: none; }
+.ms-calendar .fc .fc-event.ms-event:hover { background: color-mix(in srgb, var(--ms-tone) 22%, #0d1322) !important; box-shadow: 0 4px 16px rgba(0, 0, 0, .4); }
+.ms-calendar .fc .fc-event.ms-event.is-did-not-attend { box-shadow: 0 0 0 1px rgba(239, 68, 68, .45), 0 0 18px rgba(239, 68, 68, .32); }
+.ms-calendar .fc-timegrid-event-harness > .ms-event { margin: 1px 2px; }
+.ms-calendar .ms-mode-day .fc-timegrid-event-harness > .ms-event { max-width: 460px; }
+.ms-calendar .fc-timegrid-event-harness:has(.ms-card-menu) { z-index: 60 !important; }
+.ms-calendar .fc-event.ms-event:has(.ms-card-menu) { overflow: visible; }
+.ms-calendar .fc-timegrid-event .fc-event-main { padding: 0; height: 100%; }
+.ms-calendar .ms-card { container-type: size; position: relative; height: 100%; min-height: 0; color: var(--text); }
+.ms-calendar .ms-card-in { display: flex; flex-direction: column; gap: 3px; height: 100%; padding: 8px 10px; overflow: hidden; line-height: 1.3; }
+.ms-calendar .ms-card-top { display: flex; align-items: center; gap: 6px; min-width: 0; padding-right: 26px; font-size: 11.5px; color: var(--text-secondary); white-space: nowrap; }
+.ms-calendar .ms-card-top .ms-event-time { overflow: hidden; text-overflow: ellipsis; }
+.ms-calendar .ms-card-count { flex: none; padding: 0 6px; border-radius: 5px; background: color-mix(in srgb, var(--ms-tone) 26%, transparent); color: var(--text); font-size: 11px; font-weight: 650; }
+.ms-calendar .ms-card-title { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.ms-calendar .fc-timegrid-event .ms-card-title strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font-size: 13px; font-weight: 700; }
+.ms-calendar .ms-merge-badge { flex: none; padding: 1px 6px; border-radius: 5px; background: var(--accent-2); color: #fff; font-size: 10px; font-style: normal; font-weight: 650; }
+.ms-calendar .ms-card .ms-event-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-secondary); font-size: 11.5px; }
+.ms-calendar .ms-seats { display: flex; flex-wrap: nowrap; gap: 4px; min-width: 0; overflow: hidden; }
+.ms-calendar .ms-seats i { flex: none; display: grid; place-items: center; width: 26px; height: 26px; border: 1px dashed color-mix(in srgb, var(--ms-tone) 45%, transparent); border-radius: 50%; color: var(--text); font-size: 10.5px; font-style: normal; font-weight: 700; letter-spacing: .01em; }
+.ms-calendar .ms-seats i.is-taken { border: 1px solid color-mix(in srgb, var(--ms-tone) 60%, transparent); background: color-mix(in srgb, var(--ms-tone) 34%, #131a2c); }
+.ms-calendar .ms-card .ms-seats { margin-top: auto; padding-top: 4px; }
+.ms-calendar .ms-card-menu-button { position: absolute; top: 4px; right: 4px; width: 26px; height: 24px; display: grid; grid-auto-flow: column; place-content: center; gap: 3px; padding: 0; border: 0; border-radius: 6px; background: transparent; }
+.ms-calendar .ms-card-menu-button:hover { background: rgba(255, 255, 255, .1); }
+.ms-calendar .ms-card-menu-button i { width: 3px; height: 3px; border-radius: 50%; background: var(--text-secondary); }
+@container (max-height: 100px) { .ms-calendar .ms-card .ms-event-meta { display: none; } }
+@container (max-height: 74px) { .ms-calendar .ms-card .ms-seats { display: none; } .ms-calendar .ms-card-in { padding: 5px 8px; gap: 1px; } }
+@container (max-height: 42px) { .ms-calendar .ms-card-top { display: none; } .ms-calendar .ms-card-title { padding-right: 26px; } }
+@container (max-width: 160px) { .ms-calendar .ms-event-end { display: none; } }
+@container (max-width: 170px) { .ms-calendar .ms-seats i { width: 22px; height: 22px; font-size: 9.5px; } }
+@container (max-width: 142px) { .ms-calendar .ms-seats i:not(.is-taken), .ms-calendar .ms-card-count { display: none; } .ms-calendar .ms-seats i + i { margin-left: -9px; } }
+@container (max-width: 84px) { .ms-calendar .ms-card-menu-button, .ms-calendar .ms-card .ms-event-meta { display: none; } .ms-calendar .ms-card-in { padding: 6px; } .ms-calendar .ms-card-top { padding-right: 0; font-size: 10.5px; } .ms-calendar .fc-timegrid-event .ms-card-title strong { font-size: 11px; } }
+/* "+2 more": the sessions of the same time that do not fit open in a small window. */
+.ms-calendar .fc .fc-timegrid-col-events:has(.fc-timegrid-more-link) { margin-right: 28px; }
+.ms-calendar .fc .fc-timegrid-more-link { left: auto; right: -27px; width: 24px; display: grid; place-items: center; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--panel-3); color: var(--text-secondary); font-size: 11px; font-weight: 650; box-shadow: none; }
+/* Week: the window opens inside the calendar, never past its right edge. */
+.ms-calendar .ms-mode-week .fc .fc-more-popover { left: auto !important; right: 8px !important; }
+.ms-calendar .fc .fc-more-popover { z-index: 70; border: 1px solid var(--border-strong); border-radius: 12px; background: var(--panel); overflow: hidden; }
+.ms-calendar .fc .fc-more-popover .fc-popover-header { padding: 8px 12px; background: var(--panel-2); color: var(--text); font-size: 12.5px; font-weight: 650; }
+.ms-calendar .fc .fc-more-popover .fc-popover-body { display: grid; gap: 8px; min-width: 250px; padding: 10px; }
+.ms-calendar .fc .fc-more-popover .ms-card { height: 108px; }
+.ms-calendar .fc .fc-daygrid-event.ms-event { margin: 3px 6px; border-radius: 7px; }
+.ms-calendar .fc-daygrid-event .ms-event-body.ms-chip { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; min-width: 0; padding: 4px 7px; color: var(--text); font-size: 11.5px; line-height: 1.35; white-space: normal; }
+.ms-calendar .ms-chip-line { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-secondary); }
+.ms-calendar .ms-chip-line b { color: var(--text); font-weight: 650; }
+.ms-calendar .ms-chip .ms-seats { gap: 2px; }
+.ms-calendar .ms-chip .ms-seats i { width: 19px; height: 19px; font-size: 8.5px; }
 
 
 /* Schedule form (Set Again / create / edit): the native date and time pickers sit on the page's

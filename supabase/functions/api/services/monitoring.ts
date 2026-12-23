@@ -23,7 +23,9 @@ export const INQUIRY_OUTCOMES = ['reached', 'not_interested'];
 const days = (since: string) => `greatest(0, floor(extract(epoch from (now() - ${since})) / 86400))::int`;
 
 /** When the applicant entered its current stage: the stage history, then the older status history. */
-export const STAGE_ENTERED_SQL = (alias: string) => `coalesce(
+// `stage_entered_at` is the day the applicant entered its current stage; the history is the fallback for
+// a row without one.
+export const STAGE_ENTERED_SQL = (alias: string) => `coalesce(${alias}.stage_entered_at,
   (select max(h.changed_at) from applicant_stage_histories h where h.applicant_id = ${alias}.id and h.to_stage = ${alias}.status and h.from_stage is distinct from h.to_stage),
   (select max(sh.created_at) from applicant_status_histories sh where sh.applicant_id = ${alias}.id and sh.to_status = ${alias}.status),
   ${alias}.application_date::timestamptz, ${alias}.created_at)`;

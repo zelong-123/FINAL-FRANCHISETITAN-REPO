@@ -6,15 +6,19 @@ import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-do
 import SectionTabs from '../components/redesign/SectionTabs';
 import { api } from '../lib/api';
 import useRemote from '../lib/useRemote';
+import useLiveRefresh from '../lib/useLiveRefresh';
 import { useAuth } from '../context/AuthContext';
-import { LoadingState, Notice } from '../components/ApiUi';
-import { Button, MetricCard, useDebounced, Pager, StageBar, WaitingChip, WHO_STYLE, usePaged, PANEL_STICKY, usePanelInView } from '../components/redesign/ui';
+import { Notice } from '../components/ApiUi';
+import { Button, MetricCard, Pager, StageBar, WaitingChip, WHO_STYLE, usePaged, PANEL_STICKY, usePanelInView } from '../components/redesign/ui';
 import { FaCalendarDay, FaCircleCheck, FaCircleExclamation, FaRegCircle, FaTriangleExclamation, FaUserClock } from 'react-icons/fa6';
 
 const FLAG = { Overdue: 'text-[#d97706]', Stalled: 'text-[#ef4444]' };
+const days = (n) => `${n} day${n === 1 ? '' : 's'}`;
+// The last list shown, per user: coming back from a record shows it at once while the fresh one loads.
+const lastList = { user: null, data: null };
 
 export default function PipelineApplicants() {
-  const { role } = useAuth();
+  const { role, user } = useAuth();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const location = useLocation();
@@ -27,41 +31,55 @@ export default function PipelineApplicants() {
     else if (location.state?.focusApplicantId) navigate(`/applicants/${location.state.focusApplicantId}`, { replace: true });
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const [query, setQuery] = useState('');
-  const searchQuery = useDebounced(query.trim());
   const [brand, setBrand] = useState('');
   const [waiting, setWaiting] = useState('');
   const [flag, setFlag] = useState('');
   const [picked, setPicked] = useState(null);
-  const { data, loading, error } = useRemote(() => api.get('/pipeline/applicants', { stage, q: searchQuery || undefined, brand: brand || undefined, waiting: waiting || undefined, flag: flag || undefined }).then((r) => r.data),
-    [stage, searchQuery, brand, waiting, flag]);
-  const rows = data?.rows ?? [];
-  const brands = useMemo(() => [...new Map(rows.filter((r) => r.brand_id).map((r) => [r.brand_id, r.brand])).entries()], [rows]);
+  // Every applicant comes in one answer, so the stage tabs, the filters and the search switch at once here.
+  const remote = useRemote(() => api.get('/pipeline/applicants', { stage: 'everything' }).then((r) => { lastList.user = user?.id; lastList.data = r.data; return r.data; }), [user?.id]);
+  const { error } = remote;
+  const data = remote.data ?? (lastList.user === user?.id ? lastList.data : null);
+  const loading = remote.loading && !data;
+  useLiveRefresh(() => remote.reload({ silent: true }));
+  const everyone = useMemo(() => data?.rows ?? [], [data]);
+  const brands = useMemo(() => [...new Map(everyone.filter((r) => r.brand_id).map((r) => [String(r.brand_id), r.brand])).entries()].sort((a, b) => a[1].localeCompare(b[1])), [everyone]);
+  // The search and the brand narrow the cards and the tab counts too; the stage, "Waiting on" and "Follow-up" only the table.
+  const base = useMemo(() => {
+    const text = query.trim().toLowerCase();
+    return everyone.filter((r) => (!brand || String(r.brand_id) === brand) && (!text || [r.name, r.code, r.phone, r.email].some((v) => String(v ?? '').toLowerCase().includes(text))));
+  }, [everyone, query, brand]);
+  // Active franchisees live in the Franchisees view; "All" is everyone still in the pipeline.
+  const rows = useMemo(() => base.filter((r) => (stage === 'all' ? r.stage !== 'active' : r.stage === stage)
+    && (!waiting || r.waiting_on === waiting) && (!flag || (r.flag ?? '').toLowerCase() === flag)), [base, stage, waiting, flag]);
+  const countOf = (key) => base.filter((r) => (key === 'all' ? r.stage !== 'active' : r.stage === key)).length;
   // The side panel stays hidden until a row is picked; Esc or × hides it again.
   const paged = usePaged(rows, `${stage}|${query}|${brand}|${waiting}|${flag}`);
   const selected = rows.find((r) => r.id === picked) ?? null;
   useEffect(() => { const onKey = (e) => { if (e.key === 'Escape') setPicked(null); }; window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey); }, []);
-  const q = data?.queues;
+  const me = role === 'admin' ? 'Admin' : 'Sales';
+  const q = data?.queues && { ...data.queues, me, waiting_on_me: base.filter((r) => r.waiting_on === me).length, overdue: base.filter((r) => r.flag === 'Overdue').length, stalled: base.filter((r) => r.flag === 'Stalled').length };
   // Sales only sees their own applicants: no Sales column. Next action shows in the side panel.
   const showSales = role !== 'sales';
-  const cols = showSales ? 'grid-cols-[minmax(0,2.2fr)_minmax(0,.8fr)_minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,1.2fr)]' : 'grid-cols-[minmax(0,2.4fr)_minmax(0,.9fr)_minmax(0,1.6fr)_minmax(0,1.1fr)]';
+  const cols = showSales ? 'grid-cols-[minmax(0,2fr)_minmax(0,2fr)_minmax(0,.9fr)_minmax(0,1.1fr)]' : 'grid-cols-[minmax(0,2fr)_minmax(0,2fr)_minmax(0,1fr)]';
   const setStage = (s) => setParams(s === 'all' ? {} : { stage: s });
   const setView = (v) => { setPicked(null); setParams(v === 'board' ? { view: 'board' } : {}); };
 
   const queues = q ? [
     { icon: FaUserClock, label: `Waiting on me (${q.me})`, count: q.waiting_on_me, hint: q.me === 'Admin' ? 'Stages to review, branches to create' : 'Stages to fill in and submit', color: '#6366f1', on: waiting === q.me, pick: () => setWaiting(waiting === q.me ? '' : q.me) },
-    { icon: FaTriangleExclamation, label: 'Overdue', count: q.overdue, hint: `${data.thresholds.overdue_days}+ days without a Sales update`, color: '#d97706', on: flag === 'overdue', pick: () => setFlag(flag === 'overdue' ? '' : 'overdue') },
-    { icon: FaCircleExclamation, label: 'Stalled', count: q.stalled, hint: `${data.thresholds.stalled_days}+ days: needs Admin`, color: '#ef4444', on: flag === 'stalled', pick: () => setFlag(flag === 'stalled' ? '' : 'stalled') },
+    { icon: FaTriangleExclamation, label: 'Overdue', count: q.overdue, hint: `${data.thresholds.overdue_days}+ days in the same stage without a contact`, color: '#d97706', on: flag === 'overdue', pick: () => setFlag(flag === 'overdue' ? '' : 'overdue') },
+    { icon: FaCircleExclamation, label: 'Stalled', count: q.stalled, hint: `${data.thresholds.stalled_days}+ days in the same stage without a contact: needs Admin`, color: '#ef4444', on: flag === 'stalled', pick: () => setFlag(flag === 'stalled' ? '' : 'stalled') },
     { icon: FaCalendarDay, label: 'Sessions today', count: q.sessions_today, hint: q.sessions_list || 'None booked today', color: '#0ea5e9', on: false, pick: () => navigate('/activities') },
   ] : [];
 
   return (
-    <div className="page-container w-full max-w-[1680px] mx-auto box-border px-[clamp(6px,0.7vw,12px)] pt-[4px] pb-[24px] flex flex-col gap-[18px]">
+    <div className="page-container w-full max-w-[1680px] mx-auto box-border px-[14px] min-[861px]:pl-[34px] min-[861px]:pr-[20px] pt-[4px] pb-[24px] flex flex-col gap-[18px]">
       <div className="flex flex-col gap-[6px]">
         <h1 className="m-0 text-[26px] leading-tight font-extrabold text-text uppercase tracking-[.02em]">{board ? 'Stage board' : 'Applicant monitoring'}</h1>
         <SectionTabs set="applicants" />
       </div>
 
       <section aria-label="Applicant summary" className="flex flex-wrap items-center gap-[10px]">
+        {!q && Array.from({ length: 4 }, (_, i) => <span key={i} className="ui-skeleton w-[190px] h-[58px] rounded-metric" />)}
         {queues.map((x) => <MetricCard quiet key={x.label} icon={x.icon} label={x.label} count={x.count} color={x.color} hint={x.hint} on={x.on} onClick={x.pick} />)}
         <div className="ml-auto inline-flex p-[2px] rounded-[6px] border border-line bg-panel" role="group" aria-label="Layout">
           {[['list', 'List'], ['board', 'Board']].map(([k, l]) => {
@@ -72,12 +90,13 @@ export default function PipelineApplicants() {
       </section>
 
       {!board && <div className="flex gap-[6px] flex-wrap border-b border-line pb-[10px]" role="tablist" aria-label="Stages">
-        {[{ key: 'all', short: 'All' }, ...(data?.stages ?? [])].map((s) => {
+        {!data && Array.from({ length: 6 }, (_, i) => <span key={i} className="ui-skeleton w-[118px] h-[36px]" />)}
+        {data && [{ key: 'all', short: 'All' }, ...data.stages].map((s) => {
           const on = stage === s.key;
           return (
             <button key={s.key} type="button" role="tab" aria-selected={on} onClick={() => setStage(s.key)}
               className={`min-h-[36px] px-3 rounded-[6px] border text-[12.5px] font-semibold cursor-pointer inline-flex items-center gap-2 ${on ? 'border-[#6366f1] bg-surface-strong text-text' : 'border-line text-muted bg-transparent'}`}>
-              {s.number ? `${s.number}. ` : ''}{s.short}<span className="min-w-[22px] px-[7px] py-[1px] rounded-[6px] bg-surface-subtle text-text-secondary text-[11px]">{data?.counts?.[s.key] ?? 0}</span>
+              {s.number ? `${s.number}. ` : ''}{s.short}<span className="min-w-[22px] px-[7px] py-[1px] rounded-[6px] bg-surface-subtle text-text-secondary text-[11px]">{countOf(s.key)}</span>
             </button>
           );
         })}
@@ -104,10 +123,10 @@ export default function PipelineApplicants() {
         <div className="flex-[999_1_640px] min-w-0 border border-line rounded-[8px] bg-panel overflow-x-auto">
           <div className="min-w-[620px]">
             <div className={`grid ${cols} gap-x-8 px-5 py-3 border-b border-line text-[11px] font-bold tracking-[.08em] uppercase text-muted`}>
-              <span>Applicant</span><span>Days</span><span>Stage</span><span>Waiting on</span>{showSales && <span>Sales</span>}
+              <span>Applicant</span><span>Stage</span><span>Waiting on</span>{showSales && <span>Sales</span>}
             </div>
-            {loading && !data ? <LoadingState label="Loading applicants…" /> : rows.length === 0 ? (
-              <div className="p-6 text-[14px] text-muted">No applicants here. New applicants appear when Admin creates them from endorsed inquiries.</div>
+            {loading ? <SkeletonRows cols={cols} showSales={showSales} /> : rows.length === 0 ? (
+              <div className="p-6 text-[14px] text-muted">{query || brand || waiting || flag ? 'No applicant matches these filters.' : 'No applicants here. New applicants appear when Admin creates them from endorsed inquiries.'}</div>
             ) : paged.slice.map((r) => {
               const on = selected?.id === r.id;
               return (
@@ -115,8 +134,11 @@ export default function PipelineApplicants() {
                   className={`w-full text-left grid ${cols} gap-x-8 items-center px-5 py-[14px] border-0 border-b border-line cursor-pointer text-text ${on ? 'bg-surface-strong' : 'bg-transparent hover:bg-hover'}`}
                   style={{ borderLeft: `3px solid ${on ? '#6366f1' : 'transparent'}` }}>
                   <span className="flex flex-col gap-[2px] min-w-0"><span className="text-[15px] font-bold truncate">{r.name}</span><span className="text-[12.5px] text-muted">{r.code} · {r.brand ?? 'No brand yet'}</span></span>
-                  <span className="flex flex-col gap-[2px]"><span className="text-[14.5px] font-bold text-text">{r.days_in_stage} d</span>{r.flag && <span className={`text-[10.5px] font-semibold tracking-[.04em] uppercase ${FLAG[r.flag]}`}>{r.flag}</span>}</span>
-                  <span className="flex flex-col gap-[5px] max-w-[190px]"><span className="text-[13px] font-semibold text-text-secondary">{r.stage_number ? `${r.stage_number}. ` : ''}{r.stage_short}</span><StageBar index={r.stage_index} height={4} /></span>
+                  <span className="flex flex-col gap-[6px] min-w-0 max-w-[270px]">
+                    <span className="flex items-baseline gap-2"><span className="text-[13px] font-semibold text-text-secondary truncate">{r.stage_number ? `${r.stage_number}. ` : ''}{r.stage_short}</span>{r.flag && <span className={`flex-none text-[12px] font-semibold ${FLAG[r.flag]}`}>{r.flag}</span>}</span>
+                    <StageBar index={r.stage_index} height={4} />
+                    <span className="text-[12px] text-muted tabular-nums">{days(r.days_in_stage)} in stage / {days(r.days_as_applicant)} as applicant</span>
+                  </span>
                   <span><WaitingChip who={r.waiting_on} size="text-[14px]" /></span>
                   {showSales && <span className="text-[13.5px] text-muted">{r.sales ?? 'Unassigned'}</span>}
                 </button>
@@ -141,6 +163,18 @@ export default function PipelineApplicants() {
   );
 }
 
+const SkeletonRows = ({ cols, showSales }) => (
+  <div role="status" aria-label="Loading applicants">
+    {Array.from({ length: 8 }, (_, i) => (
+      <div key={i} className={`grid ${cols} gap-x-8 items-center px-5 py-[14px] min-h-[76px] border-b border-line`}>
+        <span className="flex flex-col gap-[8px]"><span className="ui-skeleton h-[14px] w-[62%]" /><span className="ui-skeleton h-[10px] w-[44%]" /></span>
+        <span className="flex flex-col gap-[8px] max-w-[270px]"><span className="ui-skeleton h-[12px] w-[50%]" /><span className="ui-skeleton h-[4px] w-full" /><span className="ui-skeleton h-[10px] w-[80%]" /></span>
+        <span className="ui-skeleton h-[13px] w-[60px]" />{showSales && <span className="ui-skeleton h-[12px] w-[70%]" />}
+      </div>
+    ))}
+  </div>
+);
+
 // Stage board (canvas "Applicants — stage board"): one column per stage 2–7. Cards are read-only
 // and open the record; a card moves only when Admin verifies its stage.
 const GOALS = {
@@ -154,7 +188,13 @@ const GOALS = {
 const WHO_CHIP = { Admin: WHO_STYLE.Admin, Sales: WHO_STYLE.Sales, Marketing: WHO_STYLE.Marketing, Applicant: WHO_STYLE.Applicant };
 
 function StageBoard({ data, rows, loading, onOpen }) {
-  if (loading && !data) return <LoadingState label="Loading the stage board…" />;
+  if (loading) {
+    return (
+      <div role="status" aria-label="Loading the stage board" className="grid gap-3 grid-cols-2 lg:grid-cols-6">
+        {Array.from({ length: 6 }, (_, i) => <div key={i} className="flex flex-col gap-[10px] p-3 border border-line rounded-[8px] min-h-[260px]"><span className="ui-skeleton h-[14px] w-[70%]" /><span className="ui-skeleton h-[84px]" /><span className="ui-skeleton h-[84px]" /></div>)}
+      </div>
+    );
+  }
   const cols = (data?.stages ?? []).filter((s) => s.key !== 'active');
   return (
     <div className="overflow-x-auto pb-[6px]">
@@ -175,7 +215,7 @@ function StageBoard({ data, rows, loading, onOpen }) {
                   <button key={c.id} type="button" onClick={() => onOpen(c.id)}
                     className="text-left flex flex-col gap-[6px] p-[11px_12px] rounded-[6px] border border-line bg-panel cursor-pointer hover:bg-hover text-text"
                     style={{ borderLeft: `3px solid ${edge}` }}>
-                    <span className="flex justify-between gap-[6px]"><span className="text-[13.5px] font-bold">{c.name}</span><span className="text-[11px] text-muted whitespace-nowrap">{c.days_in_stage} d</span></span>
+                    <span className="flex justify-between gap-[6px]"><span className="text-[13.5px] font-bold">{c.name}</span><span className="text-[11px] text-muted whitespace-nowrap" title={`${days(c.days_in_stage)} in stage / ${days(c.days_as_applicant)} as applicant`}>{c.days_in_stage} d</span></span>
                     <span className="text-[11.5px] text-muted">{c.brand ?? 'No brand yet'} · {c.sales ?? 'Unassigned'}</span>
                     <span className="text-[12px] text-text">{c.next_action}</span>
                     <span className="flex gap-[6px] flex-wrap">
@@ -217,11 +257,11 @@ function SidePanel({ row, role, onOpen, onClose }) {
         <div className="flex flex-col gap-[10px]">
           <span className="flex justify-between items-baseline gap-2">
             <b className="text-[14.5px] text-text">{row.stage_number ? `Stage ${row.stage_number} of ${total} · ` : ''}{row.stage_short}</b>
-            <span className="text-[12px] font-semibold text-muted">{row.days_in_stage}d in stage</span>
           </span>
           <span className="grid grid-cols-7 gap-[6px]" aria-label={`Stage ${Math.min(at + 1, total)} of ${total}`}>
             {Array.from({ length: total }, (_, i) => <span key={i} className="h-[6px] rounded-full" style={{ background: i < at ? '#34d399' : i === at ? '#6366f1' : 'var(--border)' }} />)}
           </span>
+          <span className="text-[12.5px] text-muted tabular-nums">{days(row.days_in_stage)} in stage / {days(row.days_as_applicant)} as applicant</span>
         </div>
         {row.checklist.length > 0 && (
           <div className="flex flex-col gap-[10px]">

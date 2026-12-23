@@ -18,8 +18,8 @@ import { followUpSettings } from '../services/followUp.ts';
 import { readLocation, formatLocation, branchNameFromSite } from '../services/psgc.ts';
 import { inviteAccount, inviteDelivery } from '../services/accounts.ts';
 import {
-  checklist, enterStage, latestActivity, latestSigned, REVIEWED_STAGES, sessionActions, sessionStatus, reviewFiles, reviewStage, SITE_PHOTOS, SITE_TYPES, siteState, STAGE_INFO, STAGES,
-  stageOf, submissionOf, submitStage, unopened, waitingOn, type Stage,
+  checklist, enterStage, latestActivity, latestSigned, preload, REVIEWED_STAGES, sessionActions, sessionStatus, reviewFiles, reviewStage, SITE_PHOTOS, SITE_TYPES, siteState, STAGE_INFO, STAGES,
+  stageOf, submissionOf, submitStage, unopened, waitingOn, type Preload, type Stage,
 } from '../services/redesign/stages.ts';
 import { KIND_LABEL, preview, storeSigned } from '../services/redesign/documents.ts';
 import { maskEmail, newToken, sendEmail } from '../services/redesign/mailer.ts';
@@ -39,32 +39,29 @@ const editable = (a: Row) => {
 };
 const daysSince = (d: unknown) => (d ? Math.max(0, Math.floor((Date.now() - new Date(d as string).getTime()) / 86_400_000)) : 0);
 
-/** Each applicant's summary takes a few small queries; run them a few at a time (the pool has 4 connections)
- * instead of one after another, so the list loads in a fraction of the time. */
-const SUMMARY_CONCURRENCY = 4;
-async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
-  const out: R[] = new Array(items.length);
-  let next = 0;
-  const worker = async () => { while (next < items.length) { const i = next++; out[i] = await fn(items[i]); } };
-  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
-  return out;
+/** Many applicants at once: everything their rows need is loaded first in a handful of queries. */
+async function summaries(db: Db, rows: Row[], thresholds: Row): Promise<Row[]> {
+  if (!rows.length) return [];
+  const pre = await preload(db, rows);
+  return Promise.all(rows.map((a) => summary(db, a, thresholds, pre)));
 }
 
-/** The row shown in the list and the side panel. */
-async function summary(db: Db, a: Row, thresholds: Row): Promise<Row> {
+/** The row shown in the list and the side panel. Overdue and Stalled count the days in the current
+ * stage; a contact logged in that stage starts the count again (services/followUp.ts, same clock). */
+async function summary(db: Db, a: Row, thresholds: Row, pre?: Preload): Promise<Row> {
   const stage = stageOf(a);
-  const items = await checklist(db, a, stage);
-  const wait = await waitingOn(db, a, items);
-  const [last] = await db.query(`select max(contacted_at) as at from follow_ups where followable_type = 'applicant' and followable_id = $1`, [a.id]);
-  const lastUpdate = last?.at ?? a.stage_entered_at ?? a.created_at;
-  const idle = daysSince(lastUpdate);
+  const items = await checklist(db, a, stage, pre);
+  const wait = await waitingOn(db, a, items, pre);
+  const contact = pre ? pre.contact.get(Number(a.id)) : (await db.query(`select max(contacted_at) as at from follow_ups where followable_type = 'applicant' and followable_id = $1`, [a.id]))[0]?.at;
+  const entered = a.stage_entered_at ?? a.created_at;
+  const idle = Math.min(daysSince(entered), contact ? daysSince(contact) : Infinity);
   const flag = ['active', 'activation'].includes(stage) || a.archived_at ? null
     : idle >= thresholds.stalled_days ? 'Stalled' : idle >= thresholds.overdue_days ? 'Overdue' : null;
-  const sub = REVIEWED_STAGES.includes(stage) ? await submissionOf(db, a.id, stage) : null;
+  const sub = REVIEWED_STAGES.includes(stage) ? await submissionOf(db, a.id, stage, pre) : null;
   return {
     id: a.id, code: a.applicant_code, name: a.full_name, email: a.email, phone: a.phone, brand: a.brand_name ?? null, brand_id: a.preferred_brand_id,
     sales: a.sales_name ?? null, sales_id: a.assigned_sales_user_id, stage, stage_label: STAGE_INFO[stage].label, stage_short: STAGE_INFO[stage].short,
-    stage_number: STAGE_INFO[stage].number, stage_index: STAGES.indexOf(stage), days_in_stage: daysSince(a.stage_entered_at ?? a.created_at),
+    stage_number: STAGE_INFO[stage].number, stage_index: STAGES.indexOf(stage), days_in_stage: daysSince(entered), days_as_applicant: daysSince(a.created_at),
     waiting_on: wait.who, next_action: wait.next, flag, idle_days: idle, submission: sub ? { state: sub.state, remarks: sub.remarks } : null,
     checklist: items, closed: Boolean(a.archived_at) || a.status === 'rejected',
   };
@@ -84,7 +81,7 @@ redesignRoutes.get('/pipeline/applicants', staff, async (c) => {
   if (q.q) { params.push(`%${String(q.q).trim()}%`); where.push(`(a.full_name ilike $${params.length} or a.applicant_code ilike $${params.length} or a.email ilike $${params.length} or a.phone ilike $${params.length})`); }
   const rows = await db.query(`${LIST_SQL} where ${where.join(' and ')} order by a.stage_entered_at asc nulls last, a.id`, params);
   const thresholds = await followUpSettings(db);
-  const all = await mapLimit(rows, SUMMARY_CONCURRENCY, (a) => summary(db, a, thresholds));
+  const all = await summaries(db, rows, thresholds);
   // Active franchisees live in the Franchisees view; "All" is everyone still in the pipeline.
   const counts: Row = { all: all.filter((r) => r.stage !== 'active').length };
   for (const s of STAGES) counts[s] = all.filter((r) => r.stage === s).length;
@@ -95,8 +92,9 @@ redesignRoutes.get('/pipeline/applicants', staff, async (c) => {
      from activity_schedules where (starts_at at time zone 'Asia/Manila')::date = $1::date and status in ('pending', 'confirmed') ${roleName(c) === 'sales' ? 'and assigned_to_user_id = $2' : ''}`,
     roleName(c) === 'sales' ? [today, c.get('user').id] : [today],
   );
+  // `everything` (Applicant monitoring): every row, so the page switches its stage tabs by itself.
   let list = all;
-  list = q.stage && q.stage !== 'all' ? list.filter((r) => r.stage === q.stage) : list.filter((r) => r.stage !== 'active');
+  if (q.stage !== 'everything') list = q.stage && q.stage !== 'all' ? list.filter((r) => r.stage === q.stage) : list.filter((r) => r.stage !== 'active');
   if (q.waiting) list = list.filter((r) => (r.waiting_on ?? '').toLowerCase() === String(q.waiting).toLowerCase());
   if (q.flag) list = list.filter((r) => (r.flag ?? '').toLowerCase() === String(q.flag).toLowerCase());
   if (q.queue === 'me') list = list.filter((r) => r.waiting_on === me);
@@ -465,7 +463,7 @@ redesignRoutes.get('/pipeline/nav-counts', role('admin', 'sales', 'marketing'), 
     const rows = await db.query(`${LIST_SQL} where a.archived_at is null and a.status <> 'rejected' and coalesce(a.stage, '') <> 'active' ${mine}`, params);
     const thresholds = await followUpSettings(db);
     const mine2 = who === 'admin' ? 'Admin' : 'Sales';
-    counts.applicants = (await mapLimit(rows, SUMMARY_CONCURRENCY, (a) => summary(db, a, thresholds))).filter((r) => r.waiting_on === mine2).length;
+    counts.applicants = (await summaries(db, rows, thresholds)).filter((r) => r.waiting_on === mine2).length;
     counts.activities = (await sessionRows(c)).filter((r) => ['Needs log', 'Log overdue'].includes(r.live_status)
       || (who === 'admin' && ['Waiting for Admin', 'Awaiting approval'].includes(r.live_status))).length;
   }

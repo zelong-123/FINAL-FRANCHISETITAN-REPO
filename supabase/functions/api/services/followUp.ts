@@ -2,7 +2,7 @@
 // sort, the applicant detail and the dashboards all agree.
 //
 // The timer starts at the latest of: entering the current stage, the last Sales action on the applicant
-// (any action record by a Sales user, or an activity a Sales user scheduled/requested), and it is paused
+// (a contact it logged, any action record, or an activity it scheduled or requested), and it is paused
 // for the latest hold. Then, in order:
 //   closed (archived, Approved, Active Franchisee, Rejected) -> no state
 //   on hold (until a future date)                            -> 'on_hold'
@@ -71,6 +71,7 @@ export function followUpJoin(a: string): string {
             ${STAGE_ENTERED_SQL(a)} as entered_at,
             greatest(
               (select max(h.changed_at) from applicant_stage_histories h where h.applicant_id = ${a}.id and h.actor_role = 'sales'),
+              (select max(f.contacted_at) from follow_ups f where f.followable_type = 'applicant' and f.followable_id = ${a}.id and f.actor_role = 'sales'),
               (select max(s.created_at) from activity_schedules s join users su on su.id = s.scheduled_by_user_id join roles sr on sr.id = su.role_id
                 where s.applicant_id = ${a}.id and sr.name = 'sales')
             ) as sales_at,

@@ -29,6 +29,7 @@ async function applicant(daysInStage: number, status = 'scheduled', extra: Recor
   const [a] = await q(`insert into applicants (${keys.join(', ')}) values (${keys.map((_, i) => `$${i + 1}`).join(', ')}) returning id`, Object.values(cols));
   await q(`insert into applicant_stage_histories (applicant_id, from_stage, to_stage, changed_by_user_id, changed_at, actor_role) values ($1, 'converted', $2, $3, $4, 'admin')`,
     [a.id, status, adminUser.id, ago(daysInStage)]);
+  await q(`update applicants set stage_entered_at = $2 where id = $1`, [a.id, ago(daysInStage)]);
   return Number(a.id);
 }
 const salesAction = (id: number, daysAgo: number) =>
@@ -222,6 +223,7 @@ test('Send reminder: Admin only, Overdue/Stalled only, 1 per applicant per 24h, 
     select id, status, status, $2, now() + interval '1 second', 'sales', 'assessment_saved' from applicants where id = $1`, [bySales, salesUser.id]);
   assert.deepEqual([(await state(bySales)).state, (await state(bySales)).reminded], [null, false], 'a Sales update ends it');
   await q(`insert into applicant_stage_histories (applicant_id, from_stage, to_stage, changed_by_user_id, changed_at, actor_role) values ($1, 'converted', 'scheduled', $2, now() + interval '1 second', 'admin')`, [id, adminUser.id]);
+  await q(`update applicants set stage_entered_at = now() + interval '1 second' where id = $1`, [id]);
   assert.equal((await state(id)).reminded, false, 'a stage change ends it');
 
   // After 24 hours another reminder may be sent.
