@@ -63,7 +63,7 @@ test('one applicant from inquiry to Active Franchisee — every wrong step is bl
   const inquiry = okay('create inquiry', await call('POST', '/inquiries', { token: marketing, body: lead }), 201).data;
   blocked('duplicate phone without a reason', await call('POST', '/inquiries', { token: marketing, body: { ...lead, first_name: 'Demo2' } }), 409);
   blocked('follow-up with too-short notes', await call('POST', `/inquiries/${inquiry.id}/follow-ups`, { token: marketing, body: { channel: 'call', outcome: 'reached', notes: 'ok' } }));
-  assert.equal(okay('follow-up', await call('POST', `/inquiries/${inquiry.id}/follow-ups`, { token: marketing, body: { channel: 'call', outcome: 'reached', notes: 'Sent the brochure and price list.' } }), 201).data.inquiry.status, 'contacted');
+  assert.equal(okay('follow-up', await call('POST', `/inquiries/${inquiry.id}/follow-ups`, { token: marketing, body: { channel: 'call', outcome: 'reached', notes: 'Sent the brochure and price list.' } }), 201).data.inquiry.status, 'new');
   okay('endorse', await call('POST', `/inquiries/${inquiry.id}/endorse`, { token: marketing, body: {} }));
 
   // ---- Conversion (Admin) ----

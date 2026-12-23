@@ -304,6 +304,7 @@ export default function AdminSettings() {
                 <td className="text-muted">
                   {item.detail || '—'}
                   {item.badge ? ` · ${item.badge}` : ''}
+                  {tab === 'inquiries' && item.reason && <div className="mt-1 text-[12px] text-text-secondary">Reason: {item.reason}</div>}
                   {tab === 'users' && (
                     <div className="mt-1 text-[12px] leading-[1.5]">
                       <span className={item.status === 'suspended' ? 'text-danger-text font-[650]' : 'text-warning-text font-[650]'}>

@@ -53,10 +53,10 @@ export async function seedRedesignDemo(db: Db, api: Api, { tokenFor, origin = 'h
   const joy = await form('Joy', 'Navarro', 'La Pasta', 'Santa Rosa City', 'Balibago', 'Viber', '09171230003');
   await call('POST', `/inquiries/${joy}/follow-ups`, marketing, { channel: 'viber', outcome: 'reached', notes: 'Interested; asked about the orientation schedule.', contacted_at: new Date(Date.now() - 86_400_000).toISOString() });
   const paolo = await form('Paolo', 'Reyes', 'Daily Dash', 'Imus City', 'Anabu', 'Facebook', '09171230004');
-  await call('POST', `/inquiries/${paolo}/follow-ups`, marketing, { channel: 'call', outcome: 'no_answer', notes: 'No answer; will try Viber tomorrow.', contacted_at: new Date(Date.now() - 3 * 3600_000).toISOString() });
+  await call('POST', `/inquiries/${paolo}/follow-ups`, marketing, { channel: 'call', outcome: 'not_interested', notes: 'Chose another franchise for now.', contacted_at: new Date(Date.now() - 3 * 3600_000).toISOString() });
   const ana = await form('Ana', 'Lim', 'Kkopi', 'Dasmariñas City', 'Salitran', 'Referral', '09171230005');
-  await call('POST', `/inquiries/${ana}/follow-ups`, marketing, { channel: 'viber', outcome: 'reached', notes: 'Ready to attend; endorsing to Sales.', contacted_at: new Date(Date.now() - 2 * 86_400_000).toISOString() });
-  await call('POST', `/inquiries/${ana}/endorse`, marketing, { flow: 'redesign', endorsed_to_user_id: salesUser.id });
+  await call('POST', `/inquiries/${ana}/follow-ups`, marketing, { channel: 'viber', outcome: 'reached', notes: 'Ready to attend the orientation; endorsing to Admin.', contacted_at: new Date(Date.now() - 2 * 86_400_000).toISOString() });
+  await call('POST', `/inquiries/${ana}/endorse`, marketing, { flow: 'redesign' });
 
   // Applicants, each walked to its stage through the API.
   const channels = ['Facebook', 'Viber', 'Referral', 'Walk-in', 'Email'];
@@ -64,7 +64,7 @@ export async function seedRedesignDemo(db: Db, api: Api, { tokenFor, origin = 'h
   const applicant = async (first: string, last: string, brandName: string, city: string, barangay: string, mobile: string) => {
     const id = await form(first, last, brandName, city, barangay, channels[next++ % channels.length], mobile);
     await call('POST', `/inquiries/${id}/follow-ups`, marketing, { channel: 'call', outcome: 'reached', notes: 'Talked about the franchise packages.', contacted_at: new Date(Date.now() - 10 * 86_400_000).toISOString() });
-    await call('POST', `/inquiries/${id}/endorse`, marketing, { flow: 'redesign', endorsed_to_user_id: salesUser.id });
+    await call('POST', `/inquiries/${id}/endorse`, marketing, { flow: 'redesign' });
     const made = await call('POST', `/inquiries/${id}/convert`, admin, { flow: 'redesign', assigned_sales_user_id: salesUser.id });
     return { id: Number(made.data.id), email: `${first}.${last}@example.com`.toLowerCase(), brandId: await brand(brandName), loc: await place(city, barangay, 'Ground floor near the main entrance') };
   };

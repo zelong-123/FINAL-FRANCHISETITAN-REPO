@@ -60,11 +60,13 @@ test('public form: validated, duplicate-safe, confirmation emailed', async () =>
 });
 
 test('endorse needs a logged contact; Admin creates the applicant at Orientation', async () => {
-  const early = await call('POST', `/inquiries/${inquiryId}/endorse`, { token: marketing, body: { flow: 'redesign', endorsed_to_user_id: salesUser.id } });
+  const early = await call('POST', `/inquiries/${inquiryId}/endorse`, { token: marketing, body: { flow: 'redesign' } });
   assert.equal(early.status, 422, JSON.stringify(early.json));
   const logged = await call('POST', `/inquiries/${inquiryId}/follow-ups`, { token: marketing, body: { channel: 'viber', outcome: 'reached', notes: 'Invited to the orientation; he is interested.', contacted_at: new Date(Date.now() - 3600_000).toISOString() } });
   assert.ok([200, 201].includes(logged.status), JSON.stringify(logged.json));
-  const endorsed = await call('POST', `/inquiries/${inquiryId}/endorse`, { token: marketing, body: { flow: 'redesign', endorsed_to_user_id: salesUser.id } });
+  const toSales = await call('POST', `/inquiries/${inquiryId}/endorse`, { token: marketing, body: { flow: 'redesign', endorsed_to_user_id: salesUser.id } });
+  assert.equal(toSales.status, 422, 'Marketing cannot assign a Sales user');
+  const endorsed = await call('POST', `/inquiries/${inquiryId}/endorse`, { token: marketing, body: { flow: 'redesign' } });
   assert.equal(endorsed.status, 200, JSON.stringify(endorsed.json));
   const made = await call('POST', `/inquiries/${inquiryId}/convert`, { token: admin, body: { flow: 'redesign', assigned_sales_user_id: salesUser.id } });
   assert.equal(made.status, 201, JSON.stringify(made.json));
@@ -327,11 +329,11 @@ test('walk-in: saved, the visit logged as the contact (no notes, no next date), 
   const made = await call('POST', '/inquiries', { token: marketing, body: { lead_name: 'Rico Walkin', first_name: 'Rico', last_name: 'Walkin', phone: '09175550999', source: 'walk_in', preferred_brand_id: brand.id } });
   assert.equal(made.status, 201, JSON.stringify(made.json));
   const id = made.json.data.id;
-  const bare = await call('POST', `/inquiries/${id}/follow-ups`, { token: marketing, body: { channel: 'in_person', outcome: 'rescheduled', notes: '', contact_log: true, next_follow_up_at: '2099-01-01T09:00:00+08:00' } });
+  const bare = await call('POST', `/inquiries/${id}/follow-ups`, { token: marketing, body: { channel: 'in_person', outcome: 'reached', notes: '', contact_log: true, next_follow_up_at: '2099-01-01T09:00:00+08:00' } });
   assert.equal(bare.status, 201, JSON.stringify(bare.json));
   const [fu] = await q(`select notes, next_follow_up_at from follow_ups where followable_type = 'inquiry' and followable_id = $1`, [id]);
   assert.equal(fu.next_follow_up_at, null, 'a contact log never stores a future follow-up');
-  const endorsed = await call('POST', `/inquiries/${id}/endorse`, { token: marketing, body: { flow: 'redesign', endorsed_to_user_id: salesUser.id } });
+  const endorsed = await call('POST', `/inquiries/${id}/endorse`, { token: marketing, body: { flow: 'redesign' } });
   assert.equal(endorsed.status, 200, JSON.stringify(endorsed.json));
   assert.equal((await q(`select status from franchise_inquiries where id = $1`, [id]))[0].status, 'endorsed');
 });

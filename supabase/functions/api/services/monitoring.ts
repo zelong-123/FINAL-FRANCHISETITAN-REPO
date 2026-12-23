@@ -8,7 +8,7 @@ import { notifyUser } from './notifications.ts';
 export const OVERDUE_DAYS = {
   default: 7,
   applicant: { converted: 7, qualified: 7, scheduled: 7, loi_submitted: 7, payment_submitted: 7, for_approval: 7, approved: 7 } as Record<string, number>,
-  inquiry: { new: 7, contacted: 7, endorsed: 7 } as Record<string, number>,
+  inquiry: { new: 7, endorsed: 7 } as Record<string, number>,
 };
 /** Closed stages are never Overdue. */
 const CLOSED_APPLICANT = ['active_franchisee', 'rejected'];
@@ -16,6 +16,9 @@ const CLOSED_INQUIRY = ['converted', 'rejected', 'closed'];
 
 export const FOLLOW_UP_CHANNELS: Record<string, string> = { call: 'Call', text: 'Text', viber: 'Viber', email: 'Email', in_person: 'In person', other: 'Other' };
 export const FOLLOW_UP_OUTCOMES: Record<string, string> = { reached: 'Reached', no_answer: 'No answer', rescheduled: 'Rescheduled', not_interested: 'Not interested' };
+
+/** An inquiry's contact log takes two outcomes only (Dec 2026); an applicant's keeps all four. */
+export const INQUIRY_OUTCOMES = ['reached', 'not_interested'];
 
 const days = (since: string) => `greatest(0, floor(extract(epoch from (now() - ${since})) / 86400))::int`;
 
@@ -68,6 +71,7 @@ export async function createFollowUp(db: Db, type: 'inquiry' | 'applicant', id: 
   const channel = String(input.channel ?? '');
   if (!FOLLOW_UP_CHANNELS[channel]) fail('channel', 'Choose how the person was contacted.');
   const outcome = String(input.outcome ?? '');
+  if (type === 'inquiry' && !INQUIRY_OUTCOMES.includes(outcome)) fail('outcome', 'Choose the outcome: Reached or Not interested.');
   if (!FOLLOW_UP_OUTCOMES[outcome]) fail('outcome', 'Choose the outcome: reached, no answer, rescheduled or not interested.');
   const notes = String(input.notes ?? '').trim();
   // "Log a contact you made" (redesign, panel note): it records what already happened, so no future

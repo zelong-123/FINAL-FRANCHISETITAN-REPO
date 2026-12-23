@@ -10,7 +10,11 @@ const pill = (on) => `min-h-[34px] px-3 rounded-[6px] border text-[12.5px] font-
 export const CHANNEL_LABEL = Object.fromEntries(CHANNELS);
 export const OUTCOME_LABEL = Object.fromEntries(OUTCOMES);
 
-export default function ContactLog({ path, onSaved, disabled }) {
+/** An inquiry's contact log: two outcomes only (an applicant's note keeps the four above). */
+export const INQUIRY_OUTCOMES = ['reached', 'not_interested'];
+
+export default function ContactLog({ path, onSaved, disabled, outcomes }) {
+  const choices = outcomes ? OUTCOMES.filter(([k]) => outcomes.includes(k)) : OUTCOMES;
   const [channel, setChannel] = useState('viber');
   const [outcome, setOutcome] = useState('reached');
   const [notes, setNotes] = useState('');
@@ -24,13 +28,13 @@ export default function ContactLog({ path, onSaved, disabled }) {
     try {
       await api.post(path, { channel, outcome, notes: notes.trim(), contacted_at: new Date().toISOString(), contact_log: true });
       setNotes('');
-      onSaved?.();
+      onSaved?.(outcome);
     } catch (e) { setError(firstValidationMessage(e)); } finally { setBusy(false); }
   };
   return (
     <div className="flex flex-col gap-[10px]">
       <div className="flex gap-[6px] flex-wrap">{CHANNELS.map(([k, l]) => <button key={k} type="button" aria-pressed={channel === k} className={pill(channel === k)} onClick={() => setChannel(k)}>{l}</button>)}</div>
-      <div className="flex gap-[6px] flex-wrap">{OUTCOMES.map(([k, l]) => <button key={k} type="button" aria-pressed={outcome === k} className={pill(outcome === k)} onClick={() => setOutcome(k)}>{l}</button>)}</div>
+      <div className="flex gap-[6px] flex-wrap">{choices.map(([k, l]) => <button key={k} type="button" aria-pressed={outcome === k} className={pill(outcome === k)} onClick={() => setOutcome(k)}>{l}</button>)}</div>
       <textarea rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="What was said or agreed (optional)"
         className="border border-input-line rounded-[6px] bg-input-bg text-text text-[14px] p-[10px_12px] resize-y" />
       <span className="flex items-center justify-between gap-2 min-h-[38px] px-3 rounded-[6px] border border-line bg-surface-subtle text-[12.5px]">

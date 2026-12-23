@@ -28,25 +28,24 @@ async function applicant(status = 'converted', extra: Record<string, unknown> = 
 }
 const notifications = async (token: string, type: string) => ((await call('GET', '/notifications?per_page=100', { token })).json.data as any[]).filter((x) => x.type === type);
 
-test('inquiry follow-ups: Marketing logs them, the first one marks the inquiry Contacted, rules are checked', async () => {
+test('inquiry follow-ups: Marketing logs them, the inquiry stays New, rules are checked', async () => {
   const created = await call('POST', '/inquiries', { token: marketing, body: lead('Follow Lead') });
   const id = created.json.data.id;
   const path = `/inquiries/${id}/follow-ups`;
   assert.equal((await call('POST', path, { token: admin, body: followUp() })).status, 403);
   assert.ok((await call('POST', path, { token: marketing, body: followUp({ notes: 'ok' }) })).json.errors.notes);
   assert.ok((await call('POST', path, { token: marketing, body: followUp({ contacted_at: new Date(Date.now() + 86400000).toISOString() }) })).json.errors.contacted_at, 'not in the future');
-  assert.ok((await call('POST', path, { token: marketing, body: followUp({ outcome: 'rescheduled' }) })).json.errors.next_follow_up_at, 'rescheduled needs a next date');
+  for (const outcome of ['no_answer', 'rescheduled']) assert.ok((await call('POST', path, { token: marketing, body: followUp({ outcome }) })).json.errors.outcome, 'an inquiry takes Reached or Not interested only');
   assert.ok((await call('POST', path, { token: marketing, body: followUp({ next_follow_up_at: ago(1) }) })).json.errors.next_follow_up_at, 'the next date is after this one');
   assert.ok((await call('POST', path, { token: marketing, body: followUp({ channel: 'carrier_pigeon' }) })).json.errors.channel);
 
-  const first = await call('POST', path, { token: marketing, body: followUp({ outcome: 'no_answer', next_follow_up_at: new Date(Date.now() + 2 * 86400000).toISOString() }) });
+  const first = await call('POST', path, { token: marketing, body: followUp({ next_follow_up_at: new Date(Date.now() + 2 * 86400000).toISOString() }) });
   assert.equal(first.status, 201, JSON.stringify(first.json));
-  assert.equal(first.json.data.inquiry.status, 'contacted');
+  assert.equal(first.json.data.inquiry.status, 'new');
   const second = await call('POST', path, { token: marketing, body: followUp() });
   assert.equal(second.json.data.follow_ups.length, 2);
   assert.equal(second.json.data.follow_ups[0].actor_role, 'marketing');
-  const [log] = await q(`select * from audit_logs where action = 'inquiry.contacted' and auditable_id = $1`, [id]);
-  assert.equal(log.old_values.status, 'new');
+  assert.equal((await q(`select count(*)::int as n from audit_logs where action = 'inquiry.follow_up_logged' and auditable_id = $1`, [id]))[0].n, 2);
   assert.equal((await call('GET', `/inquiries/${id}`, { token: marketing })).json.data.follow_ups.length, 2);
   await assert.rejects(() => q(`update follow_ups set notes = 'edited' where followable_id = $1`, [id]), /append-only/);
 });

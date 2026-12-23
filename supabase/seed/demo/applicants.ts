@@ -472,14 +472,13 @@ export async function writePeople(ctx: PeopleContext) {
   // Leads still with Marketing.
   const byName = new Map(written.map((a) => [a.full_name, a]));
   for (const lead of LEADS) {
-    const row = await inquiry(lead, lead.status === 'contacted' ? 'contacted' : lead.status === 'endorsed' ? 'endorsed' : lead.status === 'rejected' ? 'rejected' : 'new');
+    const row = await inquiry(lead, lead.status === 'endorsed' ? 'endorsed' : lead.status === 'rejected' ? 'rejected' : 'new');
     const created = new Date(row.created_at);
     if (lead.followUps) {
       for (let i = 0; i < lead.followUps; i += 1) {
         const when = office(addDays(lead.inquiry, 1 + i * 3), r.time('10:00', '16:00'));
-        batch.add('follow_ups', { id: await ids.next('follow_ups'), followable_type: 'inquiry', followable_id: row.id, user_id: marketing.id, actor_role: 'marketing', contacted_at: when, channel: ['call', 'viber', 'text'][i % 3], outcome: i === lead.followUps - 1 ? 'reached' : 'no_answer',
-          notes: i === lead.followUps - 1 ? 'Sent the franchise brochure and the package list; will visit the office next week.' : 'No answer; left a message.', next_follow_up_at: office(addDays(lead.inquiry, 6 + i * 3), '10:00'), kind: 'contact', created_at: when });
-        if (i === 0) Object.assign(row, { status_changed_at: when, updated_at: when });
+        batch.add('follow_ups', { id: await ids.next('follow_ups'), followable_type: 'inquiry', followable_id: row.id, user_id: marketing.id, actor_role: 'marketing', contacted_at: when, channel: ['call', 'viber', 'text'][i % 3], outcome: 'reached',
+          notes: i === lead.followUps - 1 ? 'Sent the franchise brochure and the package list; will visit the office next week.' : 'Introduced the franchise; asked to be contacted again next week.', next_follow_up_at: office(addDays(lead.inquiry, 6 + i * 3), '10:00'), kind: 'contact', created_at: when });
       }
     }
     if (lead.status === 'endorsed') {

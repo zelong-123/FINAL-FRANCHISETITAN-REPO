@@ -43,7 +43,7 @@ export async function createInquiry(db: Db, fields: Row): Promise<Row> {
 }
 
 /** Archive plus its history row. The displayed number is derived, so only its value then is kept. */
-export async function archiveInquiry(db: Db, inquiry: Row, userId: number): Promise<Row | null> {
+export async function archiveInquiry(db: Db, inquiry: Row, userId: number, reason: string | null = null): Promise<Row | null> {
   if (inquiry.archived_at) return null;
   return db.tx(async (tx) => {
     const [{ display_no: displayNo }] = await tx.query(
@@ -52,9 +52,9 @@ export async function archiveInquiry(db: Db, inquiry: Row, userId: number): Prom
     const now = new Date();
     await tx.query(`update franchise_inquiries set archived_at = $1, archived_by_user_id = $2 where id = $3`, [now, userId, inquiry.id]);
     const [log] = await tx.query(
-      `insert into inquiry_archive_logs (franchise_inquiry_id, lead_name, original_display_no, archived_by_user_id, archived_at)
-       values ($1, $2, $3, $4, $5) returning id`,
-      [inquiry.id, inquiry.lead_name, displayNo, userId, now],
+      `insert into inquiry_archive_logs (franchise_inquiry_id, lead_name, original_display_no, archived_by_user_id, archived_at, reason)
+       values ($1, $2, $3, $4, $5, $6) returning id`,
+      [inquiry.id, inquiry.lead_name, displayNo, userId, now, reason],
     );
     const [saved] = await tx.query(`update inquiry_archive_logs set archive_id = $1 where id = $2 returning *`, [10000 + log.id, log.id]);
     return saved;
@@ -76,3 +76,18 @@ export const CURRENT_ARCHIVE_LOG = (alias: string) =>
 
 export const archivedByAdmin = (alias: string) =>
   `exists (select 1 from users au join roles ar on ar.id = au.role_id where au.id = ${alias}.archived_by_user_id and ar.name = 'admin')`;
+
+const FOLLOW_UP = (alias: string) => `from follow_ups fu where fu.followable_type = 'inquiry' and fu.followable_id = ${alias}.id`;
+const RESTORED_AT = (alias: string) => `(select max(l.restored_at) from inquiry_archive_logs l where l.franchise_inquiry_id = ${alias}.id)`;
+
+/** The last thing that happened to a lead: received, contacted, endorsed, converted or restored. */
+export const LAST_ACTIVITY_SQL = (alias: string) =>
+  `greatest(${alias}.created_at, ${alias}.status_changed_at, (select max(fu.created_at) ${FOLLOW_UP(alias)}), ${RESTORED_AT(alias)})`;
+
+/** Where a New lead stands: 'none' (no contact yet), 'reached' (can be endorsed) or 'not_interested'
+ * (can only be archived). A lead restored from the archive starts again at 'none': Marketing logs a
+ * new contact. Older outcomes that no longer exist (no answer, call back later) count as no contact. */
+export const CONTACT_STATE_SQL = (alias: string) =>
+  `coalesce((select case when fu.outcome in ('reached', 'not_interested') then fu.outcome end ${FOLLOW_UP(alias)}
+      and fu.created_at > coalesce(${RESTORED_AT(alias)}, '-infinity'::timestamptz)
+      order by fu.contacted_at desc, fu.id desc limit 1), 'none')`;
