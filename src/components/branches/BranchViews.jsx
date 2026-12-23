@@ -66,12 +66,13 @@ const Materials = ({ branch }) => {
 const LastCount = ({ branch, className = 'text-[12px] font-semibold' }) => <span className={`tabular-nums ${className} ${lastCountClass(branch.last_count_at)}`} title={branch.is_stale ? 'No recent physical count: on-hand figures may be higher than actual' : undefined}>{lastCountLabel(branch.last_count_at)}</span>;
 const requestText = (branch) => { const n = Number(branch.open_request_count || 0); return n ? `${formatNumber(n)} open` : 'None'; };
 
-/** The brand's own image on its colour, never wider than a quarter of the card. The square images have
- * empty space above and below, which the tile cuts off (`wide`: La Pasta's has none). */
+/** The brand's own image, without a background, never wider than a quarter of the card. The square images have
+ * empty space above and below, which the tile cuts off (`wide`: La Pasta's has none);
+ * `zoom` (Kkopi) makes up for the space at its sides. */
 export function BrandTile({ brand, label, className = 'w-[56px] h-[42px]' }) {
   return (
-    <span title={label} style={{ background: brand.color }} className={`relative flex-none grid place-items-center overflow-hidden rounded-[10px] ${className}`}>
-      {brand.logo ? <img src={brand.logo} alt={label} draggable="false" className={`absolute inset-0 w-full h-full ${brand.wide ? 'object-contain px-[4px]' : 'object-cover'}`} /> : <span className="text-[10px] font-bold text-white text-center leading-[1.1]">{label}</span>}
+    <span title={label} className={`relative flex-none grid place-items-center overflow-hidden ${className}`}>
+      {brand.logo ? <img src={brand.logo} alt={label} draggable="false" className={`absolute inset-0 w-full h-full ${brand.wide ? 'object-contain' : 'object-cover'}`} style={brand.zoom ? { transform: `scale(${brand.zoom})` } : undefined} /> : <span className="text-[10px] font-bold text-white text-center leading-[1.1]">{label}</span>}
     </span>
   );
 }

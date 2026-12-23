@@ -58,7 +58,7 @@ function activeBreakdown(summary) {
 // Keys are normalized brand codes/names (lowercase, letters only).
 const BRANDS = {
   dailydash: { label: 'Daily Dash', color: '#0565D6', logo: dailyDashLogo },
-  kkopi: { label: 'Kkopi', color: '#F97D1B', logo: kkopiLogo },
+  kkopi: { label: 'Kkopi', color: '#F97D1B', logo: kkopiLogo, zoom: 1.45 },
   lapasta: { label: 'La Pasta', color: '#AF2525', logo: laPastaLogo, wide: true },
   godo: { label: 'Godo', color: '#769D32', logo: goDoLogo },
 };
