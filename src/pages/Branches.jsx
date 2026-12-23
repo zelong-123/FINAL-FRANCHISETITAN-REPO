@@ -131,8 +131,8 @@ const ATTENTION_PAGE_SIZE = 10;
 const ATTENTION_STATUSES = ['out', 'critical', 'low'];
 const ATTENTION_TONES = {
   out: { label: 'No stock', dot: '#9aa4b8', text: 'var(--text-secondary)', mix: '#9aa4b8' },
-  critical: { label: 'Critical', dot: '#e5484d', text: 'var(--danger-text)', mix: '#e5484d' },
-  low: { label: 'Low', dot: '#f0b429', text: 'var(--warning-text)', mix: '#f0b429' },
+  critical: { label: 'Critical', dot: 'var(--threshold-critical)', text: 'var(--danger-text)', mix: '#e5484d' },
+  low: { label: 'Low', dot: 'var(--threshold-low)', text: 'var(--warning-text)', mix: '#f0b429' },
 };
 const DELIVERY_PRESETS = [
   { key: '7d', label: 'Last 7 days' },
@@ -893,10 +893,10 @@ function BranchActionModal({ action, onClose, onDone }) {
  */
 /* The four stock readings and the colour each one uses in the badge / chips. */
 const LEVEL_TONES = {
-  out: { label: 'No stock', color: '#e5484d', text: 'var(--danger-text)' },
-  critical: { label: 'Critical', color: '#f0526b', text: 'var(--danger-text)' },
-  low: { label: 'Low stock', color: '#f0b429', text: 'var(--warning-text)' },
-  ok: { label: 'Normal', color: '#30a46c', text: 'var(--success-text)' },
+  out: { label: 'No stock', color: 'var(--threshold-critical)', text: 'var(--danger-text)' },
+  critical: { label: 'Critical', color: 'var(--threshold-critical)', text: 'var(--danger-text)' },
+  low: { label: 'Low stock', color: 'var(--threshold-low)', text: 'var(--warning-text)' },
+  ok: { label: 'Normal', color: 'var(--threshold-ok)', text: 'var(--success-text)' },
 };
 
 /** Same order the server uses: No stock → Critical → Low → Normal. */
@@ -969,15 +969,14 @@ function MaterialLevelsModal({ branchId, material, onClose, onSaved }) {
   const critPct = pctOf(criticalValue || 0);
   const lowPct = Math.max(critPct, pctOf(lowValue || 0));
   const onHandPct = pctOf(onHand);
-  // The theme's own status colours: softer than pure red/amber/green, so the bar reads calmly.
   const track = [
     'linear-gradient(90deg',
-    `var(--danger) 0%`,
-    `var(--danger) ${critPct}%`,
-    `var(--warning) ${critPct}%`,
-    `var(--warning) ${lowPct}%`,
-    `var(--success) ${lowPct}%`,
-    `var(--success) 100%)`,
+    `var(--threshold-critical) 0%`,
+    `var(--threshold-critical) ${critPct}%`,
+    `var(--threshold-low) ${critPct}%`,
+    `var(--threshold-low) ${lowPct}%`,
+    `var(--threshold-ok) ${lowPct}%`,
+    `var(--threshold-ok) 100%)`,
   ].join(', ');
 
   const chips = [

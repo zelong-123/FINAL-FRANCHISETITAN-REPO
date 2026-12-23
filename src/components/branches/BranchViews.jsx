@@ -47,12 +47,15 @@ export function ArchivedSwitch({ on, onChange }) {
 /** Status as coloured text: no border, no background. */
 export const StatusText = ({ branch }) => { const s = branchStatus(branch); return <span className={`${s.tone} tone-text text-[12px] font-semibold`}>{s.label}</span>; };
 
+/** The threshold bars' own colours (--threshold-* in src/tailwind.css). */
+const LEVEL_COLOR = { ok: 'var(--threshold-ok)', low: 'var(--threshold-low)', critical: 'var(--threshold-critical)', out: 'var(--threshold-critical)' };
+
 export function HealthBar({ branch, height = 8 }) {
   const h = branchHealth(branch);
   const text = h.total ? `${h.ok} healthy, ${h.low} low, ${h.critical} critical of ${h.total} materials` : 'No materials yet';
   return (
     <span role="img" aria-label={text} title={text} className="flex gap-[2px] w-full overflow-hidden rounded-full bg-surface-strong" style={{ height }}>
-      {[['critical', 'tone-rose'], ['low', 'tone-amber'], ['ok', 'tone-endorsed']].map(([key, tone]) => (h[key] ? <span key={key} className={`${tone} bg-[var(--tone)]`} style={{ width: `${(h[key] / h.total) * 100}%` }} /> : null))}
+      {['critical', 'low', 'ok'].map((key) => (h[key] ? <span key={key} style={{ width: `${(h[key] / h.total) * 100}%`, background: LEVEL_COLOR[key] }} /> : null))}
     </span>
   );
 }
@@ -187,7 +190,7 @@ export function BranchPager({ at, total, onStep, size = 'w-[34px] h-[34px]' }) {
 
 const Legend = ({ branch }) => {
   const h = branchHealth(branch);
-  return <span className="flex flex-wrap gap-x-[14px] gap-y-1 text-[12.5px] text-text-secondary">{[['tone-endorsed', h.ok, 'healthy'], ['tone-amber', h.low, 'low'], ['tone-rose', h.critical, 'critical']].map(([tone, n, label]) => <span key={label} className="inline-flex items-center gap-[6px]"><i aria-hidden="true" className={`${tone} w-[8px] h-[8px] rounded-full bg-[var(--tone)]`} />{formatNumber(n)} {label}</span>)}</span>;
+  return <span className="flex flex-wrap gap-x-[14px] gap-y-1 text-[12.5px] text-text-secondary">{[['ok', h.ok, 'healthy'], ['low', h.low, 'low'], ['critical', h.critical, 'critical']].map(([key, n, label]) => <span key={label} className="inline-flex items-center gap-[6px]"><i aria-hidden="true" className="w-[8px] h-[8px] rounded-full" style={{ background: LEVEL_COLOR[key] }} />{formatNumber(n)} {label}</span>)}</span>;
 };
 const Stat = ({ label, children }) => <span className="flex flex-col gap-[3px] min-w-0 p-[10px] rounded-[12px] bg-surface-subtle"><span className="text-[12px] text-muted">{label}</span><span className="text-[13px] font-semibold text-text">{children}</span></span>;
 const Title = ({ children }) => <h3 className="m-0 text-[14px] font-bold text-text">{children}</h3>;
@@ -250,10 +253,9 @@ export function LevelBar({ row }) {
   const onHand = Number(row.on_hand) || 0;
   const max = Math.max(low * 2, onHand, 1);
   const pct = (v) => `${Math.min(100, Math.max(0, (v / max) * 100))}%`;
-  const tone = row.status === 'ok' ? 'tone-endorsed' : row.status === 'low' ? 'tone-amber' : 'tone-rose';
   return (
     <span aria-hidden="true" className="relative block w-full max-w-[190px] h-[6px] mb-[6px] rounded-full bg-surface-strong">
-      <span className={`${tone} absolute left-0 top-0 bottom-0 rounded-full bg-[var(--tone)]`} style={{ width: pct(onHand) }} />
+      <span className="absolute left-0 top-0 bottom-0 rounded-full" style={{ width: pct(onHand), background: LEVEL_COLOR[row.status] ?? LEVEL_COLOR.critical }} />
       {low > 0 && <span className="absolute top-[-3px] bottom-[-3px] w-[2px] bg-text-secondary" style={{ left: pct(low) }} />}
       {critical > 0 && <span className="absolute top-[-3px] bottom-[-3px] w-[2px] bg-text-secondary" style={{ left: pct(critical) }} />}
     </span>

@@ -1626,6 +1626,8 @@ td button:hover:not(:disabled) { color: var(--text); border-color: var(--border-
   --metric-radius: 10px;
   --tone-new: #38bdf8; --tone-endorsed: #34d399; --tone-applicant: #2dd4bf; --tone-reached: #4ade80;
   --tone-rose: #fb7185; --tone-amber: #fbbf24; --tone-red: #f87171; --tone-slate: #a3afc7;
+  /* Every threshold bar (stock against its Low and Critical levels), its dots and its legend. */
+  --threshold-ok: #4AAF42; --threshold-critical: #E96F4B; --threshold-low: #F8C94F;
   --ease-ui: cubic-bezier(.2, 0, 0, 1);
 }
 @layer components {
