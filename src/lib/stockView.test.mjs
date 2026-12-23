@@ -1,7 +1,7 @@
 // Run with: node --test src/lib/stockView.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { lastCountLabel, sortWorstFirst, stockStatusOf, toMilli, varianceText } from './stockView.js';
+import { lastCountClass, lastCountLabel, sortWorstFirst, stockStatusOf, toMilli, varianceText } from './stockView.js';
 
 test('status rule matches the API: out, critical, low, ok (at the level counts as that level)', () => {
   assert.equal(stockStatusOf(0, 5, 2), 'out');
@@ -30,4 +30,9 @@ test('variance text and milli conversion', () => {
   assert.deepEqual(varianceText('12', 10, 'kg'), { text: '+2 kg', tone: 'up' });
   assert.equal(toMilli('1.234'), 1234);
   assert.equal(toMilli('0.1'), 100);
+});
+
+test('last count: 7 days ago or more is red (or never), more recent is white', () => {
+  const now = new Date('2026-12-23T02:00:00Z');
+  for (const [at, red] of [['2026-12-23T01:00:00Z', false], ['2026-12-17T12:30:00Z', false], ['2026-12-16T12:30:00Z', true], ['2026-11-24T12:30:00Z', true], [null, true]]) assert.equal(/critical/.test(lastCountClass(at, now)), red, String(at));
 });

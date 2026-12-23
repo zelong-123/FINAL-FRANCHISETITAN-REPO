@@ -1627,14 +1627,14 @@ td button:hover:not(:disabled) { color: var(--text); border-color: var(--border-
   --tone-new: #38bdf8; --tone-endorsed: #34d399; --tone-applicant: #2dd4bf; --tone-reached: #4ade80;
   --tone-rose: #fb7185; --tone-amber: #fbbf24; --tone-red: #f87171; --tone-slate: #a3afc7;
   /* Every threshold bar (stock against its Low and Critical levels), its dots and its legend. */
-  --threshold-ok: #4AAF42; --threshold-critical: #E96F4B; --threshold-low: #F8C94F;
+  --threshold-ok: #4AAF42; --threshold-critical: #ff1f3d; --threshold-low: #F8C94F;
   --ease-ui: cubic-bezier(.2, 0, 0, 1);
 }
 @layer components {
   /* Put `tone-*` on an element, then `tone-badge` / `tone-text` / `tone-chip` read its colour. */
   .tone-new { --tone: var(--tone-new); } .tone-endorsed { --tone: var(--tone-endorsed); } .tone-applicant { --tone: var(--tone-applicant); }
   .tone-reached { --tone: var(--tone-reached); } .tone-rose { --tone: var(--tone-rose); } .tone-amber { --tone: var(--tone-amber); }
-  .tone-red { --tone: var(--tone-red); } .tone-slate { --tone: var(--tone-slate); } .tone-primary { --tone: var(--primary-text); }
+  .tone-red { --tone: var(--tone-red); } .tone-critical { --tone: var(--threshold-critical); } .tone-slate { --tone: var(--tone-slate); } .tone-primary { --tone: var(--primary-text); }
   .tone-badge { display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--tone) 28%, transparent);
     background: color-mix(in srgb, var(--tone) 12%, transparent); color: var(--tone); font-size: 12px; font-weight: 650; line-height: 1.35; white-space: nowrap; }
   .tone-badge::before { content: ''; flex: none; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }

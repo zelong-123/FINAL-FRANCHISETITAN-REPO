@@ -5,9 +5,9 @@ import React, { useEffect, useId, useRef, useState } from 'react';
 import { FaAngleLeft, FaAngleRight, FaChevronDown, FaExpand, FaGrip, FaListUl, FaXmark } from 'react-icons/fa6';
 import { formatNumber } from '../../lib/format';
 import { formatQuantity } from '../../lib/quantity';
-import { lastCountLabel } from '../../lib/stockView';
+import { lastCountClass, lastCountLabel } from '../../lib/stockView';
 import { supplyStatusLabel } from '../../lib/supplyActions';
-import { branchHealth, branchStatus, countTone } from './branchDisplay';
+import { branchHealth, branchStatus } from './branchDisplay';
 
 const LAYOUT_KEY = 'herald_branches_layout';
 /** Grid or list: ?layout= in the address first, then what this browser used last. */
@@ -45,12 +45,12 @@ export function ArchivedSwitch({ on, onChange }) {
 }
 
 /** Status as coloured text: no border, no background. */
-export const StatusText = ({ branch }) => { const s = branchStatus(branch); return <span className={`${s.tone} tone-text text-[12px] font-semibold`}>{s.label}</span>; };
+export const StatusText = ({ branch, className = 'text-[12px] font-semibold' }) => { const s = branchStatus(branch); return <span className={`${s.tone} tone-text ${className}`}>{s.label}</span>; };
 
 /** The threshold bars' own colours (--threshold-* in src/tailwind.css). */
 const LEVEL_COLOR = { ok: 'var(--threshold-ok)', low: 'var(--threshold-low)', critical: 'var(--threshold-critical)', out: 'var(--threshold-critical)' };
 
-export function HealthBar({ branch, height = 8 }) {
+export function HealthBar({ branch, height = 5 }) {
   const h = branchHealth(branch);
   const text = h.total ? `${h.ok} healthy, ${h.low} low, ${h.critical} critical of ${h.total} materials` : 'No materials yet';
   return (
@@ -63,7 +63,7 @@ const Materials = ({ branch }) => {
   const h = branchHealth(branch);
   return <><b className="font-semibold text-text">{formatNumber(h.total)}</b> material{h.total === 1 ? '' : 's'} · {formatNumber(h.low)} low · {formatNumber(h.critical)} critical</>;
 };
-const LastCount = ({ branch, amberDays }) => <span className={`text-[12px] font-semibold tabular-nums ${countTone(branch.last_count_at, amberDays)}`} title={branch.is_stale ? `No physical count in ${amberDays}+ days: on-hand figures may be higher than actual` : undefined}>{lastCountLabel(branch.last_count_at)}</span>;
+const LastCount = ({ branch, className = 'text-[12px] font-semibold' }) => <span className={`tabular-nums ${className} ${lastCountClass(branch.last_count_at)}`} title={branch.is_stale ? 'No recent physical count: on-hand figures may be higher than actual' : undefined}>{lastCountLabel(branch.last_count_at)}</span>;
 const requestText = (branch) => { const n = Number(branch.open_request_count || 0); return n ? `${formatNumber(n)} open` : 'None'; };
 
 /** The brand's own image on its colour, never wider than a quarter of the card. The square images have
@@ -116,7 +116,7 @@ const HIGHLIGHT = 'shadow-[0_0_0_2px_var(--primary-text),0_0_0_7px_var(--primary
 const Demo = ({ branch }) => (branch.is_demo ? <span className="tone-amber tone-text text-[11.5px] font-semibold" title="Sample / demo data">Demo</span> : null);
 const Line = ({ label, children }) => <span className="flex items-baseline justify-between gap-3 text-[13px]"><span className="flex-none text-muted">{label}</span><span className="text-right text-text">{children}</span></span>;
 
-export function BranchGridCard({ branch, display, brand, brandLabel, amberDays, onOpen, actions, highlighted }) {
+export function BranchGridCard({ branch, display, brand, brandLabel, onOpen, actions, highlighted }) {
   return (
     <div id={`branch-card-${branch.id}`} role="button" tabIndex={0} aria-label={`Open ${display.fullName}`} title={display.fullName} onClick={onOpen} onKeyDown={openKeys(onOpen)}
       className={`ui-focus relative scroll-mt-[96px] flex flex-col gap-[14px] h-full p-[16px] rounded-[16px] border border-line bg-panel cursor-pointer transition-[border-color,background-color] duration-150 hover:border-line-strong hover:bg-raised has-[[role=menu]]:z-[6] ${highlighted ? HIGHLIGHT : ''} ${branch.archived_at ? 'opacity-75' : ''}`}>
@@ -131,7 +131,7 @@ export function BranchGridCard({ branch, display, brand, brandLabel, amberDays, 
       <span className="flex flex-col gap-[7px]"><span className="text-[13px] text-text-secondary"><Materials branch={branch} /></span><HealthBar branch={branch} /></span>
       <span className="flex flex-col gap-[7px]">
         <Line label="Request"><span className="font-semibold">{requestText(branch)}</span></Line>
-        <Line label="Last count"><LastCount branch={branch} amberDays={amberDays} /></Line>
+        <Line label="Last count"><LastCount branch={branch} /></Line>
       </span>
       <span className="flex justify-end mt-auto"><ActionMenu items={actions} name={display.fullName} /></span>
     </div>
@@ -141,7 +141,7 @@ export function BranchGridCard({ branch, display, brand, brandLabel, amberDays, 
 const LIST_GRID = 'grid items-center gap-4 px-[18px] grid-cols-[minmax(0,2.2fr)_110px_minmax(0,1.7fr)_80px_120px_104px] @max-[860px]/branches:grid-cols-[minmax(0,2fr)_110px_minmax(0,1.3fr)_104px] @max-[600px]/branches:grid-cols-[minmax(0,1fr)_104px]';
 const WIDE = '@max-[860px]/branches:hidden';
 const MID = '@max-[600px]/branches:hidden';
-export function BranchTable({ rows, amberDays }) {
+export function BranchTable({ rows }) {
   return (
     <div role="table" aria-label="Branches" className="pb-[6px]">
       <div role="row" className={`${LIST_GRID} sticky top-[var(--header-height,72px)] z-[5] min-h-[42px] border-b border-line bg-panel text-[12.5px] font-semibold text-muted`}>
@@ -153,9 +153,9 @@ export function BranchTable({ rows, amberDays }) {
           <span role="cell" className="flex items-center gap-3 min-w-0"><BrandTile brand={brand} label={brandLabel} className="w-[50px] h-[36px]" />
             <span className="min-w-0 flex flex-col gap-[2px]"><b className="text-[14px] font-semibold text-text truncate">{display.title}</b><span className="flex gap-2 text-[12.5px] text-muted truncate">{display.subtitle}<Demo branch={branch} /></span></span></span>
           <span role="cell" className={MID}><StatusText branch={branch} /></span>
-          <span role="cell" className={`flex flex-col gap-[6px] min-w-0 ${MID}`}><span className="text-[12.5px] text-text-secondary truncate"><Materials branch={branch} /></span><HealthBar branch={branch} height={6} /></span>
+          <span role="cell" className={`flex flex-col gap-[6px] min-w-0 ${MID}`}><span className="text-[12.5px] text-text-secondary truncate"><Materials branch={branch} /></span><HealthBar branch={branch} height={4} /></span>
           <span role="cell" className={`text-[13px] font-semibold text-text ${WIDE}`}>{requestText(branch)}</span>
-          <span role="cell" className={`text-[13px] ${WIDE}`}><LastCount branch={branch} amberDays={amberDays} /></span>
+          <span role="cell" className={`text-[13px] ${WIDE}`}><LastCount branch={branch} /></span>
           <span role="cell" className="text-right"><ActionMenu items={actions} name={display.fullName} /></span>
         </div>
       ))}
@@ -164,14 +164,14 @@ export function BranchTable({ rows, amberDays }) {
 }
 
 /** Half view, left: one short row per branch; the open one is marked. */
-export function CompactRow({ branch, display, brand, brandLabel, amberDays, active, onOpen, highlighted }) {
+export function CompactRow({ branch, display, brand, brandLabel, active, onOpen, highlighted }) {
   return (
     <button type="button" id={`branch-card-${branch.id}`} aria-pressed={active} title={display.fullName} onClick={onOpen}
       className={`ui-focus relative scroll-mt-[120px] w-full text-left flex items-center gap-3 min-h-[62px] px-[16px] py-[8px] border-0 border-b border-solid border-b-line cursor-pointer transition-colors ${active ? 'bg-[color-mix(in_srgb,var(--primary)_11%,transparent)]' : 'bg-transparent hover:bg-hover'} ${highlighted ? HIGHLIGHT : ''}`}>
       {active && <span aria-hidden="true" className="absolute left-0 top-0 bottom-0 w-[3px] bg-primary" />}
       <BrandTile brand={brand} label={brandLabel} className="w-[46px] h-[34px]" />
       <span className="flex-1 min-w-0 flex flex-col gap-[2px]"><b className="text-[14px] font-semibold text-text truncate">{display.title}</b><span className="text-[12.5px] text-muted truncate">{display.subtitle}</span></span>
-      <span className="flex-none flex flex-col items-end gap-[4px]"><StatusText branch={branch} /><span className="text-[12px]"><LastCount branch={branch} amberDays={amberDays} /></span></span>
+      <span className="flex-none flex flex-col items-end gap-[2px]"><StatusText branch={branch} className="text-[14px] font-bold" /><LastCount branch={branch} className="text-[11px] font-medium" /></span>
     </button>
   );
 }
@@ -196,7 +196,7 @@ const Stat = ({ label, children }) => <span className="flex flex-col gap-[3px] m
 const Title = ({ children }) => <h3 className="m-0 text-[14px] font-bold text-text">{children}</h3>;
 
 /** Half view, right: what a branch needs today, and the way to everything else (the full view). */
-export function SummaryPanel({ branch, display, brand, brandLabel, amberDays, ops, loading, error, onRetry, at, total, onStep, onClose, onFull, onRequests }) {
+export function SummaryPanel({ branch, display, brand, brandLabel, ops, loading, error, onRetry, at, total, onStep, onClose, onFull, onRequests }) {
   const attention = ops?.needs_attention ?? [];
   const requests = ops?.active_requests ?? [];
   return (
@@ -210,11 +210,11 @@ export function SummaryPanel({ branch, display, brand, brandLabel, amberDays, op
         <div className="flex items-center justify-between gap-2"><StatusText branch={branch} /><BranchPager at={at} total={total} onStep={onStep} /></div>
       </header>
       <div key={branch.id} className="ui-fade ui-scroll flex-1 min-h-0 flex flex-col gap-[18px] p-[16px]">
-        <div className="flex flex-col gap-[9px]"><HealthBar branch={branch} height={10} /><Legend branch={branch} /></div>
+        <div className="flex flex-col gap-[9px]"><HealthBar branch={branch} height={6} /><Legend branch={branch} /></div>
         <div className="grid grid-cols-3 gap-[8px]">
           <Stat label="Materials">{formatNumber(branch.materials_count || 0)}</Stat>
           <Stat label="Requests">{requestText(branch)}</Stat>
-          <Stat label="Last count"><LastCount branch={branch} amberDays={amberDays} /></Stat>
+          <Stat label="Last count"><LastCount branch={branch} /></Stat>
         </div>
         {error && !ops ? (
           <div role="alert" className="flex flex-col items-start gap-[8px] text-[13px] text-text-secondary">{error}<button type="button" className="ui-btn ui-btn-secondary" onClick={onRetry}>Try again</button></div>
@@ -227,7 +227,7 @@ export function SummaryPanel({ branch, display, brand, brandLabel, amberDays, op
               {attention.length === 0 ? <span className="text-[13px] text-text-secondary">Everything is within level.</span> : attention.slice(0, 4).map((item) => (
                 <span key={item.material_id ?? item.label} className="flex items-center justify-between gap-3 text-[13px]">
                   <span className="min-w-0 flex flex-col"><b className="font-semibold text-text truncate">{item.label}</b><span className="text-[12px] text-muted">{formatQuantity(item.on_hand ?? 0, item.unit)} left</span></span>
-                  <span className={`flex-none tone-text text-[12px] font-semibold ${item.status === 'low' ? 'tone-amber' : 'tone-rose'}`}>{item.status === 'low' ? 'Low' : item.status === 'out' ? 'No stock' : 'Critical'}</span>
+                  <span className={`flex-none tone-text text-[12px] font-semibold ${item.status === 'low' ? 'tone-amber' : 'tone-critical'}`}>{item.status === 'low' ? 'Low' : item.status === 'out' ? 'No stock' : 'Critical'}</span>
                 </span>
               ))}
               {attention.length > 4 && <span className="text-[12.5px] text-muted">{attention.length - 4} more in the full view</span>}
@@ -254,7 +254,7 @@ export function LevelBar({ row }) {
   const max = Math.max(low * 2, onHand, 1);
   const pct = (v) => `${Math.min(100, Math.max(0, (v / max) * 100))}%`;
   return (
-    <span aria-hidden="true" className="relative block w-full max-w-[190px] h-[6px] mb-[6px] rounded-full bg-surface-strong">
+    <span aria-hidden="true" className="relative block w-full max-w-[190px] h-[4px] mb-[7px] rounded-full bg-surface-strong">
       <span className="absolute left-0 top-0 bottom-0 rounded-full" style={{ width: pct(onHand), background: LEVEL_COLOR[row.status] ?? LEVEL_COLOR.critical }} />
       {low > 0 && <span className="absolute top-[-3px] bottom-[-3px] w-[2px] bg-text-secondary" style={{ left: pct(low) }} />}
       {critical > 0 && <span className="absolute top-[-3px] bottom-[-3px] w-[2px] bg-text-secondary" style={{ left: pct(critical) }} />}

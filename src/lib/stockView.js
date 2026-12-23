@@ -36,6 +36,13 @@ export function lastCountLabel(value, now = new Date()) {
   return `${days} days ago`;
 }
 
+/** One rule for every last-count text: 7 days ago or more (or never) is red, more recent is white. */
+export const LAST_COUNT_RED_DAYS = 7;
+export function lastCountClass(value, now = new Date()) {
+  const days = value ? Math.round((Date.parse(`${manilaDay(now)}T00:00:00Z`) - Date.parse(`${manilaDay(value)}T00:00:00Z`)) / 86_400_000) : Infinity;
+  return days >= LAST_COUNT_RED_DAYS ? 'text-[color:var(--threshold-critical)]' : 'text-text';
+}
+
 /** Relative time for "when it changed": "12 min ago", "3 h ago", "Yesterday", "2 days ago". */
 export function changedAgo(value, now = new Date()) {
   if (!value) return '—';

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { branchHealth, branchStatus, countTone, getBranchDisplay, sortNeedsAttention } from '../components/branches/branchDisplay.js';
+import { branchHealth, branchStatus, getBranchDisplay, sortNeedsAttention } from '../components/branches/branchDisplay.js';
 
 const b = (name, city, label, brand) => getBranchDisplay({ name, city, location_label: label, brand: { name: brand } }, brand);
 
@@ -23,5 +23,4 @@ test('needs attention first, oldest count first in each group', () => {
   assert.deepEqual(sortNeedsAttention(list).map((x) => x.id), [3, 2, 5, 1, 4]);
   assert.equal(branchStatus({ stock_status: 'out' }).label, 'Critical');
   assert.deepEqual(branchHealth({ materials_count: 15, low_stock_count: 1, critical_stock_count: 4, out_of_stock_count: 1 }), { total: 15, low: 1, critical: 5, ok: 9 });
-  assert.match(countTone(day(1)), /text-text/); assert.match(countTone(day(3)), /amber/); assert.match(countTone(day(15)), /red/); assert.match(countTone(null), /red/);
 });

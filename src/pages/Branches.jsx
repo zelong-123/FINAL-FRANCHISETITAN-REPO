@@ -21,10 +21,10 @@ import { defaultLevelsFor, formatQuantity, STOCK_STATUS_LABELS } from '../lib/qu
 import { formatDate, formatNumber } from '../lib/format';
 import { CountUp } from '../components/dashboard/Charts';
 import { supplyStatusLabel } from '../lib/supplyActions';
-import { changedAgo, lastCountLabel, sortWorstFirst, STOCK_ORDER } from '../lib/stockView';
+import { changedAgo, lastCountClass, lastCountLabel, sortWorstFirst, STOCK_ORDER } from '../lib/stockView';
 import { setHeaderCrumb } from '../lib/headerCrumbs';
 import useLiveRefresh from '../lib/useLiveRefresh';
-import { COUNT_AMBER_DAYS, getBranchDisplay, sortNeedsAttention } from '../components/branches/branchDisplay';
+import { getBranchDisplay, sortNeedsAttention } from '../components/branches/branchDisplay';
 import { ArchivedSwitch, BranchGridCard, BranchPager, BranchTable, CompactRow, LayoutToggle, LevelBar, readLayout, rememberLayout, SummaryPanel } from '../components/branches/BranchViews';
 
 import dailyDashLogo from '../assets/dailydash_new.png';
@@ -380,7 +380,7 @@ function BranchSections({ ops, loading, error, role, onOpenRequests, onEditLevel
                       {row.levels_source === 'default' && <span className="ml-[6px] inline-flex p-[1px_6px] border border-line rounded-[999px] text-muted text-[10px] font-[650] align-middle" title="Unit defaults: Logistics has not set levels for this material">Default</span>}
                     </td>
                     <td><b className={`font-[600] whitespace-nowrap later-5:[&.is-ok]:text-success-text later-6:[&.is-low]:text-[color:var(--warning-text)] later-7:[&.is-critical]:text-[#ff1f3d] later-7:[&.is-out]:text-danger-text is-${row.status}`}>{STOCK_STATUS_LABELS[row.status] || '—'}</b></td>
-                    <td className={row.last_counted_at ? '' : 'text-muted'}>{lastCountLabel(row.last_counted_at)}</td>
+                    <td><span className={lastCountClass(row.last_counted_at)}>{lastCountLabel(row.last_counted_at)}</span></td>
                     {costing && <td>{row.unit_cost == null ? '—' : `₱${formatNumber(row.unit_cost, 2)}`}</td>}
                     {costing && <td>{row.stock_value == null ? '—' : `₱${formatNumber(row.stock_value, 2)}`}</td>}
                     {role === 'logistics' && (
@@ -576,7 +576,7 @@ function BranchSections({ ops, loading, error, role, onOpenRequests, onEditLevel
                                   ? <><strong className="text-text font-[750]">Out of stock</strong>{` · critical at ${criticalLabel}`}</>
                                   : <><strong className="text-text font-[750]">{qty}</strong>{` left · ${group.status === 'critical' ? 'critical' : 'low'} at ${group.status === 'critical' ? criticalLabel : lowLabel}`}</>}
                               </p>
-                              <div className="relative mt-[7px] h-[5px] w-full max-w-[300px] rounded-[999px] [background:color-mix(in_srgb,_var(--border)_70%,_transparent)]">
+                              <div className="relative mt-[8px] h-[4px] w-full max-w-[300px] rounded-[999px] [background:color-mix(in_srgb,_var(--border)_70%,_transparent)]">
                                 <span className="absolute left-0 top-0 bottom-0 rounded-[999px]" style={{ width: `${pct(item.on_hand)}%`, background: tone.dot }} />
                                 <span aria-hidden="true" className="absolute top-[-3px] bottom-[-3px] w-[2px] [background:color-mix(in_srgb,_var(--text)_45%,_transparent)]" style={{ left: `${pct(item.critical_level)}%` }} />
                                 <span aria-hidden="true" className="absolute top-[-3px] bottom-[-3px] w-[2px] [background:color-mix(in_srgb,_var(--text)_45%,_transparent)]" style={{ left: `${pct(item.low_level)}%` }} />
@@ -1071,7 +1071,7 @@ function MaterialLevelsModal({ branchId, material, onClose, onSaved }) {
 
         {/* 2. Stock bar with the Critical / Low markers */}
         <div>
-          <div className="relative h-[7px] rounded-[999px] overflow-hidden" style={{ background: track }} aria-hidden="true">
+          <div className="relative h-[5px] rounded-[999px] overflow-hidden" style={{ background: track }} aria-hidden="true">
             <span className="absolute top-0 bottom-0 w-[1.5px] [background:rgba(255,255,255,.45)]" style={{ left: `${critPct}%` }} />
             <span className="absolute top-0 bottom-0 w-[1.5px] [background:rgba(255,255,255,.55)]" style={{ left: `${lowPct}%` }} />
             <span className="absolute top-0 bottom-0 w-[2px] rounded-[2px] [background:#fff]" style={{ left: `${onHandPct}%`, transform: 'translateX(-50%)' }} />
@@ -1312,7 +1312,7 @@ function AlertList({ kind, closing = false, items, branches, newCount, marking, 
           {rows.map((branch) => (
             <li key={branch.id} onClick={() => toggleMarked(branch.id)} className={`grid grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,1fr)_auto] max-[981px]:grid-cols-[1fr_1fr] items-center gap-[10px_16px] p-[12px_18px] border-t border-t-line text-[13px] cursor-pointer ${Number(markedBranch) === Number(branch.id) ? '[background:color-mix(in_srgb,var(--accent)_8%,transparent)]' : ''}`}>
               <span><strong className="text-text">{branch.name}</strong>{branch.is_demo && <small className="ml-2 text-muted">Demo</small>}</span>
-              <span><small className="block text-muted">Last count</small><b className="text-[color:var(--warning-text)] font-[650]">{lastCountLabel(branch.last_count_at)}</b></span>
+              <span><small className="block text-muted">Last count</small><b className={`font-[650] ${lastCountClass(branch.last_count_at)}`}>{lastCountLabel(branch.last_count_at)}</b></span>
               <span><small className="block text-muted">Last production or activity</small>{changedAgo(branch.last_production_at || branch.last_activity_at)}</span>
               <button type="button" className="p-0 border-0 [background:none] text-accent-text font-[700] cursor-pointer hover:underline" onClick={(event) => { event.stopPropagation(); onViewBranch(branch.id); }}>View branch →</button>
             </li>
@@ -1527,7 +1527,6 @@ export default function Branches() {
   // Previous / next walks the list as shown (a branch opened from an alert may be outside the filter).
   const walk = ordered.some((branch) => Number(branch.id) === Number(selectedId)) ? ordered : sortNeedsAttention(branches);
   const selectedIndex = walk.findIndex((branch) => Number(branch.id) === Number(selectedId));
-  const amberDays = Number(payload?.summary?.stale_count_days) || COUNT_AMBER_DAYS;
 
   // Clear a running close timer when the page unmounts.
   useEffect(() => () => {
@@ -1735,7 +1734,7 @@ export default function Branches() {
 
   // One row's data for every view, and its Action menu: the branch page's own actions, nothing new.
   const viewOf = (branch) => ({
-    branch, brand: getBrand(branch), brandLabel: brandLabelOf(branch), display: getBranchDisplay(branch, getBrand(branch).label), amberDays,
+    branch, brand: getBrand(branch), brandLabel: brandLabelOf(branch), display: getBranchDisplay(branch, getBrand(branch).label),
     highlighted: Number(branch.id) === highlightedId,
     actions: [
       { label: 'View summary', run: () => openBranch(branch) },
@@ -1892,7 +1891,7 @@ export default function Branches() {
                 ) : view === 'half' ? (
                   <div aria-label="Branches">{ordered.map((branch) => { const v = viewOf(branch); return <CompactRow key={branch.id} {...v} active={Number(branch.id) === Number(selectedId)} onOpen={() => openBranch(branch)} />; })}</div>
                 ) : layout === 'list' ? (
-                  <BranchTable amberDays={amberDays} rows={ordered.map((branch) => ({ ...viewOf(branch), open: () => openBranch(branch) }))} />
+                  <BranchTable rows={ordered.map((branch) => ({ ...viewOf(branch), open: () => openBranch(branch) }))} />
                 ) : (
                   <div aria-label="Branches" className="grid gap-[14px] p-[16px_18px_18px] grid-cols-[repeat(auto-fill,minmax(min(230px,100%),1fr))]">
                     {ordered.map((branch) => <BranchGridCard key={branch.id} {...viewOf(branch)} onOpen={() => openBranch(branch)} />)}

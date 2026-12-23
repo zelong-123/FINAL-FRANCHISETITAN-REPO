@@ -1,7 +1,5 @@
 // How the Branches page names, sorts and colours a branch. Display only: the stored names are not
 // changed, and the full name stays in tooltips, labels and the search.
-export const COUNT_AMBER_DAYS = 3; // the server's stale rule (STALE_COUNT_DAYS), sent as summary.stale_count_days
-export const COUNT_RED_DAYS = 14;
 
 const squash = (value) => String(value ?? '').replace(/\s+/g, ' ').trim();
 const plain = (value) => squash(value).toLowerCase().replace(/\bcity( of)?\b/g, '').replace(/[^a-z0-9ñ]+/g, ' ').trim();
@@ -47,7 +45,7 @@ export function branchHealth(branch) {
 export function branchStatus(branch) {
   if (branch?.archived_at) return { key: 'archived', label: 'Archived', tone: 'tone-slate', rank: 4 };
   switch (branch?.stock_status) {
-    case 'out': case 'critical': return { key: 'critical', label: 'Critical', tone: 'tone-rose', rank: 0 };
+    case 'out': case 'critical': return { key: 'critical', label: 'Critical', tone: 'tone-critical', rank: 0 };
     case 'low': return { key: 'low', label: 'Low', tone: 'tone-amber', rank: 1 };
     case 'ok': return { key: 'ok', label: 'Healthy', tone: 'tone-endorsed', rank: 2 };
     default: return { key: 'none', label: 'No inventory', tone: 'tone-slate', rank: 3 };
@@ -58,10 +56,4 @@ export function branchStatus(branch) {
 export function sortNeedsAttention(branches) {
   const counted = (b) => (b.last_count_at ? new Date(b.last_count_at).getTime() : 0);
   return [...branches].sort((a, b) => branchStatus(a).rank - branchStatus(b).rank || counted(a) - counted(b) || squash(a.name).localeCompare(squash(b.name)));
-}
-
-export function countTone(lastCountAt, amberDays = COUNT_AMBER_DAYS, now = Date.now()) {
-  if (!lastCountAt) return 'tone-red tone-text';
-  const days = (now - new Date(lastCountAt).getTime()) / 86_400_000;
-  return days > COUNT_RED_DAYS ? 'tone-red tone-text' : days >= amberDays ? 'tone-amber tone-text' : 'text-text';
 }

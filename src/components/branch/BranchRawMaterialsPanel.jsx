@@ -5,7 +5,7 @@ import { EmptyState, Field, LoadingState, Modal, Notice, Pagination } from '../A
 import { formatDate, formatNumber } from '../../lib/format';
 import useCosting from '../../lib/useCosting';
 import {
-  lastCountLabel, sortWorstFirst, STOCK_STATUS_LABELS, STOCK_TEXT_CLASS, stockStatusOf, toMilli, varianceText,
+  lastCountClass, lastCountLabel, sortWorstFirst, STOCK_STATUS_LABELS, STOCK_TEXT_CLASS, stockStatusOf, toMilli, varianceText,
 } from '../../lib/stockView';
 
 const money = (value) => new Intl.NumberFormat(undefined, { style: 'currency', currency: 'PHP' }).format(Number(value || 0));
@@ -88,7 +88,7 @@ export default function BranchRawMaterialsPanel({ branchQuery = {}, preview = fa
             <span>Low stock</span><strong className={tally('low') ? 'text-[color:var(--warning-text)]' : 'text-text'}>{tally('low')}</strong>
           </article>
           <article className={CARD} title="Above the low level"><span>Normal</span><strong className="text-success-text">{tally('ok')}</strong></article>
-          <article className={CARD} title="Count milk, cups and lids daily"><span>Last physical count</span><strong className="text-text">{lastCountLabel(lastCount).replace(/^Today, .*/, 'Today')}</strong></article>
+          <article className={CARD} title="Count milk, cups and lids daily"><span>Last physical count</span><strong className={lastCountClass(lastCount)}>{lastCountLabel(lastCount).replace(/^Today, .*/, 'Today')}</strong></article>
         </section>
       )}
 
@@ -173,7 +173,7 @@ export default function BranchRawMaterialsPanel({ branchQuery = {}, preview = fa
                         {material.levels_source === 'default' && <small className="block text-muted">Default levels</small>}
                       </td>
                       <td><b className={`${STOCK_TEXT_CLASS} is-${material.status}`}>{material.status_label || STOCK_STATUS_LABELS[material.status] || '—'}</b></td>
-                      <td className={material.last_counted_at ? '' : 'text-muted'}>{lastCountLabel(material.last_counted_at)}</td>
+                      <td><span className={lastCountClass(material.last_counted_at)}>{lastCountLabel(material.last_counted_at)}</span></td>
                       {costing && <td>{unitCost == null ? '—' : money(unitCost)}</td>}
                       {costing && <td>{balance.value_cents == null ? '—' : money(Number(balance.value_cents) / 100)}</td>}
                     </tr>
