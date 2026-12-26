@@ -14,6 +14,10 @@ export interface Person {
 
 export const BRAND_NAMES: Record<BrandKey, string> = { kk: 'Kkopi', gd: 'GoDo', dd: 'Daily Dash', lp: 'La Pasta' };
 
+/** The demo people are invented, so their emails use example.com, a domain that belongs to nobody (apart from the redesign's own demo people). */
+export const demoEmail = (p: { first: string; last: string }, domain = 'demo.example.com') =>
+  `${p.first.split(' ')[0]}.${p.last.replace(/\s+/g, '')}@${domain}`.toLowerCase().replace('ñ', 'n');
+
 export const ACTIVE: Person[] = [
   { first: 'Maria Teresa', last: 'Lim', brand: 'kk', source: 'facebook', sales: 'S', city: 'Las Piñas', province: 'NCR', barangay: 'Pamplona Uno', inquiry: '2025-03-10', convert: '2025-03-14', scenario: 'active', branch: 'franchisee@franchisetitan.local' },
   { first: 'Paolo', last: 'Mercado', brand: 'gd', source: 'referral', sales: 'S', city: 'Quezon City', province: 'NCR', barangay: 'Teachers Village East', inquiry: '2025-05-05', convert: '2025-05-09', scenario: 'active', branch: 'branch2@herald.local' },

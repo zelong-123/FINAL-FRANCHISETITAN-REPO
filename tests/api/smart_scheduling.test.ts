@@ -200,7 +200,7 @@ test('picker data: handler_id only (Master Schedule "Schedule a session"), appli
 test('Sessions panel: Join this session allowed and refused with the reason', async () => {
   const start = slot(12, '09:00');
   const seated = await applicant();
-  const open = await call('POST', '/schedule-sessions', { token: admin, body: ot([seated], start, 2, { venue: 'Virtual' }) });
+  const open = await call('POST', '/schedule-sessions', { token: admin, body: ot([seated], start, 2, { venue: 'Main Office (In-person)' }) });
   assert.equal(open.status, 201, JSON.stringify(open.json));
   const openId = open.json.data.session.id;
   const full = await rawSession('orientation', slot(13, '09:00'), 2, salesUser.id);

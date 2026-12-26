@@ -88,7 +88,7 @@ test('H1 applicant twice and H2 the same Sales user needs a 1-hour gap, with sug
   const a = await schedulable();
   const b = await schedulable();
   const start = slot(12, '10:00');
-  await call('POST', '/schedule-sessions', { token: admin, body: session([a], start, { handler_id: salesUser.id, venue: 'Virtual' }) });
+  await call('POST', '/schedule-sessions', { token: admin, body: session([a], start, { handler_id: salesUser.id, venue: 'Main Office (In-person)' }) });
   const same = await call('POST', '/schedule-sessions/evaluate', { token: admin, body: session([b], start, { handler_id: salesUser.id }) });
   assert.equal(same.json.data.status, 'blocked', 'the same Sales user never has two overlapping sessions');
   assert.match(same.json.data.reasons.join(), /already has Orientation\/Tasting 10:00–11:00 AM on [A-Z][a-z]{2} \d{1,2}\. Next free start: 12:00 PM \(1-hour gap\)\./);
@@ -136,10 +136,10 @@ test('H7 the handler is the assigned Sales user; different Sales users may overl
 
   // Activities API: the handler defaults to the assigned Sales user; another handler is refused.
   const viaActivity = await schedulable();
-  const wrongHandler = await call('POST', '/activities', { token: admin, body: { applicant_id: viaActivity, activity_type: 'orientation', title: 'Orientation/Tasting', starts_at: slot(18, '09:00'), duration_minutes: 60, venue: 'Virtual', assigned_to_user_id: otherUser.id } });
+  const wrongHandler = await call('POST', '/activities', { token: admin, body: { applicant_id: viaActivity, activity_type: 'orientation', title: 'Orientation/Tasting', starts_at: slot(18, '09:00'), duration_minutes: 60, venue: 'Main Office (In-person)', assigned_to_user_id: otherUser.id } });
   assert.equal(wrongHandler.status, 422);
   assert.match(JSON.stringify(wrongHandler.json), /assigned to another Sales user/);
-  const defaulted = await call('POST', '/activities', { token: admin, body: { applicant_id: viaActivity, activity_type: 'orientation', title: 'Orientation/Tasting', starts_at: slot(18, '09:00'), duration_minutes: 60, venue: 'Virtual' } });
+  const defaulted = await call('POST', '/activities', { token: admin, body: { applicant_id: viaActivity, activity_type: 'orientation', title: 'Orientation/Tasting', starts_at: slot(18, '09:00'), duration_minutes: 60, venue: 'Main Office (In-person)' } });
   assert.equal(defaulted.status, 201, JSON.stringify(defaulted.json));
   assert.equal(Number(defaulted.json.data.assigned_to_user_id), salesUser.id);
 });
@@ -169,7 +169,7 @@ test('Sales sessions wait for Admin; merge, confirm, cancel and Set Again', asyn
   const a = await schedulable();
   const b = await schedulable();
   const start = slot(14, '09:00');
-  const first = (await call('POST', '/schedule-sessions', { token: admin, body: session([a], start, { handler_id: salesUser.id, venue: 'Virtual' }) })).json.data.session;
+  const first = (await call('POST', '/schedule-sessions', { token: admin, body: session([a], start, { handler_id: salesUser.id, venue: 'Main Office (In-person)' }) })).json.data.session;
   const pending = await call('POST', '/schedule-sessions', { token: sales, body: session([b], slot(14, '11:00'), { handler_id: salesUser.id, venue: 'Main Office (In-person)' }) });
   assert.equal(pending.status, 201, JSON.stringify(pending.json));
   const second = pending.json.data.session;
@@ -210,7 +210,7 @@ test('Sales sessions wait for Admin; merge, confirm, cancel and Set Again', asyn
 
 test('Activities API: Sales booking waits for approval, the Complete and Attended halves, and order', async () => {
   const id = await schedulable();
-  const body = (hour: string, days = 15) => ({ applicant_id: id, activity_type: 'orientation', title: 'Orientation/Tasting', starts_at: slot(days, hour), duration_minutes: 60, venue: 'Virtual' });
+  const body = (hour: string, days = 15) => ({ applicant_id: id, activity_type: 'orientation', title: 'Orientation/Tasting', starts_at: slot(days, hour), duration_minutes: 60, venue: 'Main Office (In-person)' });
   const created = await call('POST', '/activities', { token: sales, body: body('09:00') });
   assert.equal(created.status, 201, JSON.stringify(created.json));
   const activity = created.json.data;

@@ -45,6 +45,20 @@ if (!process.argv.includes('--empty')) {
   };
   try { console.log('Redesign sample data ready:', await seedRedesignDemo(db, api, { tokenFor: token })); }
   catch (error) { console.error('Redesign sample data failed:', error.message); }
+  // Local only: a group session that ended a while ago, to try "Complete session"; and confirmed demo leads
+  // except one, to try "Email not confirmed".
+  const { confirmDemoEmails } = await import('../supabase/seed/demo/shiftSessions.ts');
+  await confirmDemoEmails(db);
+  await db.query(`update franchise_inquiries set email_confirmed_at = null where lead_name = 'Lawrence Ong'`);
+  const people = [['Maricel Ocampo', '1'], ['Jerome Pascual', '2'], ['Lea Soriano', '3'], ['Noel Fajardo', '4'], ['Grace Tolentino', '5']];
+  for (const [name, n] of people) {
+    await db.query(`with s as (select id from users where email = 'sales@franchisetitan.local'), a as (
+        insert into applicants (full_name, email, phone, status, stage, stage_entered_at, preferred_brand_id, application_date, applicant_code, assigned_sales_user_id)
+        select $1, $2, $3, 'scheduled', 'orientation', now() - interval '2 days', (select id from brands order by id limit 1), current_date, $4, s.id from s returning id)
+      insert into activity_schedules (applicant_id, activity_type, title, starts_at, ends_at, status, approval_status, scheduled_by_user_id, assigned_to_user_id, venue)
+      select a.id, 'orientation', 'Orientation/Tasting', date_trunc('minute', now()) - interval '150 minutes', date_trunc('minute', now()) - interval '30 minutes', 'confirmed', 'immediate', s.id, s.id, 'Main Office (In-person)' from a, s`,
+    [name, `${name.toLowerCase().replace(' ', '.')}@example.com`, `0917600000${n}`, `APL-LOCAL-${n}`]);
+  }
 }
 
 const root = new Hono();

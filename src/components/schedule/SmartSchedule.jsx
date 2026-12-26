@@ -17,6 +17,7 @@ import { endTimeLabel, timeLabel } from '../../lib/scheduleRules';
  * Nothing here schedules the applicant until a Join is confirmed or the form is saved.
  */
 
+const todayKey = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila' }).format(new Date());
 const sectionLabel = 'block text-muted text-[13px] font-[600] mb-[6px]';
 /** Short inline reason for an unavailable hour slot (visible text, not hover-only). */
 const shortReason = (reason = '') => {
@@ -38,6 +39,9 @@ export function SmartStartPicker({ availability, month, setMonth, form, onPick, 
   slotsLocked = false, slotsLockedHint = '' }) {
   const { data, loading, error } = availability;
   const weeks = calendarWeeks(month, data?.days ?? []);
+  const today = todayKey();
+  const isPast = (cell) => cell.date < today && cell.date !== keepSlot?.date;
+  const firstMonth = month <= today.slice(0, 7);
   const selectedDay = (data?.days ?? []).find((day) => day.date === form.start_date) ?? null;
   const next = data?.next_available ?? null;
   // Adjust (Edit): the activity's own day and start hour stay selectable, so the current time can be kept.
@@ -55,7 +59,7 @@ export function SmartStartPicker({ availability, month, setMonth, form, onPick, 
       <div className="grid grid-cols-[minmax(0,_1fr)_1px_minmax(0,_1fr)] max-[639px]:grid-cols-[minmax(0,_1fr)] gap-x-[20px] max-[639px]:gap-y-[20px] items-start [&>*]:min-w-0">
         <div className="grid gap-[8px]" aria-busy={loading}>
           <div className="flex items-center justify-between mb-[6px]">
-            <button type="button" aria-label="Previous month" className="w-[28px] h-[28px] inline-grid place-items-center border border-line rounded-[7px] [background:transparent] text-text cursor-pointer" onClick={() => setMonth(shiftMonth(month, -1))}><FaChevronLeft aria-hidden="true" /></button>
+            <button type="button" aria-label="Previous month" disabled={firstMonth} title={firstMonth ? 'Past months cannot be booked' : undefined} className="disabled:opacity-30 disabled:cursor-not-allowed w-[28px] h-[28px] inline-grid place-items-center border border-line rounded-[7px] [background:transparent] text-text cursor-pointer" onClick={() => setMonth(shiftMonth(month, -1))}><FaChevronLeft aria-hidden="true" /></button>
             <strong className="text-[13px]">{monthTitle(month)}</strong>
             <button type="button" aria-label="Next month" className="w-[28px] h-[28px] inline-grid place-items-center border border-line rounded-[7px] [background:transparent] text-text cursor-pointer" onClick={() => setMonth(shiftMonth(month, 1))}><FaChevronRight aria-hidden="true" /></button>
           </div>
@@ -69,13 +73,13 @@ export function SmartStartPicker({ availability, month, setMonth, form, onPick, 
                       {cell && (
                         <button
                           type="button"
-                          title={dayTitle(cell, activityLabel) || undefined}
+                          title={isPast(cell) ? 'Past date: cannot be booked' : dayTitle(cell, activityLabel) || undefined}
                           aria-label={`${cell.date}${cell.sessions.length ? `, ${cell.sessions.length} session${cell.sessions.length === 1 ? '' : 's'}` : ''}${cell.available ? '' : `, unavailable: ${cell.reason ?? ''}`}`}
                           aria-pressed={cell.date === form.start_date}
                           aria-disabled={!cell.available && cell.date !== keepDate}
-                          disabled={locked}
+                          disabled={locked || isPast(cell)}
                           onClick={() => { if (!locked && (cell.available || cell.date === keepDate)) onPick({ date: cell.date }); }}
-                          className={`w-[44px] h-[44px] mx-auto grid place-items-center content-center gap-[2px] rounded-[50%] border-0 text-[15px] ${cell.date === form.start_date ? 'bg-accent text-white font-[700]' : 'bg-transparent text-text font-[550]'} ${cell.available || cell.date === keepDate ? 'cursor-pointer hover:bg-[#222a40] focus-visible:outline-2 focus-visible:outline-accent' : 'text-[#5d6684] font-[400] opacity-100 cursor-default'}`}
+                          className={`${isPast(cell) ? 'opacity-35! line-through cursor-not-allowed!' : ''} w-[44px] h-[44px] mx-auto grid place-items-center content-center gap-[2px] rounded-[50%] border-0 text-[15px] ${cell.date === form.start_date ? 'bg-accent text-white font-[700]' : 'bg-transparent text-text font-[550]'} ${cell.available || cell.date === keepDate ? 'cursor-pointer hover:bg-[#222a40] focus-visible:outline-2 focus-visible:outline-accent' : 'text-[#5d6684] font-[400] opacity-100 cursor-default'}`}
                         >
                           <span>{cell.day}</span>
                           <span className="flex items-center gap-[2px] h-[6px]" aria-hidden="true">

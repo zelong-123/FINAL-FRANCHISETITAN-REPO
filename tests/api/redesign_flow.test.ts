@@ -249,7 +249,7 @@ test('sessions: live statuses, no automatic Did Not Attend; Sales logs after the
   const future = await mk(24, 27);
   const live = await mk(-1, 2);
   const ended = await mk(-2, -0.5);
-  const overdue = await mk(-50, -48);
+  const overdue = await mk(-200, -198);
   const list = await call('GET', '/pipeline/sessions', { token: sales });
   assert.equal(list.status, 200, JSON.stringify(list.json));
   const status = (id: number) => list.json.data.rows.find((r: any) => r.id === id)?.live_status;

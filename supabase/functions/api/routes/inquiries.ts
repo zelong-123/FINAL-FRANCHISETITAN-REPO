@@ -21,6 +21,7 @@ import { logStageChange } from '../services/applicantStage.ts';
 import { assertBrandUnlocked } from '../services/brandConfirmation.ts';
 import { applyDateRange, createFollowUp, deliverDueReminders, followUpsOf, INQUIRY_DAYS_SQL, inquiryMonitor } from '../services/monitoring.ts';
 import { readLocation } from '../services/psgc.ts';
+import { assertReadyForApplicant, resendConfirmation, sameEmail, sendConfirmation } from '../services/redesign/inquiryEmail.ts';
 
 export const inquiryRoutes = new Hono<AppEnv>();
 
@@ -34,6 +35,8 @@ const PERSON = (alias: string, column: string, extra = '') =>
 const BRAND = (alias: string) => `(select to_jsonb(b) from brands b where b.id = ${alias}.preferred_brand_id)`;
 const ENCODED = (alias: string) => PERSON(alias, 'encoded_by_user_id', `, 'user_code', u.user_code`);
 const relations = (a: string) => `${BRAND(a)} as preferred_brand, ${ENCODED(a)} as encoded_by, ${PERSON(a, 'endorsed_to_user_id')} as endorsed_to`;
+
+const originOf = (c: Context<AppEnv>, input: Row) => String(input.origin ?? c.req.header('origin') ?? '').slice(0, 300);
 
 const loadInquiry = async (db: Db, id: number): Promise<Row> =>
   requireFound((await db.query(`select * from franchise_inquiries where id = $1`, [id]))[0], 'Inquiry not found.');
@@ -183,6 +186,7 @@ inquiryRoutes.post('/inquiries', role('marketing'), async (c) => {
     await audit(c, db, 'inquiry.duplicate_confirmed', { type: INQUIRY_MODEL, id: inquiry.id }, null, { duplicate_reason: inquiry.duplicate_reason, matches });
   }
   await notifyRoles(db, ['admin'], 'inquiry_created', 'New inquiry recorded', `${inquiry.lead_name} was added to the Leads & inquiries pipeline.`, { inquiry_id: inquiry.id }, user);
+  if (inquiry.email) await sendConfirmation(db, inquiry, originOf(c, input));
   return ok(c, await withRelations(db, inquiry.id), 'Inquiry recorded.', 201);
 });
 
@@ -326,6 +330,11 @@ inquiryRoutes.put('/inquiries/:inquiry', marketingAdmin, async (c) => {
   const locations = await readInquiryLocations(db, input, false);
   const saved = await updateInquiry(db, inquiry, { ...v, ...locations });
   await syncLinkedApplicant(db, saved, { ...v, ...locations });
+  // A new address belongs to nobody we know yet: it must be confirmed again.
+  if (!sameEmail(inquiry.email, saved.email)) {
+    if (saved.email) await sendConfirmation(db, saved, originOf(c, input));
+    else await db.query(`update franchise_inquiries set email_confirmed_at = null, email_confirm_hash = null where id = $1`, [id]);
+  }
   await audit(c, db, 'inquiry.updated', { type: INQUIRY_MODEL, id }, inquiry, saved);
   return ok(c, await withRelations(db, id), 'Inquiry updated.');
 });
@@ -364,6 +373,31 @@ async function syncLinkedApplicant(db: Db, inquiry: Row, sent: Row) {
   );
   if (different.some(([k]) => k === 'full_name')) await renameParticipantName(db, applicant.id, applicant.full_name, inquiry.lead_name);
 }
+
+/** Add or correct the email of an open lead; the new address gets a confirmation link. */
+inquiryRoutes.put('/inquiries/:inquiry/email', marketingAdmin, async (c) => {
+  const { db } = c.get('deps');
+  const inquiry = await loadInquiry(db, routeId(c, 'inquiry'));
+  await ensureVisible(c, db, inquiry);
+  if (inquiry.archived_at || !['new', 'endorsed'].includes(inquiry.status)) fail('email', 'The email can be changed here only while the inquiry is New or Endorsed.');
+  const input = await readInput(c);
+  const { email } = await validate(db, input, { email: ['required', 'email', 'max:255'] });
+  if (sameEmail(email, inquiry.email)) fail('email', 'That is already the email of this inquiry.');
+  const saved = await updateInquiry(db, inquiry, { email: String(email).trim().toLowerCase() });
+  await sendConfirmation(db, saved, originOf(c, input));
+  await audit(c, db, 'inquiry.updated', { type: INQUIRY_MODEL, id: inquiry.id }, { email: inquiry.email }, { email: saved.email });
+  return ok(c, await withRelations(db, inquiry.id), `Saved. A confirmation link was sent to ${saved.email}.`);
+});
+
+inquiryRoutes.post('/inquiries/:inquiry/resend-confirmation', marketingAdmin, async (c) => {
+  const { db } = c.get('deps');
+  const inquiry = await loadInquiry(db, routeId(c, 'inquiry'));
+  await ensureVisible(c, db, inquiry);
+  if (inquiry.archived_at) fail('email', 'This inquiry is archived.');
+  await resendConfirmation(db, inquiry, originOf(c, await readInput(c)));
+  await audit(c, db, 'inquiry.confirmation_resent', { type: INQUIRY_MODEL, id: inquiry.id }, null, { email: inquiry.email });
+  return ok(c, null, `Confirmation link sent to ${inquiry.email}.`);
+});
 
 inquiryRoutes.post('/inquiries/:inquiry/endorse', marketingAdmin, async (c) => {
   const { db } = c.get('deps');
@@ -427,6 +461,7 @@ inquiryRoutes.post('/inquiries/:inquiry/convert', adminOnly, async (c) => {
     const [contact] = await db.query(`select 1 from follow_ups where followable_type = 'inquiry' and followable_id = $1 limit 1`, [id]);
     if (!contact) fail('inquiry', 'Log at least one contact with this inquirer first.');
   }
+  await assertReadyForApplicant(db, inquiry);
   // Admin must choose the active Sales user who will handle the applicant.
   const salesUser = await activeSalesUser(db, v.assigned_sales_user_id, 'assigned_sales_user_id');
   const applicant = await db.tx(async (tx) => {

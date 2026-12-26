@@ -18,7 +18,7 @@ import { followUpSettings } from '../services/followUp.ts';
 import { readLocation, formatLocation, branchNameFromSite } from '../services/psgc.ts';
 import { inviteAccount, inviteDelivery } from '../services/accounts.ts';
 import {
-  checklist, enterStage, latestActivity, latestSigned, preload, REVIEWED_STAGES, sessionActions, sessionStatus, reviewFiles, reviewStage, SITE_PHOTOS, SITE_TYPES, siteState, STAGE_INFO, STAGES,
+  checklist, enterStage, isLateLog, latestActivity, latestSigned, preload, REVIEWED_STAGES, sessionActions, sessionStatus, reviewFiles, reviewStage, SITE_PHOTOS, SITE_TYPES, siteState, STAGE_INFO, STAGES,
   stageOf, submissionOf, submitStage, unopened, waitingOn, type Preload, type Stage,
 } from '../services/redesign/stages.ts';
 import { KIND_LABEL, preview, storeSigned } from '../services/redesign/documents.ts';
@@ -319,6 +319,8 @@ redesignRoutes.post('/pipeline/applicants/:applicant/submit', staff, async (c) =
   const a = await loadApplicant(c);
   editable(a);
   await assertAssignedSales(c, a);
+  // Logging the attendance already submitted these two stages.
+  if (['orientation', 'training'].includes(stageOf(a)) && (await submissionOf(db, a.id, stageOf(a)))?.state === 'submitted') return ok(c, null, 'Already submitted. Admin verifies it.');
   await submitStage(db, a, c.get('user'));
   const stage = stageOf(a);
   await notifyRoles(db, ['admin'], 'stage_submitted', `${STAGE_INFO[stage].label} submitted`, `${a.full_name} (${a.applicant_code}) is ready for review.`, { applicant_id: a.id, stage }, c.get('user'));
@@ -389,7 +391,7 @@ async function sessionRows(c: Context<AppEnv>, completed: { from: string; to: st
       and (s.starts_at at time zone 'Asia/Manila')::date between $${params.length - 1}::date and $${params.length}::date`;
   }
   const rows = await db.query(
-    `select s.id, s.applicant_id, s.activity_type, s.starts_at, s.ends_at, s.status, s.review_status, s.approval_status, s.venue, s.no_show_reason, s.session_key,
+    `select s.id, s.applicant_id, s.activity_type, s.starts_at, s.ends_at, s.status, s.review_status, s.approval_status, s.venue, s.no_show_reason, s.return_reason, s.session_key,
        s.completed_at, a.full_name, a.applicant_code, a.stage, a.preferred_brand_id,
        exists (select 1 from activity_schedules x where x.applicant_id = s.applicant_id and x.activity_type = s.activity_type and x.id > s.id and x.status <> 'cancelled' and x.approval_status <> 'rejected') as rebooked,
        (select name from brands b where b.id = coalesce(s.selected_brand_id, a.preferred_brand_id)) as brand,
@@ -400,7 +402,7 @@ async function sessionRows(c: Context<AppEnv>, completed: { from: string; to: st
        ${when}
      order by s.starts_at ${completed ? 'desc' : ''}, s.id`, params,
   );
-  const out = rows.map((r) => ({ ...r, live_status: SESSION_STATUS(r), type_label: r.activity_type === 'orientation' ? 'Orientation & Tasting' : 'Crew training' }));
+  const out = rows.map((r) => ({ ...r, live_status: SESSION_STATUS(r), late_log: isLateLog(r), type_label: r.activity_type === 'orientation' ? 'Orientation & Tasting' : 'Crew training' }));
   return completed ? out : out.filter((r) => r.live_status !== 'Verified');
 }
 

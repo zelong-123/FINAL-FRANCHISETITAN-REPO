@@ -7,7 +7,9 @@ import { scheduleLimits } from './settings.ts';
 
 const OFFSET_MS = 8 * 3600_000;
 export const MINUTE = 60_000;
-export const VENUE_OPTIONS = ['Main Office (In-person)', 'Virtual'];
+/** Sessions are held in person only. */
+export const MAIN_OFFICE = 'Main Office (In-person)';
+export const VENUE_OPTIONS = [MAIN_OFFICE];
 export const TRACKED_TYPES = ['orientation', 'training'];
 export const DEFAULT_DURATION: Record<string, number> = { orientation: 120, training: 180 };
 /** The same Sales user needs this many minutes between two sessions on the same day. */

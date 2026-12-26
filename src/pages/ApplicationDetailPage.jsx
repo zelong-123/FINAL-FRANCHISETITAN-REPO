@@ -81,8 +81,7 @@ function buildStages(rec, report) {
           rows: [
             ['Lead ID', inq.lead_code], ['Inquiry date', inq.inquiry_date], ['Source', `${SOURCE_LABEL[inq.source] ?? human(inq.source ?? '—')}${inq.submitted_via === 'form' ? ' · via the inquiry form' : ' · added by staff'}`],
             ['Brand of interest', inq.brand ?? 'Not sure yet'], ['Preferred location', inq.preferred_text], ['Budget', inq.budget_range],
-            ['Orientation preference', inq.orientation_preference === 'online' ? 'Online' : inq.orientation_preference ? 'At the office, with tasting' : null],
-            ['Message', inq.message], ['Email confirmed', inq.email_confirmed_at ? fmtDateTime(inq.email_confirmed_at) : (inq.submitted_via === 'form' ? 'Not yet' : null)],
+            ['Message', inq.message], ['Email confirmed', inq.email_confirmed_at ? fmtDateTime(inq.email_confirmed_at) : (inq.email ? 'Not yet' : null)],
             ['Added by', inq.encoded_by], ['Endorsed to', inq.endorsed_to],
           ],
         },

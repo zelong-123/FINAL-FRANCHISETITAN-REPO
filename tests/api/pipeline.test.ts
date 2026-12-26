@@ -25,7 +25,7 @@ const [salesUser] = await q(`select id from users where email = $1`, [SALES]);
 const otherSalesEmail = 'second.sales@example.test';
 const otherSales = await createStaff(call, admin, { full_name: 'Second Sales', email: otherSalesEmail, phone: '09179990001', role: 'sales' });
 const [otherSalesUser] = await q(`select id from users where email = $1`, [otherSalesEmail]);
-const convert = (inquiryId: number, salesId = salesUser.id) => call('POST', `/inquiries/${inquiryId}/convert`, { token: admin, body: { assigned_sales_user_id: salesId } });
+const convert = async (inquiryId: number, salesId = salesUser.id) => { await pg.query(`update franchise_inquiries set email = coalesce(email, 'lead' || id || '@example.test'), email_confirmed_at = now() where id = $1`, [inquiryId]); return call('POST', `/inquiries/${inquiryId}/convert`, { token: admin, body: { assigned_sales_user_id: salesId } }); };
 
 test('inquiries: Marketing creates, role and visibility rules hold, search is case-insensitive', async () => {
   const bad = await call('POST', '/inquiries', { token: marketing, body: { ...lead('Viber Lead'), source: 'viber' } });
@@ -83,6 +83,7 @@ test('full pipeline: endorse, convert, qualify, schedule, LOI, payment, approve,
   assert.equal(again.status, 403);
 
   // Conversion now needs an active Sales user: without one (or with a non-Sales account) it is refused.
+  await pg.query(`update franchise_inquiries set email = coalesce(email, 'lead' || id || '@example.test'), email_confirmed_at = now() where id = $1`, [inquiryId]);
   const noSales = await call('POST', `/inquiries/${inquiryId}/convert`, { token: admin, body: {} });
   assert.equal(noSales.status, 422);
   assert.match(noSales.json.errors.assigned_sales_user_id[0], /Choose the Sales user/);

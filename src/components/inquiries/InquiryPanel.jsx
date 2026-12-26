@@ -48,7 +48,6 @@ function PanelBody({ row, role, onDone, onEndorsed, onClose }) {
     ['Source', `${sourceLabel(row.source)}${row.submitted_via === 'form' ? ', through the inquiry form' : ''}`],
     ['Received', fmtDateTime(row.created_at)],
     ['Lives in', row.current_city], ['Budget', row.budget_range],
-    ['Orientation', row.orientation_preference === 'online' ? 'Online' : row.orientation_preference === 'office' ? 'At the office, with tasting' : null],
   ].filter(([, v]) => v);
 
   return (
@@ -67,7 +66,7 @@ function PanelBody({ row, role, onDone, onEndorsed, onClose }) {
         <span className="text-[13px] text-text-secondary">{brandLabel(row)} · {loc ? [loc.street, loc.barangay, loc.city, loc.province].filter(Boolean).join(', ') : locationLabel(row)}</span>
         <div className="flex flex-col gap-[2px] text-[13px]">
           {row.phone ? <span className="inline-flex items-center gap-1"><a href={`tel:${row.phone.replace(/[^\d+]/g, '')}`} className="ui-focus text-text hover:text-primary-text tabular-nums">{row.phone}</a>{row.viber_number && <span className="text-muted">· Viber</span>}<CopyButton value={row.phone} label="phone" /></span> : <span className="text-muted">No phone</span>}
-          {row.email ? <span className="inline-flex items-center gap-1 min-w-0"><a href={`mailto:${row.email}`} className="ui-focus text-text hover:text-primary-text truncate">{row.email}</a>{row.submitted_via === 'form' && <span className="flex-none text-muted">· {row.email_confirmed_at ? 'confirmed' : 'not confirmed'}</span>}<CopyButton value={row.email} label="email" /></span> : <span className="text-muted">No email</span>}
+          <EmailLine row={row} canEdit={['marketing', 'admin'].includes(role) && ['new', 'endorsed'].includes(row.status) && !row.archived_at} onDone={onDone} />
         </div>
       </header>
 
@@ -148,6 +147,43 @@ function EndorseFooter({ row, ready, onEndorsed }) {
   );
 }
 
+/** The email, whether its owner confirmed it, and the ways to get it confirmed: every later step uses it. */
+function EmailLine({ row, canEdit, onDone }) {
+  const [editing, setEditing] = useState(false);
+  const [email, setEmail] = useState(row.email ?? '');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const run = async (call) => {
+    setBusy(true); setError('');
+    try { const r = await call(); setEditing(false); onDone(r.message); } catch (e) { setError(firstValidationMessage(e)); } finally { setBusy(false); }
+  };
+  const origin = window.location.origin;
+  const link = 'ui-focus bg-transparent border-0 p-0 text-[12.5px] font-semibold text-primary-text cursor-pointer hover:underline disabled:opacity-50';
+  return (
+    <span className="flex flex-col gap-[4px]">
+      {editing ? (
+        <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); run(() => api.put(`/inquiries/${row.id}/email`, { email: email.trim(), origin })); }}>
+          <input autoFocus type="email" required aria-label="Email" className="ui-field px-3 min-h-[36px] flex-1 min-w-0" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@email.com" />
+          <button type="submit" className="ui-btn ui-btn-primary ui-btn-sm" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
+          <button type="button" className="ui-btn ui-btn-tertiary ui-btn-sm" onClick={() => { setEditing(false); setError(''); setEmail(row.email ?? ''); }}>Cancel</button>
+        </form>
+      ) : (
+        <span className="inline-flex items-center gap-1 min-w-0">
+          {row.email ? <><a href={`mailto:${row.email}`} className="ui-focus text-text hover:text-primary-text truncate">{row.email}</a><CopyButton value={row.email} label="email" /></> : <span className="text-muted">No email</span>}
+        </span>
+      )}
+      {!editing && (
+        <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          {row.email && <span className={`tone-text text-[12.5px] font-semibold ${row.email_confirmed_at ? 'tone-endorsed' : 'tone-amber'}`}>{row.email_confirmed_at ? 'Email confirmed' : 'Email not confirmed'}</span>}
+          {canEdit && row.email && !row.email_confirmed_at && <button type="button" className={link} disabled={busy} onClick={() => run(() => api.post(`/inquiries/${row.id}/resend-confirmation`, { origin }))}>{busy ? 'Sending…' : 'Resend confirmation'}</button>}
+          {canEdit && <button type="button" className={link} onClick={() => setEditing(true)}>{row.email ? 'Change' : 'Add email'}</button>}
+        </span>
+      )}
+      {error && <span role="alert" className="tone-rose tone-text text-[12.5px]">{error}</span>}
+    </span>
+  );
+}
+
 function CreateFooter({ row, onDone, onArchive }) {
   const [sales, setSales] = useState([]);
   const [salesId, setSalesId] = useState('');
@@ -166,9 +202,9 @@ function CreateFooter({ row, onDone, onArchive }) {
       </select>
       <div className="flex gap-[10px]">
         <button type="button" className="ui-btn ui-btn-danger" disabled={busy} onClick={onArchive}>Archive lead</button>
-        <button type="button" className="ui-btn ui-btn-primary flex-1" disabled={!salesId || busy} onClick={create}>{busy ? 'Creating…' : 'Create applicant'}</button>
+        <button type="button" className="ui-btn ui-btn-primary flex-1" disabled={!salesId || busy || !row.email_confirmed_at} onClick={create}>{busy ? 'Creating…' : 'Create applicant'}</button>
       </div>
-      <span className="text-[12px] text-muted">{salesId ? 'The applicant starts at Orientation & Tasting, ready to book.' : 'Choose a Sales user to create the applicant.'}</span>
+      <span className="text-[12px] text-muted">{!row.email ? 'Add the email first; it must be confirmed before you can create the applicant.' : !row.email_confirmed_at ? 'Waiting for the inquirer to confirm the email. You can resend the link above.' : salesId ? 'The applicant starts at Orientation & Tasting, ready to book.' : 'Choose a Sales user to create the applicant.'}</span>
     </Footer>
   );
 }

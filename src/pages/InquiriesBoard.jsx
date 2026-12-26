@@ -2,7 +2,7 @@
 // contacts it makes, then endorses to Admin; Admin assigns the Sales user and creates the applicant.
 // The table has three statuses: New, Endorsed, Applicant. A lead that is not interested is archived
 // with a reason (Admin Settings › Archive). Walk-ins and calls are still added by hand. The older page
-// stays at /inquiries/older. Pieces: src/components/inquiries.
+// is no longer routed (/inquiries/older opens this page). Pieces: src/components/inquiries.
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { FaArrowDown, FaArrowUp, FaSort, FaCircleCheck, FaCircleQuestion, FaEnvelopeCircleCheck, FaFileLines, FaInbox, FaMagnifyingGlass, FaPlus, FaShareNodes, FaUserPlus } from 'react-icons/fa6';

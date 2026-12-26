@@ -22,6 +22,7 @@ async function walked() {
   walks += 1;
   const created = await call('POST', '/inquiries', { token: marketing, body: { lead_name: 'Detail Person', first_name: 'Detail', last_name: 'Person', phone: `092112345${String(walks).padStart(2, '0')}`, source: 'facebook', preferred_brand_id: brand.id } });
   await call('POST', `/inquiries/${created.json.data.id}/endorse`, { token: marketing, body: {} });
+  await q(`update franchise_inquiries set email = coalesce(email, 'lead' || id || '@example.test'), email_confirmed_at = now() where id = $1`, [created.json.data.id]);
   const a = (await call('POST', `/inquiries/${created.json.data.id}/convert`, { token: admin, body: { assigned_sales_user_id: salesUser.id } })).json.data;
   await call('POST', `/applicants/${a.id}/requirements/application_form`, { token: sales, form: requirementForm('application_form') });
   await call('POST', `/applicants/${a.id}/requirements/application_form/return`, { token: admin, body: { reason: 'Add the signed copy.' } });

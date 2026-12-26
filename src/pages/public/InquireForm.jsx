@@ -111,15 +111,11 @@ export default function InquireForm() {
         </fieldset>
 
         <fieldset className="border-0 m-0 p-0 flex flex-col gap-3">
-          <legend className="text-[13px] font-extrabold tracking-[.06em] uppercase text-[#4f46e5] mb-[10px]">4 · Budget and orientation</legend>
+          <legend className="text-[13px] font-extrabold tracking-[.06em] uppercase text-[#4f46e5] mb-[10px]">4 · Budget and message</legend>
           <span className="text-[13px] font-semibold">Budget you are ready to invest</span>
           <div className="flex flex-wrap gap-2">{(config?.budgets ?? []).map((b) => <button key={b} type="button" aria-pressed={form.budget_range === b} className={chip(form.budget_range === b)} onClick={() => set('budget_range', b)}>{b}</button>)}</div>
           <Err e={e('budget_range')} />
-          <span className="text-[13px] font-semibold">Orientation you prefer</span>
-          <div className="flex flex-wrap gap-4 text-[14px]">
-            <label className="flex gap-2 items-center"><input type="radio" name="orientation" checked={form.orientation_preference === 'office'} onChange={() => set('orientation_preference', 'office')} /> At the office, with tasting</label>
-            <label className="flex gap-2 items-center"><input type="radio" name="orientation" checked={form.orientation_preference === 'online'} onChange={() => set('orientation_preference', 'online')} /> Online</label>
-          </div>
+          <p className="m-0 text-[12.5px] text-[#5b6278]">Orientation and product tasting are held in person at our Main Office.</p>
           <label className="flex flex-col gap-[6px] text-[13px] font-semibold">Questions or message (optional)
             <textarea rows={3} maxLength={1000} className={`${input} py-[10px]`} placeholder="e.g. Is a 6 sqm kiosk enough?" value={form.message} onChange={(ev) => set('message', ev.target.value)} />
           </label>

@@ -185,7 +185,7 @@ function InquiryView({ data }) {
   const i = data.inquiry;
   const rows = i ? [
     ['Source', sourceText(i)], ['Inquired on', fmtDate(i.inquiry_date ?? i.created_at)], ['Brand of interest', i.brand], ['Budget', i.budget_range],
-    ['Preferred location', i.preferred_text], ['Orientation', i.orientation_preference === 'online' ? 'Online' : i.orientation_preference ? 'Office' : null],
+    ['Preferred location', i.preferred_text], 
     ['Endorsed to', i.endorsed_to], ['Message', i.message],
   ].filter(([, v]) => v) : [];
   return (
@@ -295,7 +295,7 @@ function SessionCard({ data, stage, role, what }) {
     'Awaiting approval': `${at} · waiting for Admin to approve the booking.`,
     Scheduled: `${at} · attendance opens when it starts.`,
     'In session': `In session now · ${at}.`,
-    'Needs log': `Ended ${at} · log attendance within 1 hour.`,
+    'Needs log': `Ended ${at} · complete the session in Activities, by the end of the next working day.`,
     'Log overdue': `${at} · overdue: log Did Not Attend, then adjust.`,
     'Waiting for Admin': `Attended ${at} · Admin verifies it.`,
     Verified: `Attended ${at} · verified.`,
@@ -656,6 +656,7 @@ function SubmitBar({ data, stage, onDone }) {
   const [error, setError] = useState('');
   const sub = stage.submission;
   const missing = stage.items.filter((i) => !i.done);
+  if (['orientation', 'training'].includes(stage.key) && sub?.state !== 'submitted' && missing.length) return <Notice type="info">{sub?.state === 'returned' ? `Returned by Admin: ${sub.remarks}. Correct the log in Activities; saving it sends the stage back to Admin.` : 'Nothing to submit here: completing the session in Activities sends this stage to Admin.'}</Notice>;
   if (sub?.state === 'submitted') return <Notice type="info">Submitted {fmtDateTime(sub.submitted_at)}. Admin reviews the whole stage once; you will be notified.</Notice>;
   const submit = async () => {
     setBusy(true); setError('');

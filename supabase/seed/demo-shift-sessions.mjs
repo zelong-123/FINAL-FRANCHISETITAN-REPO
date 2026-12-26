@@ -13,7 +13,7 @@
 import fs from 'node:fs';
 import postgres from 'postgres';
 import { postgresDb } from '../functions/api/lib/db.ts';
-import { fixStageDates, LATE_EXAMPLES, setDemoStageDays, shiftOpenSessions } from './demo/shiftSessions.ts';
+import { confirmDemoEmails, fixStageDates, LATE_EXAMPLES, moveDemoEmails, setDemoStageDays, shiftOpenSessions } from './demo/shiftSessions.ts';
 import { addRecentCounts } from './demo/recentCounts.ts';
 
 const apply = process.argv.includes('--apply');
@@ -30,6 +30,9 @@ try {
     const staged = await setDemoStageDays(tx);
     for (const x of staged) console.log(`  ${x.name} (${x.stage}): ${x.from} -> ${x.to} days in stage`);
     console.log(`Days in stage set for ${staged.length} applicant(s); late examples: ${Object.entries(LATE_EXAMPLES).map(([n, d]) => `${n} ${d} d`).join(', ')}.`);
+    console.log(`Demo emails moved from @gmail.com to @demo.example.com: ${await moveDemoEmails(tx)} record(s).`);
+    const confirmed = await confirmDemoEmails(tx);
+    console.log(`Email confirmed for ${confirmed.length} endorsed demo lead(s)${confirmed.length ? `: ${confirmed.join(', ')}` : ''}.`);
     const counted = await addRecentCounts(tx);
     for (const x of counted) console.log(`  ${x.name}: last count ${x.from ?? 'never'} -> ${x.to} day(s) ago (${x.materials} materials, no change in stock)`);
     console.log(`Recent physical count added for ${counted.length} branch(es).`);

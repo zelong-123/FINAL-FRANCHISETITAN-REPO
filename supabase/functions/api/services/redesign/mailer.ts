@@ -38,7 +38,8 @@ async function deliver(provider: 'brevo' | 'resend', mail: { to: string; subject
 }
 
 export async function sendEmail(db: Db, mail: { to: string; subject: string; body: string; kind: string; related_type?: string; related_id?: number }): Promise<Row> {
-  const provider = mailProvider();
+  // Reserved test domains (the demo people) exist nowhere: kept in the outbox, never sent.
+  const provider = /@(.+\.)?(example\.(com|net|org)|test|local)$|\.(test|local)$/i.test(mail.to) ? null : mailProvider();
   const [row] = await db.query(
     `insert into outbound_emails (to_email, subject, body, kind, related_type, related_id, provider) values ($1, $2, $3, $4, $5, $6, $7) returning *`,
     [mail.to, mail.subject, mail.body, mail.kind, mail.related_type ?? null, mail.related_id ?? null, provider ?? 'outbox'],

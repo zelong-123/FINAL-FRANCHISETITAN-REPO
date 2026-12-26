@@ -8,6 +8,8 @@ import { REASON_MIN } from '../accountability.ts';
 import { requiredItemsOf, requiredPaymentsBlocker } from '../requiredPayments.ts';
 import { logEvent } from '../applicantStage.ts';
 import { formatLocation } from '../psgc.ts';
+import { syncActivity, updateActivity } from '../schedule/sync.ts';
+import { addWorkingDays, manilaDate } from '../workingDays.ts';
 
 // Order (Dec 2026): the application requirements come before the LOI and the site; the franchise
 // agreement is signed after the site is approved, at the start of stage 5 (Agreement & Payment).
@@ -107,8 +109,12 @@ export async function latestActivity(db: Db, applicantId: number, type: string, 
   return row ?? null;
 }
 
-/** 1 hour after a session ends, Attended can no longer be logged (Did Not Attend only). */
-export const LOG_WINDOW_MS = 60 * 60_000;
+/** Attended can be logged until the end of the next working day (Friday's session: until Monday night).
+ * After that only Did Not Attend. More than 1 hour after the end, the log is marked "Late log" for Admin. */
+export const attendedUntil = (endsAt: Date | string) => new Date(`${addWorkingDays(manilaDate(new Date(endsAt)), 1)}T23:59:59+08:00`);
+export const LATE_LOG_MS = 60 * 60_000;
+export const isLateLog = (r: Row) => Boolean(r.status === 'completed' && r.completed_at && r.ends_at
+  && new Date(r.completed_at).getTime() - new Date(r.ends_at).getTime() > LATE_LOG_MS);
 
 /** The one live status of a booking, used by both the Applicant record checklist and Activities & Schedule,
  * so the two always say the same thing. */
@@ -120,7 +126,8 @@ export function sessionStatus(r: Row, now = Date.now()): string {
   if (r.status === 'completed') return r.review_status === 'approved' ? 'Verified' : 'Waiting for Admin';
   if (now < start) return 'Scheduled';
   if (now < end) return 'In session';
-  return now - end > LOG_WINDOW_MS ? 'Log overdue' : 'Needs log';
+  if (r.review_status === 'returned') return 'Needs log'; // Admin returned it: Sales corrects the log
+  return now > attendedUntil(new Date(end)).getTime() ? 'Log overdue' : 'Needs log';
 }
 
 /** What the Applicant record's Session card may offer: a new booking only when there is none yet or the
@@ -350,7 +357,16 @@ export async function submitStage(db: Db, a: Row, user: Row) {
 export async function reviewStage(db: Db, a: Row, user: Row, decision: 'approve' | 'return' | 'reject', remarks: string | null, extra: Row = {}) {
   const stage = stageOf(a);
   if (!REVIEWED_STAGES.includes(stage)) fail('stage', `${STAGE_INFO[stage].label} has no stage review.`);
-  const sub = await submissionOf(db, a.id, stage);
+  const isSession = stage === 'orientation' || stage === 'training';
+  let sub = await submissionOf(db, a.id, stage);
+  // A session logged before logging submitted the stage by itself: the log counts as the submission.
+  if (isSession && !sub) {
+    const act = await latestActivity(db, a.id, stage);
+    if (act?.status === 'completed' && act.completion_submitted_by_user_id) {
+      await upsertSubmission(db, a.id, stage, { state: 'submitted', submitted_by_user_id: act.completion_submitted_by_user_id, submitted_at: act.completion_submitted_at ?? act.completed_at });
+      sub = await submissionOf(db, a.id, stage);
+    }
+  }
   if (sub?.state !== 'submitted') fail('stage', 'Sales has not submitted this stage yet.');
   if (Number(sub!.submitted_by_user_id) === Number(user.id)) abort(403, 'The person who submitted a stage cannot review it.');
   const text = String(remarks ?? '').trim();
@@ -377,6 +393,13 @@ export async function reviewStage(db: Db, a: Row, user: Row, decision: 'approve'
     const next = await nextOpenStage(db, a.id, stage);
     const passed = STAGES.slice(STAGES.indexOf(stage) + 1, STAGES.indexOf(next!)).map((s) => STAGE_INFO[s].label);
     await enterStage(db, a, next!, user.id, `${text || `${STAGE_INFO[stage].label} approved.`}${passed.length ? ` ${passed.join(', ')} already approved.` : ''}`);
+  } else if (decision === 'return' && isSession) {
+    // The session opens again for Sales, who corrects the log; saving it submits the stage again.
+    const act = await latestActivity(db, a.id, stage);
+    if (act?.status === 'completed') {
+      const row = await updateActivity(db, act, { status: 'confirmed', completed_at: null, review_status: 'returned', reviewed_by_user_id: user.id, reviewed_at: new Date(), return_reason: text });
+      await syncActivity(db, row, Number(user.id));
+    }
   } else if (decision === 'reject') {
     await db.query(`update applicants set status = 'rejected', rejected_at = now() where id = $1`, [a.id]);
   }

@@ -814,7 +814,6 @@ export default function Activities() {
       starts_at: window.starts_at,
       duration_minutes: window.duration_minutes,
       venue: form.venue || null,
-      meeting_link: form.meeting_link?.trim() || null,
       participants,
       // Session choice: joining the existing session at this date/time, or a
       // separate one created beside it (same date/time, own capacity).

@@ -1,9 +1,11 @@
 // Activities & Schedule · Pipeline (redesign): sessions grouped by day, a live status for every
 // applicant (Scheduled → In session → Needs log → Log overdue → Waiting for Admin → Verified, or
 // Did Not Attend). Nothing is marked by itself. Rules:
-//  - only the applicant's assigned Sales user logs attendance; Admin verifies it in the stage review;
-//  - logging opens at the session's start; 1 hour after its end it is "Log overdue": only Did Not
-//    Attend (with a reason) is accepted, then the schedule is adjusted;
+//  - only the applicant's assigned Sales user completes a session (attendance per applicant, one save);
+//    a blinking blue dot marks the sessions waiting for that. Saving sends the attended applicants to
+//    Admin, who verifies them here (all at once, or returns one with a reason);
+//  - logging opens at the session's start. Attended can be logged until the end of the next working day
+//    ("Late log" when more than 1 hour after the end); then it is "Log overdue": Did Not Attend only;
 //  - Adjust Schedule opens the Schedule activity form (Master schedule) with the applicant and activity filled in;
 //  - ?applicant=ID (from the Applicant record) shows that applicant only; the panel can show the rest of the session;
 //  - Verified sessions leave the list; "Show completed" lists them by month or date.
@@ -34,6 +36,9 @@ const dayLabel = (d) => manila({ weekday: 'short', month: 'short', day: 'numeric
 const fullDate = (d) => manila({ month: 'short', day: 'numeric', year: 'numeric' }).format(new Date(d));
 const time = (d) => manila({ hour: 'numeric', minute: '2-digit' }).format(new Date(d));
 const field = 'min-h-[36px] px-2 rounded-[6px] border border-input-line bg-input-bg text-text text-[13px]';
+
+/** Ended, and somebody in it is not logged yet: the blue dot of the assigned Sales user. */
+const toComplete = (s) => s.people.some((p) => ['Needs log', 'Log overdue'].includes(p.live_status));
 
 export default function SessionsBoard() {
   const { role } = useAuth();
@@ -99,8 +104,8 @@ export default function SessionsBoard() {
   useEffect(() => { const onKey = (e) => { if (e.key === 'Escape') setPicked(null); }; window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey); }, []);
   const c = data?.counts;
   const queues = c ? [
-    { key: 'Needs log', icon: FaClipboardList, label: 'Needs log', count: c.needs_log, hint: 'Ended up to 1 hour ago, attendance not logged', color: '#d97706' },
-    { key: 'Log overdue', icon: FaTriangleExclamation, label: 'Log overdue', count: c.overdue, hint: 'More than 1 hour after the end, no log: Did Not Attend only', color: '#ef4444' },
+    { key: 'Needs log', icon: FaClipboardList, label: 'Needs log', count: c.needs_log, hint: 'Ended, attendance not logged yet', color: '#d97706' },
+    { key: 'Log overdue', icon: FaTriangleExclamation, label: 'Log overdue', count: c.overdue, hint: 'Not logged by the end of the next working day: Did Not Attend only', color: '#ef4444' },
     { key: 'today', icon: FaCalendarDay, label: 'Today', count: c.today, hint: 'Sessions today', color: '#0ea5e9' },
     { key: 'Waiting for Admin', icon: FaClock, label: 'Waiting for Admin', count: c.waiting_admin, hint: 'Logged, to verify', color: '#6366f1' },
     { key: 'Awaiting approval', icon: FaHourglassHalf, label: 'Awaiting approval', count: c.awaiting_approval ?? 0, hint: 'Booked or moved by Sales, Admin approves', color: '#a855f7' },
@@ -167,10 +172,10 @@ export default function SessionsBoard() {
                     <button key={s.key} type="button" aria-pressed={on} onClick={() => setPicked(on ? null : s.key)}
                       className={`w-full text-left grid grid-cols-[minmax(0,2fr)_minmax(0,1.8fr)_minmax(0,1.5fr)_minmax(0,1.4fr)] gap-x-5 items-center px-5 py-[14px] border-0 border-b border-line cursor-pointer text-text ${on ? 'bg-surface-strong' : 'bg-transparent hover:bg-hover'}`}
                       style={{ borderLeft: `3px solid ${on ? '#6366f1' : 'transparent'}` }}>
-                      <span className="flex flex-col gap-[2px]"><span className="text-[13px] font-extrabold uppercase tracking-[.02em]">{shown[0].full_name}{!focusApplicant && s.people.length > 1 ? <span className="font-semibold normal-case text-muted">, +{s.people.length - 1}</span> : ''}</span><span className="text-[11.5px] text-muted">{focusApplicant ? (shown[0].live_status) : `${s.people.length} applicant${s.people.length > 1 ? 's' : ''}`}</span></span>
+                      <span className="flex flex-col gap-[2px]"><span className="text-[13px] font-extrabold uppercase tracking-[.02em]">{role === 'sales' && toComplete(s) && <span role="img" aria-label="To complete" title="This session ended: complete it" className="session-dot" />}{shown[0].full_name}{!focusApplicant && s.people.length > 1 ? <span className="font-semibold normal-case text-muted">, +{s.people.length - 1}</span> : ''}</span><span className="text-[11.5px] text-muted">{focusApplicant ? (shown[0].live_status) : `${s.people.length} applicant${s.people.length > 1 ? 's' : ''}`}</span></span>
                       <span className="flex items-center gap-2"><span className="flex-none w-[9px] h-[9px] rounded-full" style={{ background: TYPE_COLOR[s.type] }} /><span className="flex flex-col gap-[2px]"><span className="text-[13px] font-normal">{s.label}</span><span className="text-[11.5px] text-muted">{s.brand || '—'}</span></span></span>
                       <span className="flex flex-col gap-[2px]" title={mins >= 60 ? `${Math.round(mins / 60)} hour${mins >= 120 ? 's' : ''}` : `${mins} min`}><span className="text-[13.5px] font-bold">{fullDate(s.starts_at)}</span><span className="text-[12px] text-muted">{time(s.starts_at)} – {time(s.ends_at)}</span></span>
-                      <span className={`text-[13px] font-bold ${STATUS_STYLE[focusApplicant ? shown[0].live_status : s.status] ?? 'text-muted'}`}>{focusApplicant ? shown[0].live_status : s.status}</span>
+                      <span className={`text-[13px] font-bold ${STATUS_STYLE[focusApplicant ? shown[0].live_status : s.status] ?? 'text-muted'}`}>{focusApplicant ? shown[0].live_status : s.status}{role === 'sales' && toComplete(s) && <span className="block text-[12px] font-semibold text-primary-text">Complete session</span>}{role === 'admin' && s.status === 'Waiting for Admin' && <span className="block text-[12px] font-semibold text-primary-text">Verify</span>}</span>
                     </button>
                   );
                 })}
@@ -184,10 +189,10 @@ export default function SessionsBoard() {
 
       <div className="flex flex-wrap gap-[14px] items-center px-4 py-3 border border-dashed border-line-strong rounded-[8px] text-[12px] text-muted">
         <b className="text-text">Session types</b>
-        <span className="inline-flex items-center gap-[6px]"><span className="w-[10px] h-[10px] rounded-full" style={{ background: TYPE_COLOR.orientation }} />Orientation &amp; Tasting · stage 2 · up to 5 · office or online</span>
+        <span className="inline-flex items-center gap-[6px]"><span className="w-[10px] h-[10px] rounded-full" style={{ background: TYPE_COLOR.orientation }} />Orientation &amp; Tasting · stage 2 · up to 5 · Main Office</span>
         <span className="inline-flex items-center gap-[6px]"><span className="w-[10px] h-[10px] rounded-full" style={{ background: TYPE_COLOR.training }} />Crew training · stage 6 · 1 · same brand</span>
-        <b className="text-text ml-2">Statuses</b><span>Awaiting approval → Scheduled → In session → Needs log → Log overdue (1 hour after the end) → Waiting for Admin → Verified · or Did Not Attend</span>
-        <span>Only the assigned Sales user logs attendance; Admin verifies. Mon–Fri 9–5, no past dates, 1-hour handler gap. Nothing is marked automatically.</span>
+        <b className="text-text ml-2">Statuses</b><span>Awaiting approval → Scheduled → In session → Needs log → Log overdue (not logged by the end of the next working day) → Waiting for Admin → Verified · or Did Not Attend</span>
+        <span>Only the assigned Sales user completes a session; Admin verifies. Mon–Fri 9–5, no past dates, 1-hour handler gap. Nothing is marked automatically.</span>
       </div>
     </div>
   );
@@ -211,29 +216,38 @@ function SessionPanel({ session, role, focusApplicant, onDone, onClose }) {
   const others = session.people.length - (focused ? session.people.filter((p) => p.applicant_id === focusApplicant).length : session.people.length);
   // Only the assigned Sales user logs (the Sales list only holds their own applicants).
   const open = isSales ? people.filter((p) => ['In session', 'Needs log', 'Log overdue'].includes(p.live_status)) : [];
+  const markable = open.filter((p) => p.live_status !== 'Log overdue');
+  const toVerify = role === 'admin' ? people.filter((p) => p.live_status === 'Waiting for Admin') : [];
   const canLog = open.length > 0;
   const set = (id, patch) => setMarks((m) => ({ ...m, [id]: { ...(m[id] ?? {}), ...patch } }));
   const reasonOk = (p) => (marks[p.id]?.reason ?? '').trim().length >= 5;
-  const validOf = (p) => { const m = marks[p.id]; return m && (m.attended === 'yes' ? (session.type !== 'orientation' || m.brand) : m.attended === 'no' && reasonOk(p)); };
+  // The brand starts as the one on the applicant's record; Sales changes it only when another was chosen.
+  const brandOf = (p) => marks[p.id]?.brand ?? (p.preferred_brand_id ? String(p.preferred_brand_id) : '');
+  const validOf = (p) => { const m = marks[p.id]; return m && (m.attended === 'yes' ? (session.type !== 'orientation' || brandOf(p)) : m.attended === 'no' && reasonOk(p)); };
+  const markAll = () => setMarks((m) => ({ ...m, ...Object.fromEntries(markable.map((p) => [p.id, { ...(m[p.id] ?? {}), attended: 'yes' }])) }));
   const ready = open.filter(validOf);
   const logOne = async (p) => {
     const m = marks[p.id];
-    await api.post(`/activities/${p.id}/log`, { attended: m.attended, selected_brand_id: m.brand ? Number(m.brand) : undefined, reason: m.reason, notes: m.notes });
+    await api.post(`/activities/${p.id}/log`, { attended: m.attended, selected_brand_id: session.type === 'orientation' && brandOf(p) ? Number(brandOf(p)) : undefined, reason: m.reason, notes: m.notes });
   };
   const forget = (p) => setMarks((m) => { const { [p.id]: _gone, ...rest } = m; return rest; });
-  const save = async () => {
+  /** One after another: a refused applicant stays in the form with the reason, the others are saved. */
+  const each = async (list, run, done) => {
     setBusy(true); setError('');
-    try {
-      for (const p of ready) await logOne(p);
-      onDone(`${ready.length} applicant${ready.length > 1 ? 's' : ''} logged.`);
-      setMarks({});
-    } catch (e) { setError(firstValidationMessage(e)); } finally { setBusy(false); }
+    const saved = []; const failed = [];
+    for (const p of list) { try { await run(p); saved.push(p); } catch (e) { failed.push(`${p.full_name}: ${firstValidationMessage(e)}`); } }
+    if (saved.length) onDone(done(saved.length));
+    if (failed.length) setError(failed.join(' '));
+    setBusy(false);
   };
-  // [Save]: Did Not Attend with its reason, for one applicant.
-  const saveNotAttended = async (p) => {
-    setBusy(true); setError('');
-    try { await logOne(p); forget(p); onDone(`${p.full_name}: logged Did Not Attend.`); } catch (e) { setError(firstValidationMessage(e)); } finally { setBusy(false); }
-  };
+  const save = () => each(ready, async (p) => { await logOne(p); forget(p); }, (n) => {
+    const came = ready.filter((p) => marks[p.id].attended === 'yes').length;
+    return `${n} logged.${came ? ' Attended applicants were sent to Admin to verify.' : ''}`;
+  });
+  // Admin: verify is the approval of the applicant's stage; Return opens the log again for Sales.
+  const verify = (list) => each(list, (p) => api.post(`/pipeline/applicants/${p.applicant_id}/review`, { decision: 'approve' }), (n) => `${n} applicant${n > 1 ? 's' : ''} verified and moved to the next stage.`);
+  const [returning, setReturning] = useState(null); // { id, remarks }
+  const giveBack = (p) => each([p], async () => { await api.post(`/pipeline/applicants/${p.applicant_id}/review`, { decision: 'return', remarks: returning.remarks.trim() }); setReturning(null); }, () => `${p.full_name} returned to Sales.`);
   // [Adjust Schedule] opens the Schedule activity form in the Master schedule:
   //  - not logged yet (Scheduled / In session / Needs log): the booking itself moves (Edit form);
   //  - Did Not Attend (already logged, or marked here with a reason — saved first): a new booking,
@@ -249,7 +263,7 @@ function SessionPanel({ session, role, focusApplicant, onDone, onClose }) {
       try { await logOne(p); forget(p); navigate(bookAgainLink(p)); } catch (e) { setError(firstValidationMessage(e)); } finally { setBusy(false); }
       return;
     }
-    if (p.live_status === 'Log overdue') { setError('More than 1 hour after the end: mark Did Not Attend with a reason, then adjust the schedule.'); return; }
+    if (p.live_status === 'Log overdue') { setError('Mark Did Not Attend with a reason first, then adjust the schedule.'); return; }
     navigate(`/activities/older?view=master-schedule&edit=${p.id}`);
   };
   const decide = async (p, action) => {
@@ -286,9 +300,10 @@ function SessionPanel({ session, role, focusApplicant, onDone, onClose }) {
 
         <div className="flex flex-col gap-[10px]">
           <span className="flex justify-between items-baseline gap-2">
-            <span className="text-[11.5px] font-extrabold tracking-[.06em] uppercase text-muted">{canLog ? 'Log each applicant' : 'Applicants'}</span>
+            <span className="text-[11.5px] font-extrabold tracking-[.06em] uppercase text-muted">{canLog ? 'Complete this session' : 'Applicants'}</span>
             <span className="text-[12px] font-semibold text-muted">{loggedCount} of {people.length} logged</span>
           </span>
+          {markable.length > 1 && <Button variant="outline" className="w-full min-h-[38px]" disabled={busy} onClick={markAll}>Mark all attended ({markable.length})</Button>}
           {focused && others > 0 && (
             <button type="button" aria-pressed={showAll} onClick={() => setShowAll(!showAll)} className="self-start border-0 bg-transparent p-0 text-[12px] font-bold text-accent cursor-pointer">
               {showAll ? 'Hide the others' : `Show all applicants in session (${session.people.length})`}
@@ -300,16 +315,17 @@ function SessionPanel({ session, role, focusApplicant, onDone, onClose }) {
             const overdue = p.live_status === 'Log overdue';
             const no = m.attended === 'no';
             return (
-              <div key={p.id} className={`flex flex-col gap-3 p-[16px] rounded-[8px] border ${p.applicant_id === focusApplicant && showAll ? 'border-[#6366f1]' : 'border-line'} bg-surface-subtle`}>
+              <div key={p.id} className={`flex flex-col gap-3 p-[12px_14px] rounded-[8px] border ${p.applicant_id === focusApplicant && showAll ? 'border-[#6366f1]' : 'border-line'} bg-surface-subtle`}>
                 <div className="flex justify-between items-start gap-2">
                   <span className="flex flex-col gap-[3px] min-w-0">
                     <Link to={`/applicants/${p.applicant_id}`} className="text-[15px] font-bold text-text hover:text-accent no-underline">{p.full_name}</Link>
                     <span className="font-mono text-[12px] text-muted tracking-[.02em]">{p.applicant_code}</span>
                   </span>
-                  <span className={`flex-none text-[12.5px] font-bold ${STATUS_STYLE[p.live_status] ?? 'text-muted'}`}>{p.live_status}</span>
+                  <span className={`flex-none text-[12.5px] font-bold ${STATUS_STYLE[p.live_status] ?? 'text-muted'}`}>{p.live_status}{p.late_log && p.live_status === 'Waiting for Admin' && <span className="block text-right text-[11.5px] font-semibold text-[#fbbf24]" title="Logged more than 1 hour after the session ended">Late log</span>}</span>
                 </div>
+                {p.review_status === 'returned' && loggable && <span className="text-[13px] text-[#fbbf24]">Returned by Admin: {p.return_reason}</span>}
                 {p.live_status === 'Did Not Attend' && (p.no_show_reason || p.rebooked) && <span className="text-[13px] text-muted">{p.no_show_reason}{p.rebooked ? `${p.no_show_reason ? ' · ' : ''}new date booked` : ''}</span>}
-                {overdue && loggable && <span className="text-[13.5px] text-text-secondary">More than 1 hour after the session ended: it can only be logged as Did Not Attend, then moved to a new date.</span>}
+                {overdue && loggable && <span className="text-[13.5px] text-text-secondary">Attended could be logged until the end of the next working day. It can only be logged as Did Not Attend now, then moved to a new date.</span>}
                 {overdue && !isSales && <span className="text-[13px] text-muted">Waiting for the assigned Sales user to log Did Not Attend and adjust the schedule.</span>}
                 {loggable && (
                   <span className="flex gap-2">
@@ -319,7 +335,7 @@ function SessionPanel({ session, role, focusApplicant, onDone, onClose }) {
                 )}
                 {loggable && m.attended === 'yes' && session.type === 'orientation' && (
                   <label className="flex flex-col gap-[6px]"><span className={label}>Brand the applicant chose</span>
-                    <select value={m.brand ?? ''} onChange={(e) => set(p.id, { brand: e.target.value })} className={`${field} min-h-[42px]`}>
+                    <select value={brandOf(p)} onChange={(e) => set(p.id, { brand: e.target.value })} className={`${field} min-h-[42px]`}>
                       <option value="">Choose a brand</option>{brands.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
                     </select>
                   </label>
@@ -329,12 +345,8 @@ function SessionPanel({ session, role, focusApplicant, onDone, onClose }) {
                     <input value={m.reason ?? ''} onChange={(e) => set(p.id, { reason: e.target.value })} placeholder="Reason (e.g. called twice, no answer)" className={`${field} min-h-[42px]`} />
                   </label>
                 )}
-                {(loggable || canAdjust(p)) && (
+                {canAdjust(p) && (!loggable || no) && (
                   <span className="flex flex-col gap-2">
-                    {loggable && (
-                      <Button variant="primary" className={wide} busy={busy} disabled={!no || !reasonOk(p)} onClick={() => saveNotAttended(p)}
-                        title={!no ? 'Save is for Did Not Attend: choose it and give the reason' : undefined}>Save</Button>
-                    )}
                     {canAdjust(p) && (
                       <Button variant={p.live_status === 'Did Not Attend' && !loggable ? 'primary' : 'outline'} className={wide} busy={busy}
                         disabled={overdue && !(no && reasonOk(p))} onClick={() => adjust(p)}>Adjust Schedule</Button>
@@ -347,7 +359,18 @@ function SessionPanel({ session, role, focusApplicant, onDone, onClose }) {
                     <Button variant="reject" className={wide} busy={busy} onClick={() => decide(p, 'reject')}>Reject</Button>
                   </span>
                 ) : <span className="text-[13px] text-muted">Waiting for Admin to approve this booking.</span>)}
-                {p.live_status === 'Waiting for Admin' && role === 'admin' && <Link to={`/applicants/${p.applicant_id}`} className="w-full"><Button variant="approve" className={wide}>Open to verify</Button></Link>}
+                {p.live_status === 'Waiting for Admin' && role === 'admin' && (returning?.id === p.id ? (
+                  <span className="flex flex-col gap-2">
+                    <input autoFocus value={returning.remarks} onChange={(e) => setReturning({ id: p.id, remarks: e.target.value })} placeholder="What should Sales correct?" aria-label="Reason for returning" className={`${field} min-h-[42px]`} />
+                    <span className="flex gap-2"><Button variant="reject" className="flex-1" busy={busy} disabled={returning.remarks.trim().length < 5} onClick={() => giveBack(p)}>Return to Sales</Button><Button variant="outline" onClick={() => setReturning(null)}>Cancel</Button></span>
+                  </span>
+                ) : (
+                  <span className="flex items-center gap-2">
+                    {session.type === 'orientation' && <span className="mr-auto text-[13px] text-text-secondary">Chose <b className="text-text">{p.brand ?? '—'}</b></span>}
+                    {toVerify.length > 1 && <Button variant="approve" className="min-h-[36px]" busy={busy} onClick={() => verify([p])}>Verify</Button>}
+                    <Button variant="outline" className="min-h-[36px]" disabled={busy} onClick={() => setReturning({ id: p.id, remarks: '' })}>Return</Button>
+                  </span>
+                ))}
               </div>
             );
           })}
@@ -359,10 +382,15 @@ function SessionPanel({ session, role, focusApplicant, onDone, onClose }) {
         {error && <span className="text-[12.5px] text-[#ef4444]">{error}</span>}
         {canLog ? (
           <>
-            <Button variant={ready.length === open.length ? 'primary' : 'outline'} className={wide} busy={busy} disabled={!ready.length} onClick={save}>Save log ({ready.length} of {open.length} logged)</Button>
-            <span className="text-[12px] text-muted">Logging opens when the session starts and Attended closes 1 hour after it ends. Attended applicants go to Admin for verification.</span>
+            <Button variant={ready.length === open.length ? 'primary' : 'outline'} className={wide} busy={busy} disabled={!ready.length} onClick={save}>Complete session ({ready.length} of {open.length})</Button>
+            <span className="text-[12px] text-muted">One save for everybody. Attended applicants go to Admin to verify.</span>
           </>
-        ) : role === 'admin' ? <span className="text-[12.5px] text-muted">The assigned Sales user logs attendance; you verify it in the applicant&apos;s stage review.</span>
+        ) : toVerify.length > 0 ? (
+          <>
+            <Button variant="approve" className={wide} busy={busy} onClick={() => verify(toVerify)}>{toVerify.length > 1 ? `Verify all (${toVerify.length})` : 'Verify'}</Button>
+            <span className="text-[12px] text-muted">Verified applicants move to the next stage.</span>
+          </>
+        ) : role === 'admin' ? <span className="text-[12.5px] text-muted">The assigned Sales user completes the session; you verify it here.</span>
           : !started ? <span className="text-[12.5px] text-muted">Logging opens when the session starts. You can adjust the schedule before that.</span>
             : <span className="text-[12.5px] text-muted">Every applicant shown here is logged.</span>}
       </div>

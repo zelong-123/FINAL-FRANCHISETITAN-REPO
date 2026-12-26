@@ -8,6 +8,7 @@
 //  - a session where someone is already logged (moving it would move their attendance too): its
 //    open bookings stay as the Needs log / Log overdue examples;
 //  - `keep`: applicants whose open session stays put (the redesign's Log overdue example).
+import { ACTIVE, demoEmail, LEADS, PIPELINE } from './people.ts';
 import type { Db, Row } from '../../functions/api/lib/db.ts';
 
 const DAY_MS = 24 * 3600_000;
@@ -86,4 +87,26 @@ export async function setDemoStageDays(db: Db): Promise<Row[]> {
     changed.push({ id: a.id, name: a.full_name, stage: a.stage, from: a.days, to: Math.floor((Date.now() - at.getTime()) / DAY_MS) });
   }
   return changed;
+}
+
+/** The first demo data gave its invented people @gmail.com addresses, which could belong to real strangers,
+ * and the system now emails leads and applicants. They move to @demo.example.com (nothing is ever delivered
+ * there). Only an exact name + email match moves; accounts that sign in keep their email. */
+export async function moveDemoEmails(db: Db): Promise<number> {
+  let moved = 0;
+  for (const p of [...ACTIVE, ...PIPELINE, ...LEADS]) {
+    const name = `${p.first} ${p.last}`;
+    const from = demoEmail(p, 'gmail.com');
+    moved += (await db.query(`update franchise_inquiries set email = $1 where lead_name = $2 and lower(email) = $3 returning id`, [demoEmail(p), name, from])).length;
+    moved += (await db.query(`update applicants set email = $1 where full_name = $2 and lower(email) = $3 and user_id is null returning id`, [demoEmail(p), name, from])).length;
+  }
+  return moved;
+}
+
+/** Demo leads cannot open an email: the endorsed ones count as confirmed, so Admin can show Create applicant. */
+export async function confirmDemoEmails(db: Db): Promise<string[]> {
+  const rows = await db.query(
+    `update franchise_inquiries set email_confirmed_at = now() where status = 'endorsed' and archived_at is null and email_confirmed_at is null and email ilike '%example.com' returning lead_name`,
+  );
+  return rows.map((r) => String(r.lead_name));
 }

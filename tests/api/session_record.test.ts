@@ -33,13 +33,19 @@ const record = async (id: number) => {
   return r.json.data.stages.find((s: any) => s.key === 'orientation');
 };
 
-test('live status: the same rule everywhere (1 hour after the end → Log overdue)', () => {
+test('live status: the same rule everywhere (not logged by the end of the next working day → Log overdue)', () => {
   const now = Date.now();
   const row = (startMs: number, extra = {}) => ({ starts_at: new Date(startMs).toISOString(), ends_at: new Date(startMs + 2 * H).toISOString(), status: 'confirmed', approval_status: 'immediate', ...extra });
   assert.equal(sessionStatus(row(now + H)), 'Scheduled');
   assert.equal(sessionStatus(row(now - H)), 'In session');
   assert.equal(sessionStatus(row(now - 2.5 * H)), 'Needs log');
-  assert.equal(sessionStatus(row(now - 4 * H)), 'Log overdue');
+  assert.equal(sessionStatus(row(now - 4 * H)), 'Needs log', 'later the same day it can still be logged as Attended');
+  assert.equal(sessionStatus(row(now - 200 * H)), 'Log overdue');
+  assert.equal(sessionStatus(row(now - 200 * H, { review_status: 'returned' })), 'Needs log', 'returned by Admin: open again for Sales');
+  // Friday 9-11 AM, Manila: Attended until Monday night, not on Tuesday.
+  const friday = { starts_at: '2027-01-08T01:00:00Z', ends_at: '2027-01-08T03:00:00Z', status: 'confirmed', approval_status: 'immediate' };
+  assert.equal(sessionStatus(friday, Date.parse('2027-01-11T15:30:00Z')), 'Needs log');
+  assert.equal(sessionStatus(friday, Date.parse('2027-01-11T16:30:00Z')), 'Log overdue');
   assert.equal(sessionStatus(row(now - 4 * H, { status: 'no_show' })), 'Did Not Attend');
   assert.equal(sessionStatus(row(now - 4 * H, { status: 'completed' })), 'Waiting for Admin');
   assert.equal(sessionStatus(row(now + H, { approval_status: 'pending_admin' })), 'Awaiting approval');
@@ -51,7 +57,7 @@ test('record: no new booking while one is open; checklist and Pipeline agree', a
   let st = await record(id);
   assert.equal(st.session.can_book, true, 'nothing booked: Book shows');
 
-  const act = await book(id, Date.now() - 30 * H); // a past booking nobody logged
+  const act = await book(id, Date.now() - 200 * H); // a past booking nobody logged
   st = await record(id);
   assert.equal(st.session.status, 'Log overdue');
   assert.equal(st.session.can_book, false, 'an open booking hides Book in the Master schedule');

@@ -53,7 +53,7 @@ export default function WalkInForm({ onClose, onSaved }) {
   const filled = Boolean(f.first_name.trim() && f.last_name.trim() && f.phone.trim() && f.preferred_brand_id);
   const ready = filled && (!matches || reason.trim().length >= 5) && !busy;
   const create = async () => (await api.post('/inquiries', {
-    ...f, lead_name: `${f.first_name} ${f.last_name}`.trim(), preferred_brand_id: Number(f.preferred_brand_id), email: f.email.trim() || null,
+    ...f, lead_name: `${f.first_name} ${f.last_name}`.trim(), preferred_brand_id: Number(f.preferred_brand_id), email: f.email.trim() || null, origin: window.location.origin,
     ...(matches ? { duplicate_reason: reason.trim() } : {}),
   })).data;
   const failed = (e) => {
@@ -120,7 +120,7 @@ export default function WalkInForm({ onClose, onSaved }) {
               <Field label="First name" required icon={FaRegUser}><input required autoComplete="off" maxLength={100} className={field} placeholder="Maria" value={f.first_name} onChange={set('first_name')} /></Field>
               <Field label="Last name" required icon={FaRegUser}><input required autoComplete="off" maxLength={100} className={field} placeholder="Santos" value={f.last_name} onChange={set('last_name')} /></Field>
               <Field label="Mobile" required icon={FaMobileScreen}><input required type="tel" inputMode="tel" autoComplete="off" maxLength={50} className={field} placeholder="09171234567" value={f.phone} onChange={set('phone')} /></Field>
-              <Field label="Email" icon={FaEnvelope}><input type="email" autoComplete="off" maxLength={255} className={field} placeholder="name@company.com" value={f.email} onChange={set('email')} /></Field>
+              <Field label="Email" icon={FaEnvelope}><input type="email" autoComplete="off" maxLength={255} className={field} placeholder="name@company.com" title="A confirmation link is sent here. Admin needs a confirmed email to create the applicant." value={f.email} onChange={set('email')} /></Field>
             </div>
           </section>
 

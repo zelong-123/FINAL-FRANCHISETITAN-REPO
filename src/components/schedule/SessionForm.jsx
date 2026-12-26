@@ -28,7 +28,7 @@ function initialForm(mode, session, applicant) {
   if (mode === 'create') {
     return {
       applicant_ids: [], activity_type: 'orientation', brand_id: '', date: '', start: '', end: '',
-      handler_id: '', venue: '', remarks: '', max_capacity: '',
+      handler_id: '', venue: VENUE_OPTIONS[0], remarks: '', max_capacity: '',
     };
   }
   const start = splitManila(session.start_at);
@@ -41,7 +41,7 @@ function initialForm(mode, session, applicant) {
     start: start.time,
     end: end.time,
     handler_id: session.handler_id ? String(session.handler_id) : '',
-    venue: session.venue || '',
+    venue: VENUE_OPTIONS.includes(session.venue) ? session.venue : VENUE_OPTIONS[0],
     remarks: mode === 'edit' ? (session.remarks || '') : '',
     max_capacity: mode === 'edit' ? String(session.max_capacity) : '',
   };
@@ -419,7 +419,6 @@ export default function SessionForm({ mode = 'create', session = null, applicant
         />
         <Field label="Venue">
           <select value={form.venue} onChange={(event) => set({ venue: event.target.value })}>
-            <option value="">Not set</option>
             {VENUE_OPTIONS.map((venue) => <option key={venue} value={venue}>{venue}</option>)}
           </select>
         </Field>

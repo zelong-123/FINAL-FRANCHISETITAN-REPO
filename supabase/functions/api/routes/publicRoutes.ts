@@ -66,8 +66,7 @@ publicRoutes.post('/public/inquiries', async (c) => {
   const residence = input.residence?.city_code ? await readLocation(db, input.residence, 'residence', { required: true }) : null;
   const budget = clean(input.budget_range, 40);
   if (!BUDGETS.includes(budget)) fail('budget_range', 'Choose your budget range.');
-  const orientation = clean(input.orientation_preference, 20);
-  if (!['office', 'online'].includes(orientation)) fail('orientation_preference', 'Choose office or online.');
+  const orientation = 'office'; // Orientation & Tasting is held at the Main Office only.
   if (!['1', 'true', 'yes'].includes(String(input.consent))) fail('consent', 'Please agree to the Privacy Notice to send your inquiry.');
   const fingerprint = await sha256(`${ip(c)}|${clean(c.req.header('user-agent'), 200)}`);
   const [{ n }] = await db.query(

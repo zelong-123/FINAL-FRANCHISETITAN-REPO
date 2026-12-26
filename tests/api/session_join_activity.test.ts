@@ -31,7 +31,7 @@ async function applicant() {
   );
   return a.id as number;
 }
-const ot = (ids: number[], start: string, extra: any = {}) => ({ activity_type: 'orientation', start_at: start, end_at: plusHours(start, 2), applicant_ids: ids, handler_id: salesUser.id, venue: 'Virtual', ...extra });
+const ot = (ids: number[], start: string, extra: any = {}) => ({ activity_type: 'orientation', start_at: start, end_at: plusHours(start, 2), applicant_ids: ids, handler_id: salesUser.id, venue: 'Main Office (In-person)', ...extra });
 
 /** The invariant: an active seat in a live session has exactly one live activity, linked and matching the session. */
 async function assertLinked(applicantId: number, sessionId: number, state = 'scheduled') {

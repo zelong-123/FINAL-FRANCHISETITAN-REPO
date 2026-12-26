@@ -4,7 +4,7 @@
 // sessions, the LOI with the Proposed site, the Payment Record, the approval and the activation.
 import type { Db, Row } from './common.ts';
 import { addDays, at, Batch, daysBetween, Ids, isWeekday, LAST_DAY, MODELS, nextWeekday, plusMinutes, prevWeekday, rng } from './common.ts';
-import { ACTIVE, BRAND_NAMES, type BrandKey, LEADS, type Person, PIPELINE } from './people.ts';
+import { demoEmail, ACTIVE, BRAND_NAMES, type BrandKey, LEADS, type Person, PIPELINE } from './people.ts';
 
 type Docs = Record<string, { path: string; name: string; mime: string; size: number }>;
 export interface PeopleContext { db: Db; ids: Ids; batch: Batch; docs: Docs; users: { admin: Row; sales: Row; herald: Row; marketing: Row }; brands: Record<BrandKey, number> }
@@ -37,7 +37,7 @@ export async function writePeople(ctx: PeopleContext) {
   const office = (day: string, hhmm: string) => at(isWeekday(day) ? day : nextWeekday(day), hhmm);
   const later = (d: Date, minutes: number) => plusMinutes(d, minutes);
   const phoneOf = (i: number) => `09${String(17 + (i % 3) * 10)}${String(4100000 + i * 7307).slice(-7)}`;
-  const emailOf = (p: Person) => `${p.first.split(' ')[0]}.${p.last.replace(/\s+/g, '')}@gmail.com`.toLowerCase().replace('ñ', 'n');
+  const emailOf = (p: Person) => demoEmail(p);
   let seq = 0;
 
   // ---------------------------------------------------------------- shared writers
