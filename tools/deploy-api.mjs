@@ -42,8 +42,10 @@ const remote = git('rev-parse', 'origin/main');
 if (head !== remote) stop(`HEAD (${head.slice(0, 7)}) is not origin/main (${remote.slice(0, 7)}). Run: git pull --ff-only (and push any local commits through a PR).`);
 console.log(`  main = origin/main = ${head.slice(0, 7)} · clean`);
 
-step('Running the tests');
-for (const script of ['test:lib', 'test:api']) {
+// tools/release.mjs runs the same tests on the same commit just before this.
+const tested = process.env.RELEASE_TESTED === head;
+step(tested ? 'Tests already passed for this commit' : 'Running the tests');
+if (!tested) for (const script of ['test:lib', 'test:api']) {
   const r = run('npm', ['run', script], { stdio: 'inherit' });
   if (r.status !== 0) stop(`npm run ${script} failed.`);
 }
