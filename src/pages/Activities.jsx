@@ -46,6 +46,9 @@ import MasterSchedule from './MasterSchedule';
 import { activitiesView } from '../lib/navigation';
 import SectionTabs from '../components/redesign/SectionTabs';
 
+/** Same rule as the API (isSchedulable): older records at Orientation keep an earlier status. */
+const canBook = (a) => a.status === 'scheduled' || ((a.stage ?? 'orientation') === 'orientation' && ['new', 'converted', 'qualified'].includes(a.status));
+
 // Orientation and Product Tasting are one activity: Orientation/Tasting (stored key 'orientation').
 const activityTypes = ['orientation', 'training'];
 // The two tracked milestones get their own progress chart in the read panel.
@@ -304,8 +307,8 @@ function ActivityFormFields({ form, setForm, applicants, highlightApplicant, blo
     });
   };
 
-  const applicantHint = !(applicants || []).some((item) => item.status === 'scheduled')
-    ? 'No applicants are at the Scheduling stage. Admin moves a Qualified applicant there with Set Schedule.'
+  const applicantHint = !(applicants || []).some(canBook)
+    ? 'No applicants are at Orientation & Tasting or Setup & Training.'
     : !hasActivity
       ? 'Select an activity first. Applicants with an active schedule for it are not available.'
       : undefined;
@@ -565,9 +568,8 @@ export default function Activities() {
   const blockReason = (applicant, type) => {
     if (!applicant || !type || type === 'other') return '';
     if (editing && String(editing.applicant_id) === String(applicant.id)) return '';
-    // Only Scheduling-stage applicants can be booked: Admin's [Set Schedule]
-    // moves a Qualified applicant there first (the API enforces the same).
-    if (applicant.status !== 'scheduled') return 'Not at Scheduling stage';
+    // Only applicants at Orientation & Tasting or Training (the API enforces the same).
+    if (!canBook(applicant)) return 'Not at a stage with a session';
     if (completedKeys.has(`id:${applicant.id}|${type}`)
       || completedKeys.has(`name:${String(applicant.full_name).toLowerCase()}|${type}`)) {
       return 'Already scheduled';
@@ -826,7 +828,7 @@ export default function Activities() {
       if (editing) {
         const applicant = applicants.find((item) => String(item.id) === String(ids[0]));
         await api.put(`/activities/${editing.id}`, buildPayload(applicant, ids[0], parseAttendees(form.attendee, applicant?.full_name)));
-        setSuccess(role === 'sales' ? 'Adjustment requested; awaiting Admin approval.' : 'Activity updated successfully.');
+        setSuccess('Schedule updated. The applicant is told by email.');
         closeForm();
         await remote.reload();
         setMasterRefreshKey((key) => key + 1);

@@ -19,7 +19,7 @@ import { SignedRow } from './ApplicantRecord';
 const SOURCE_LABEL = { gmail: 'Email', walk_in: 'Walk-in', call: 'SMS / call', other: 'Other', facebook: 'Facebook', viber: 'Viber', referral: 'Referral', instagram: 'Instagram', telegram: 'Telegram' };
 const TABS = [
   ['inquiry', 'Inquiry'], ['orientation', 'Orientation & Tasting'], ['application', 'Application'], ['loi_site', 'LOI & Site'],
-  ['payment', 'Agreement & Payment'], ['training', 'Setup & Training'], ['activation', 'Branch & Activation'], ['history', 'History'],
+  ['payment', 'Franchise Agreement'], ['training', 'Setup & Training'], ['activation', 'Branch & Activation'], ['history', 'History'],
 ];
 const FORM_SECTION = { personal: 'Personal details', contact: 'Contact', valid_id: 'Valid ID', site: 'Preferred location', experience: 'Business experience', funds: 'Source of funds', ownership: 'Ownership type', references: 'Character references', declaration: 'Declaration' };
 const ID_TYPE = { philsys: 'PhilSys National ID', passport: 'Passport', drivers_license: "Driver's license", umid: 'UMID', prc: 'PRC ID', postal: 'Postal ID', voters: "Voter's ID", sss: 'SSS ID' };
@@ -66,6 +66,7 @@ function buildStages(rec, report) {
   }));
   const inq = rec.inquiry;
   const site = rec.site ?? {};
+  const pay = rec.clearance;
   const oldSite = req('proposed_site');
   const form = rec.application?.data ?? null;
   const vid = rec.valid_id;
@@ -129,9 +130,15 @@ function buildStages(rec, report) {
       ].filter(Boolean),
     },
     {
-      key: 'payment', label: 'Agreement & Payment', status: status('payment'), payment: true,
+      key: 'payment', label: 'Franchise Agreement', status: status('payment'),
       signed: rec.signed.filter((d) => d.kind === 'agreement'),
       groups: [
+        pay && {
+          title: 'Payment clearance',
+          rows: [['Status', pay.label], ['Date fully paid', pay.row?.paid_on], ['OR/AR number', pay.row?.or_number], ['Remarks', pay.row?.remarks], ['Submitted by', pay.row ? pay.row.submitted_by ?? 'The applicant' : null],
+            ['Confirmed by', pay.state === 'confirmed' ? `${pay.row.reviewed_by ?? 'Admin'} · ${fmtDate(pay.row.reviewed_at)}` : null]].filter(([, v]) => v),
+          files: pay.files.map((d) => ({ name: d.original_name, path: `/applicants/${rec.id}/documents/${d.id}/download` })),
+        },
         req('franchise_agreement')?.files?.length && { title: 'Signed franchise agreement (older process)', rows: [], files: reqFiles('franchise_agreement') },
       ].filter(Boolean),
     },
@@ -153,6 +160,7 @@ export default function ApplicationDetailPage() {
   const [error, setError] = useState('');
   const [tab, setTab] = useState('inquiry');
   const [msg, setMsg] = useState('');
+  const [older, setOlder] = useState(false); // payments recorded one by one, before the single clearance
   const load = useCallback(async () => {
     try {
       const [a, b] = await Promise.all([api.get(`/pipeline/applicants/${id}`), api.get(`/applicants/${id}/report`).catch(() => ({ data: null }))]);
@@ -160,6 +168,7 @@ export default function ApplicationDetailPage() {
     } catch (e) { setError(firstValidationMessage(e)); }
   }, [id]);
   useEffect(() => { load(); }, [load]);
+  useEffect(() => { api.get(`/applicants/${id}/payment-record`).then((r) => setOlder(Boolean(r.data?.earlier_entries?.length || r.data?.required?.some((i) => i.entry)))).catch(() => {}); }, [id]);
   const stages = useMemo(() => (rec ? buildStages({ ...rec, id: Number(id) }, report) : []), [rec, report, id]);
   if (error && !rec) return <Notice type="error">{error}</Notice>;
   if (!rec) return <LoadingState label="Loading the application…" />;
@@ -232,8 +241,8 @@ export default function ApplicationDetailPage() {
             <h2 className="m-0 text-[18px] font-extrabold text-text">{shown.label}</h2>
             <Chip className="bg-surface-subtle text-text-secondary">{shown.status}</Chip>
           </div>
-          {shown.payment ? (stateOf('payment') === 'locked' ? <Card><span className="text-[13px] text-muted">Not reached yet.</span></Card> : <PaymentStage applicantId={Number(id)} active={false} />) : (
-            <>
+          {/* one stage: what was recorded, its files and signed documents */}
+          <>
               {!shown.groups.length && !(shown.signed ?? []).length && <Card><span className="text-[13px] text-muted">Nothing recorded for this stage{stateOf(shown.key) === 'locked' ? ' yet' : ''}.</span></Card>}
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-[14px] items-start">
                 {shown.groups.map((g) => (
@@ -262,8 +271,8 @@ export default function ApplicationDetailPage() {
                   <Card><SectionTitle>Signed documents</SectionTitle>{shown.signed.map((d) => <SignedRow key={d.id} data={{ ...rec, id: Number(id) }} doc={d} />)}</Card>
                 )}
               </div>
-            </>
-          )}
+              {shown.key === 'payment' && older && <><h3 className="m-0 mt-2 text-[15px] font-extrabold text-text">Earlier payment entries</h3><PaymentStage applicantId={Number(id)} active={false} /></>}
+          </>
         </div>
       )}
     </div>

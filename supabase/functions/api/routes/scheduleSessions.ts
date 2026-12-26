@@ -69,6 +69,14 @@ async function assertApplicantsExist(db: Db, ids: unknown[]) {
   if (found.length !== unique.length) abort(422, 'The selected applicant is invalid.');
 }
 
+/** Sales sets the schedule of their own applicants only; it is official without an approval. */
+async function assertOwnApplicants(c: Context<AppEnv>, ids: unknown[]) {
+  if (roleName(c) !== 'sales' || !ids.length) return;
+  const [{ n }] = await c.get('deps').db.query(`select count(*)::int as n from applicants where id = any($1::bigint[]) and assigned_sales_user_id is distinct from $2`, [`{${ids.map(Number).join(',')}}`, c.get('user').id]);
+  if (n) abort(403, 'Only the assigned Sales user and Admin can set the schedule of this applicant.');
+}
+const seatedIds = (s: Row) => (s.active_participants ?? []).map((p: Row) => p.applicant_id);
+
 const load = async (c: Context<AppEnv>, name = 'session'): Promise<Row> => requireFound(await loadSession(c.get('deps').db, routeId(c, name)));
 
 sessionRoutes.get('/schedule-sessions', gate, async (c) => {
@@ -231,6 +239,7 @@ sessionRoutes.post('/schedule-sessions', gate, async (c) => {
   });
   await assertApplicantsExist(db, v.applicant_ids);
   v.applicant_ids = v.applicant_ids.map(Number);
+  await assertOwnApplicants(c, v.applicant_ids);
   const result = await service.createSession(db, v, c.get('user'));
   return ok(c, { session: present(result.session), joined_existing: result.joined }, result.joined ? 'Added to the existing session.' : 'Session scheduled.', 201);
 });
@@ -255,6 +264,7 @@ sessionRoutes.put('/schedule-sessions/:session', gate, async (c) => {
   can(c, 'schedule_sessions.schedule');
   const { db } = c.get('deps');
   const session = await load(c);
+  await assertOwnApplicants(c, seatedIds(session));
   const v = await validate(db, await readInput(c), {
     brand_id: ['sometimes', 'nullable', 'integer', 'exists:brands,id'], start_at: ['sometimes', 'date'], end_at: ['sometimes', 'nullable', 'date'],
     handler_id: ['sometimes', 'nullable', 'integer', 'exists:users,id'], venue: ['sometimes', 'nullable', VENUES], meeting_link: ['sometimes', 'nullable', 'string', 'max:500'],
@@ -275,6 +285,7 @@ sessionRoutes.post('/schedule-sessions/:session/move', gate, async (c) => {
   can(c, 'schedule_sessions.schedule');
   const { db } = c.get('deps');
   const session = await load(c);
+  await assertOwnApplicants(c, seatedIds(session));
   const v = await validate(db, await readInput(c), { start_at: ['required', 'date'], end_at: ['nullable', 'date', 'after:start_at'], ...decisionRules() });
   return ok(c, present(await service.moveSession(db, session, v, c.get('user'))), 'Session rescheduled.');
 });
@@ -288,7 +299,9 @@ sessionRoutes.post('/schedule-sessions/:session/cancel', gate, async (c) => {
   can(c, 'schedule_sessions.cancel');
   const { db } = c.get('deps');
   const v = await validate(db, await readInput(c), { remarks: ['nullable', 'string', 'max:2000'] });
-  return ok(c, present(await service.cancelSession(db, await load(c), c.get('user'), v.remarks ?? null)), 'Session cancelled.');
+  const session = await load(c);
+  await assertOwnApplicants(c, seatedIds(session));
+  return ok(c, present(await service.cancelSession(db, session, c.get('user'), v.remarks ?? null)), 'Session cancelled.');
 });
 
 sessionRoutes.post('/schedule-sessions/:session/merge', gate, async (c) => {
@@ -305,6 +318,7 @@ sessionRoutes.post('/schedule-sessions/:session/participants', gate, async (c) =
   const { db } = c.get('deps');
   const v = await validate(db, await readInput(c), { applicant_id: ['required', 'integer', 'exists:applicants,id'] });
   const before = await load(c);
+  await assertOwnApplicants(c, [v.applicant_id]);
   const session = await service.addParticipant(db, before, v.applicant_id, c.get('user'));
   const [applicant] = await db.query(`select id, applicant_code, full_name from applicants where id = $1`, [v.applicant_id]);
   await audit(c, db, 'schedule_session.participant_added', { type: 'App\\Models\\ScheduleSession', id: session.id }, { status: before.status }, { status: session.status, applicant_id: Number(v.applicant_id) });
@@ -320,6 +334,7 @@ sessionRoutes.delete('/schedule-sessions/:session/participants/:applicant', gate
   can(c, 'schedule_sessions.remove_participant');
   const { db } = c.get('deps');
   const v = await validate(db, await readInput(c), { remarks: ['nullable', 'string', 'max:2000'] });
+  await assertOwnApplicants(c, [routeId(c, 'applicant')]);
   const result = await service.removeParticipant(db, await load(c), routeId(c, 'applicant'), c.get('user'), v.remarks ?? null);
   return ok(c, { session: present(result.session), empty_session: result.empty_session }, 'Participant removed.');
 });
@@ -331,6 +346,7 @@ sessionRoutes.post('/schedule-sessions/:session/participants/:applicant/set-agai
     start_at: ['required', 'date'], end_at: ['nullable', 'date', 'after:start_at'], handler_id: ['sometimes', 'nullable', 'integer', 'exists:users,id'], venue: ['sometimes', 'nullable', VENUES],
     remarks: ['nullable', 'string', 'max:2000'], ...decisionRules(),
   });
+  await assertOwnApplicants(c, [routeId(c, 'applicant')]);
   const result = await service.setAgain(db, await load(c), routeId(c, 'applicant'), v, c.get('user'));
   return ok(c, { session: present(result.session), previous_session: present(result.previous_session), empty_session: result.empty_session }, 'Applicant rescheduled.');
 });

@@ -57,7 +57,7 @@ export default function DropDialog({ drop, isAdmin, onClose, onDone, onPickSugge
       from_suggestion: drop.fromSuggestion || undefined,
       ...decision,
     }),
-    isAdmin ? 'Session rescheduled.' : 'Session rescheduled — it is Pending until Admin confirms it.',
+    'Session rescheduled. The applicants are told by email.',
   );
 
   let title;
@@ -104,7 +104,7 @@ export default function DropDialog({ drop, isAdmin, onClose, onDone, onPickSugge
     title = 'Move this session?';
     body = (
       <>
-        <p>{activityLabel(session.activity_type)} → <strong>{formatSessionRange(drop.start.toISOString(), drop.end.toISOString())}</strong>{!isAdmin && ' — it goes back to Pending for Admin review.'}</p>
+        <p>{activityLabel(session.activity_type)} → <strong>{formatSessionRange(drop.start.toISOString(), drop.end.toISOString())}</strong></p>
         {targets.length > 0 && (
           <div className="m-0 p-[9px_12px] border border-line rounded-[9px] text-[12px] [&_ul]:m-[4px_0_0] [&_ul]:pl-[18px] later:[&_p]:m-[4px_0_0] [&_a]:text-accent-text [&.is-ok]:border-[color:color-mix(in_srgb,_var(--success)_45%,_transparent)] [&.is-ok]:text-success-text later:[&.is-blocked]:border-[color:color-mix(in_srgb,_var(--danger)_45%,_transparent)] later:[&.is-blocked]:text-danger-text later-2:[&.is-merge]:border-[color:color-mix(in_srgb,_var(--accent-2)_50%,_transparent)] later-2:[&.is-merge]:text-text-secondary later-3:[&.is-warning]:border-[color:color-mix(in_srgb,_var(--warning)_50%,_transparent)] later-3:[&.is-warning]:text-[color:var(--warning-text)] is-merge">
             <strong>May overlapping session na puwedeng pagsamahin:</strong>
@@ -137,7 +137,7 @@ export default function DropDialog({ drop, isAdmin, onClose, onDone, onPickSugge
             ))}
             <button type="button" className={isAdmin ? 'ghost-button later:min-h-[38px] inline-flex items-center justify-center later:gap-[7px] later:p-[0_14px] border later:border-line-strong later:rounded-[10px] later:text-text-secondary later:[background:transparent] later:text-[13px] later:font-[650] later:[transition:color_.16s_ease,_background_.16s_ease,_border-color_.16s_ease] later:[&:hover:not(:disabled)]:text-text later:[&:hover:not(:disabled)]:border-accent later:[&:hover:not(:disabled)]:[background:var(--hover)] focus-visible:[outline:2px_solid_var(--accent)] focus-visible:[outline-offset:2px] [.branch-production-line_&]:min-h-[40px]' : 'primary-button [-webkit-tap-highlight-color:transparent] min-h-[42px] inline-flex items-center justify-center gap-2 p-[0_16px] border border-transparent rounded-[12px] text-[#fff] [background:linear-gradient(135deg,_var(--accent),_var(--accent-2))] [box-shadow:0_12px_28px_color-mix(in_srgb,_var(--accent)_20%,_transparent)] text-[12px] font-[760] tracking-[.01em] [transition:transform_.18s_ease,_box-shadow_.18s_ease,_filter_.18s_ease] [&:hover:not(:disabled)]:[transform:translateY(-2px)] [&:hover:not(:disabled)]:[box-shadow:0_17px_34px_color-mix(in_srgb,_var(--accent)_27%,_transparent)] [&:hover:not(:disabled)]:[filter:saturate(1.08)] later:[&:active:not(:disabled)]:[transform:translateY(0)]'} disabled={busy || !evaluation.separate_allowed || remarksMissing}
               onClick={() => void move({ create_separate: true })}>
-              {isAdmin ? 'Keep separate' : 'Keep separate (Pending — Admin will review)'}
+              Keep separate
             </button>
           </>
         ) : (

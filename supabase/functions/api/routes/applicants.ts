@@ -39,6 +39,7 @@ import { canSeeRequirementFiles, requirementsPayload } from './requirements.ts';
 import { accountAuditValues, cleanOptionalPhone } from '../services/credentials.ts';
 import { inviteAccount, inviteDelivery } from '../services/accounts.ts';
 import { activateFromInvite } from './redesign.ts';
+import { clearanceOf } from '../services/redesign/clearance.ts';
 import { STAGE_INFO, type Stage } from '../services/redesign/stages.ts';
 
 export const applicantRoutes = new Hono<AppEnv>();
@@ -653,7 +654,7 @@ applicantRoutes.post('/applicants', admin, async (c) => {
     phone: ['nullable', 'string', 'max:50'],
     address: ['nullable', 'string'],
     preferred_brand_id: ['nullable', 'exists:brands,id'],
-    status: ['nullable', `in:${STATUSES}`],
+    status: ['nullable', 'in:converted'], // a new applicant starts at the first stage
     application_date: ['nullable', 'date'],
     notes: ['nullable', 'string'],
     assigned_sales_user_id: ['nullable', 'integer'],
@@ -1274,6 +1275,7 @@ applicantRoutes.post('/applicants/:applicant/portal-user', admin, async (c) => {
   if (a.status === 'approved') {
     await assertStageRequirements(db, a.id, 'activation');
     await assertTransition(db, a, 'active_franchisee', actor, 'Branch portal account invited.', true);
+    if (!(await clearanceOf(db, a.id)).done) fail('clearance', 'The payment clearance must be confirmed before the branch account is created.');
   }
   const [existing] = await db.query(`select user_id from franchisees where applicant_id = $1 limit 1`, [a.id]);
   if (existing?.user_id) fail('applicant', 'A franchise account is already linked to another portal account; contact an administrator.');

@@ -20,6 +20,7 @@ import ApplicationDetailPage from './pages/ApplicationDetailPage';
 import InquiriesBoard from './pages/InquiriesBoard';
 import InquireForm, { InquireConfirm } from './pages/public/InquireForm';
 import ApplicantLink from './pages/public/ApplicantLink';
+import MySchedule from './pages/public/MySchedule';
 import Activities from './pages/Activities';
 import SessionsBoard from './pages/SessionsBoard';
 import Users from './pages/Users';
@@ -115,6 +116,7 @@ export default function App() {
             <Route path="/inquire" element={<InquireForm />} />
             <Route path="/inquire/confirm/:token" element={<InquireConfirm />} />
             <Route path="/link/:token" element={<ApplicantLink />} />
+            <Route path="/my-schedule/:token" element={<MySchedule />} />
             {!IS_STAFF_PORTAL && (
               <>
                 <Route path="/branch-login" element={<BranchLogin />} />

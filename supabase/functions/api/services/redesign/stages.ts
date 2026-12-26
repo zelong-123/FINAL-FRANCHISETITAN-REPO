@@ -5,14 +5,14 @@
 import type { Db, Row } from '../../lib/db.ts';
 import { abort, fail } from '../../lib/http.ts';
 import { REASON_MIN } from '../accountability.ts';
-import { requiredItemsOf, requiredPaymentsBlocker } from '../requiredPayments.ts';
+import { type Clearance, clearanceOf, clearancesOf } from './clearance.ts';
 import { logEvent } from '../applicantStage.ts';
 import { formatLocation } from '../psgc.ts';
 import { syncActivity, updateActivity } from '../schedule/sync.ts';
 import { addWorkingDays, manilaDate } from '../workingDays.ts';
 
 // Order (Dec 2026): the application requirements come before the LOI and the site; the franchise
-// agreement is signed after the site is approved, at the start of stage 5 (Agreement & Payment).
+// agreement is signed after the site is approved, at the start of stage 5 (Franchise Agreement). The payment clearance (clearance.ts) is checked before the branch account.
 export const STAGES = ['orientation', 'application', 'loi_site', 'payment', 'training', 'activation', 'active'] as const;
 export type Stage = typeof STAGES[number];
 export const REVIEWED_STAGES: Stage[] = ['orientation', 'application', 'loi_site', 'payment', 'training'];
@@ -21,7 +21,7 @@ export const STAGE_INFO: Record<Stage, { number: number | null; label: string; s
   orientation: { number: 2, label: 'Orientation & Tasting', short: 'Orientation' },
   application: { number: 3, label: 'Application', short: 'Application' },
   loi_site: { number: 4, label: 'LOI & Site Assessment', short: 'LOI & Site' },
-  payment: { number: 5, label: 'Agreement & Payment', short: 'Agreement & Payment' },
+  payment: { number: 5, label: 'Franchise Agreement', short: 'Agreement' },
   training: { number: 6, label: 'Setup & Training', short: 'Training' },
   activation: { number: 7, label: 'Branch Account & Activation', short: 'Activation' },
   active: { number: null, label: 'Active franchisee', short: 'Active' },
@@ -66,14 +66,14 @@ const whenShort = (d: unknown) => (d ? shortFmt.format(new Date(d as string)) : 
 export type Preload = {
   activity: Map<string, Row>; signed: Map<string, Row>; submission: Map<string, Row>; link: Map<string, Row>;
   form: Map<number, Row>; validId: Map<number, Row>; franchisee: Map<number, Row>; contact: Map<number, unknown>;
-  document: Map<number, Row>; brand: Map<number, Row>; required: Map<number, Row[]>;
+  document: Map<number, Row>; brand: Map<number, Row>; clearance: Map<number, Clearance>;
 };
 export async function preload(db: Db, applicants: Row[]): Promise<Preload> {
   const ids = `{${applicants.map((a) => Number(a.id)).join(',')}}`;
   const photoIds = `{${applicants.filter((a) => stageOf(a) === 'loi_site').flatMap((a) => Object.values(a.site?.photos ?? {}).map(Number).filter(Boolean)).join(',')}}`;
   const by = (rows: Row[], key: (r: Row) => string) => new Map(rows.map((r) => [key(r), r] as [string, Row]));
   const one = (rows: Row[]) => new Map(rows.map((r) => [Number(r.applicant_id), r] as [number, Row]));
-  const [activity, signed, submission, link, form, validId, franchisee, contact, document, brand, required] = await Promise.all([
+  const [activity, signed, submission, link, form, validId, franchisee, contact, document, brand, clearance] = await Promise.all([
     db.query(`select distinct on (s.applicant_id, s.activity_type) s.*, (select name from brands b where b.id = s.selected_brand_id) as selected_brand_name
       from activity_schedules s where s.applicant_id = any($1::bigint[]) and s.activity_type in ('orientation', 'training') and s.approval_status <> 'rejected' and s.status <> 'cancelled'
       order by s.applicant_id, s.activity_type, s.starts_at desc, s.id desc`, [ids]),
@@ -87,14 +87,14 @@ export async function preload(db: Db, applicants: Row[]): Promise<Preload> {
     db.query(`select followable_id as applicant_id, max(contacted_at) as at from follow_ups where followable_type = 'applicant' and followable_id = any($1::bigint[]) group by followable_id`, [ids]),
     db.query(`select id, original_name, mime_type, size_bytes, created_at, metadata from documents where id = any($1::bigint[]) and removed_at is null`, [photoIds]),
     db.query(`select id, name, min_floor_area_sqm from brands`),
-    requiredItemsOf(db, applicants.filter((a) => stageOf(a) === 'payment').map((a) => Number(a.id))),
+    clearancesOf(db, applicants.filter((a) => stageOf(a) === 'activation').map((a) => Number(a.id))),
   ]);
   return {
     activity: by(activity, (r) => `${r.applicant_id}:${r.activity_type}`), signed: by(signed, (r) => `${r.applicant_id}:${r.kind}`),
     submission: by(submission, (r) => `${r.applicant_id}:${r.stage}`), link: by(link, (r) => `${r.applicant_id}:${r.stage}`),
     form: new Map(form.map((r) => [Number(r.applicant_id), { submitted_at: r.submitted_at, data: { sections_done: r.sections_done } }] as [number, Row])), validId: one(validId), franchisee: one(franchisee),
     contact: new Map(contact.map((r) => [Number(r.applicant_id), r.at] as [number, unknown])),
-    document: new Map(document.map((r) => [Number(r.id), r] as [number, Row])), brand: new Map(brand.map((r) => [Number(r.id), r] as [number, Row])), required,
+    document: new Map(document.map((r) => [Number(r.id), r] as [number, Row])), brand: new Map(brand.map((r) => [Number(r.id), r] as [number, Row])), clearance,
   };
 }
 
@@ -198,6 +198,9 @@ export async function agreementState(db: Db, a: Row, pre?: Preload): Promise<{ d
   return { done: false, detail, brief: link ? 'Not signed yet' : 'Not sent yet', signed: null };
 }
 
+/** The LOI names the site: once the address changes, the signed copy no longer describes it. */
+export const loiOutdated = (a: Row): boolean => Boolean(a.site?.loi_address) && a.site.loi_address !== formatLocation(a.site?.location);
+
 /** What the current stage needs, each item with who supplies it. */
 export async function checklist(db: Db, a: Row, stage: Stage = stageOf(a), pre?: Preload): Promise<Item[]> {
   switch (stage) {
@@ -211,12 +214,13 @@ export async function checklist(db: Db, a: Row, stage: Stage = stageOf(a), pre?:
     }
     case 'loi_site': {
       const loi = await latestSigned(db, a.id, 'loi', pre);
+      const outdated = Boolean(loi) && loiOutdated(a);
       const [link] = pre ? [pre.link.get(`${a.id}:loi_site`)] : await db.query(`select opened_at, expires_at, revoked_at from applicant_links where applicant_id = $1 and stage = 'loi_site' order by id desc limit 1`, [a.id]);
       const site = await siteState(db, a, pre);
       return [
         {
-          key: 'loi', label: 'Signed Letter of Intent', done: Boolean(loi), by: 'applicant',
-          detail: loi ? `${loi.method === 'esign' ? 'E-signed' : 'Paper copy uploaded'} · ${when(loi.signed_at)}` : link ? (link.opened_at ? 'Link opened · not signed yet' : 'Link sent · not opened yet') : 'Not sent yet',
+          key: 'loi', label: 'Signed Letter of Intent', done: Boolean(loi) && !outdated, by: 'applicant',
+          detail: outdated ? 'The site address changed after the LOI was signed: it must be signed again' : loi ? `${loi.method === 'esign' ? 'E-signed' : 'Paper copy uploaded'} · ${when(loi.signed_at)}` : link ? (link.opened_at ? 'Link opened · not signed yet' : 'Link sent · not opened yet') : 'Not sent yet',
         },
         { key: 'site', label: 'Proposed site', done: site.complete, detail: site.complete ? `${site.text} · 4 photos` : `Missing ${site.missing.join(', ')}`, by: 'sales' },
       ];
@@ -232,10 +236,8 @@ export async function checklist(db: Db, a: Row, stage: Stage = stageOf(a), pre?:
     }
     case 'payment': {
       const agreement = await agreementState(db, a, pre);
-      const blocker = await requiredPaymentsBlocker(db, a, pre?.required.get(Number(a.id)) ?? (pre ? [] : undefined));
       return [
         { key: 'agreement', label: 'Franchise agreement, e-signed', title: 'Franchise agreement', brief: agreement.brief, done: agreement.done, detail: agreement.detail, by: 'applicant' },
-        { key: 'payments', label: 'Required payments verified', title: 'Required payments', brief: blocker ? 'Not all verified' : 'All verified', done: !blocker, detail: blocker ?? 'Every required payment is verified', by: 'admin' },
       ];
     }
     case 'training': {
@@ -243,7 +245,9 @@ export async function checklist(db: Db, a: Row, stage: Stage = stageOf(a), pre?:
     }
     case 'activation': {
       const [f] = pre ? [pre.franchisee.get(Number(a.id))] : await db.query(`select invite_sent_at, invite_accepted_at from franchisees where applicant_id = $1 limit 1`, [a.id]);
+      const pay = pre?.clearance.get(Number(a.id)) ?? await clearanceOf(db, a.id);
       return [
+        { key: 'clearance', label: 'Payment clearance', title: 'Payment clearance', brief: pay.label, done: pay.done, detail: pay.label, by: pay.state === 'submitted' ? 'admin' : 'sales' },
         { key: 'branch', label: 'Branch created and invite sent', done: Boolean(f?.invite_sent_at || a.user_id), detail: f?.invite_sent_at ? `Sent ${when(f.invite_sent_at)}` : 'Admin creates the branch', by: 'admin' },
         { key: 'accepted', label: 'Invite accepted', done: Boolean(f?.invite_accepted_at), detail: f?.invite_accepted_at ? `Accepted ${when(f.invite_accepted_at)}` : 'The franchisee sets a password', by: 'applicant' },
       ];
@@ -266,7 +270,9 @@ export async function waitingOn(db: Db, a: Row, items?: Item[], pre?: Preload): 
   if (stage === 'active' || a.archived_at || a.status === 'rejected') return { who: null, next: stage === 'active' ? 'Active franchisee' : 'Closed' };
   const list = items ?? await checklist(db, a, stage, pre);
   if (stage === 'activation') {
-    if (!list[0]?.done) return { who: 'Admin', next: 'Create the branch and send the invite' };
+    const pay = list.find((i) => i.key === 'clearance');
+    if (pay && !pay.done) return pay.by === 'admin' ? { who: 'Admin', next: 'Confirm the payment clearance' } : { who: 'Sales', next: `Payment clearance: ${pay.brief}` };
+    if (!list.find((i) => i.key === 'branch')?.done) return { who: 'Admin', next: 'Create the branch and send the invite' };
     return { who: 'Applicant', next: 'Waiting for the franchisee to accept the invite' };
   }
   const sub = await submissionOf(db, a.id, stage, pre);
@@ -274,7 +280,6 @@ export async function waitingOn(db: Db, a: Row, items?: Item[], pre?: Preload): 
   const open = list.find((i) => !i.done);
   if (!open) return { who: 'Sales', next: sub?.state === 'returned' ? 'Fix what Admin returned and resubmit' : 'Submit the stage for review' };
   if (stage === 'payment' && open.key === 'agreement') return { who: 'Applicant', next: `Franchise agreement: ${open.brief}` };
-  if (stage === 'payment') return { who: 'Admin', next: open.detail };
   return { who: open.by === 'applicant' ? 'Applicant' : open.by === 'admin' ? 'Admin' : 'Sales', next: open.brief ? `${open.title ?? open.label}: ${open.brief}` : `${open.label}: ${open.detail}` };
 }
 
@@ -302,6 +307,10 @@ export async function assertComplete(db: Db, a: Row, stage: Stage) {
   return items;
 }
 
+/** What Admin is reviewing cannot be changed under the review. */
+export async function assertNotInReview(db: Db, a: Row, stage: Stage) {
+  if ((await submissionOf(db, a.id, stage))?.state === 'submitted') fail('stage', 'This stage is waiting for Admin review; it cannot be changed now.');
+}
 /** The files Admin must open before approving a stage: uploads and signed documents. */
 export async function reviewFiles(db: Db, a: Row, stage: Stage): Promise<{ documents: number[]; signed: number[] }> {
   if (stage === 'loi_site') {
@@ -375,6 +384,10 @@ export async function reviewStage(db: Db, a: Row, user: Row, decision: 'approve'
     await assertComplete(db, a, stage);
     const left = await unopened(db, a, stage, Number(user.id));
     if (left) fail('files', `Open every file before approving: ${left} not opened yet.`);
+    if (stage === 'payment') {
+      const agreement = await latestSigned(db, a.id, 'agreement');
+      if (agreement?.method === 'esign' && !(await db.query(`select 1 from agreement_countersigns where signed_document_id = $1`, [agreement.id])).length) fail('countersign', 'Sign the franchise agreement for Franchise Titan before approving.');
+    }
   }
   const state = decision === 'approve' ? 'approved' : decision === 'return' ? 'returned' : 'rejected';
   await upsertSubmission(db, a.id, stage, { state, reviewed_by_user_id: user.id, reviewed_at: new Date(), remarks: text || null });
@@ -400,6 +413,9 @@ export async function reviewStage(db: Db, a: Row, user: Row, decision: 'approve'
       const row = await updateActivity(db, act, { status: 'confirmed', completed_at: null, review_status: 'returned', reviewed_by_user_id: user.id, reviewed_at: new Date(), return_reason: text });
       await syncActivity(db, row, Number(user.id));
     }
+  } else if (decision === 'return' && stage === 'application') {
+    // The signed form opens again: the applicant corrects it and signs a new version (the earlier one stays on record).
+    await db.query(`update application_forms set submitted_at = null where applicant_id = $1`, [a.id]);
   } else if (decision === 'reject') {
     await db.query(`update applicants set status = 'rejected', rejected_at = now() where id = $1`, [a.id]);
   }

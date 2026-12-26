@@ -7,7 +7,7 @@ import { MILESTONES, QUALIFICATION_KEYS, REQUIRED_MILESTONES } from './applicant
 import { requiredPaymentsBlocker } from './requiredPayments.ts';
 import { loadRequirementRows } from './requirements.ts';
 
-export const NOT_SCHEDULABLE = 'Activities can only be scheduled for applicants at the Scheduling stage. Admin must click Set Schedule first.';
+export const NOT_SCHEDULABLE = 'Only applicants at Orientation & Tasting or Setup & Training can be scheduled.';
 export const LOI_PENDING_BLOCK = 'The LOI is still Pending. Upload the soft-copy image, mark it Verified and click [Complete] in the LOI section before moving to For Approval.';
 const STAGES = PIPELINE.stages as Record<string, { label: string }>;
 export const STAGE_ORDER = Object.keys(STAGES);
@@ -29,7 +29,9 @@ export const TRACKED_ACTIVITY_MILESTONES: Record<string, string> = {
 };
 export const ACTIVITY_ORDER = Object.keys(TRACKED_ACTIVITY_MILESTONES);
 
-export const isSchedulable = (a: Row) => !a.archived_at && a.status === 'scheduled';
+/** Older records at Orientation still carry a status from before the 7 stages: they are booked like the others. */
+export const isSchedulable = (a: Row) => !a.archived_at
+  && (a.status === 'scheduled' || ((a.stage ?? 'orientation') === 'orientation' && ['new', 'converted', 'qualified'].includes(a.status)));
 export const stageLabel = (stage: string | null) => STAGES[stage ?? '']?.label || String(stage ?? '').replace(/_/g, ' ');
 /** Orientation and Product Tasting are one activity: Orientation/Tasting (stored key 'orientation'). */
 export const activityLabel = (type: string) => (type === 'orientation' || type === 'product_tasting' ? 'Orientation/Tasting'

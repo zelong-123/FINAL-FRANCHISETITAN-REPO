@@ -185,9 +185,9 @@ const GOALS = {
   orientation: 'Attend, taste, choose a brand',
   application: 'E-signed application form, valid ID',
   loi_site: 'Signed LOI, site details and photos',
-  payment: 'Agreement signed, every required payment verified',
+  payment: 'Agreement signed by both sides',
   training: 'Kiosk set up, crew trained',
-  activation: 'Branch created, invite accepted',
+  activation: 'Payment cleared, branch created, invite accepted',
 };
 const WHO_CHIP = { Admin: WHO_STYLE.Admin, Sales: WHO_STYLE.Sales, Marketing: WHO_STYLE.Marketing, Applicant: WHO_STYLE.Applicant };
 

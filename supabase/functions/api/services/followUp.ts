@@ -25,7 +25,7 @@ export const DEFAULT_THRESHOLDS = { overdue_days: 7, stalled_days: 14 };
 export const REMINDER_COOLDOWN_HOURS = 24;
 export const ALERT_INTERVAL_MINUTES = 5;
 /** Stages that are never followed up (Approved waits for the franchisee to accept the invite). */
-export const NO_FOLLOW_UP_STAGES = ['approved', 'active_franchisee', 'rejected'];
+export const NO_FOLLOW_UP_STAGES = ['active_franchisee', 'rejected'];
 export const FOLLOW_UP_STATES = ['overdue', 'stalled', 'on_hold'] as const;
 /** Only the current requirement config counts; retired keys never mean "waiting for Admin". */
 const CURRENT_REQUIREMENT_KEYS = REQUIREMENTS.map((r) => `'${r.key.replace(/'/g, "''")}'`).join(', ');

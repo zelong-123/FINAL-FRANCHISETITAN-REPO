@@ -29,6 +29,7 @@ import { barangaysOf, locationReference } from './services/psgc.ts';
 import { redesignRoutes } from './routes/redesign.ts';
 import { publicRoutes } from './routes/publicRoutes.ts';
 import { BUILD } from './build-info.ts';
+import { syncScheduleNotices } from './services/schedule/notices.ts';
 import { loadScheduleLimits } from './services/schedule/settings.ts';
 
 export function createApp(deps: Deps, allowedOrigins: string[] = ['*']) {
@@ -36,12 +37,19 @@ export function createApp(deps: Deps, allowedOrigins: string[] = ['*']) {
 
   app.use('*', cors({
     origin: allowedOrigins.includes('*') ? '*' : allowedOrigins,
-    allowHeaders: ['authorization', 'content-type', 'x-client-info', 'apikey'],
+    // x-link-session: the applicant's session on the Applicant link (after the emailed code).
+    allowHeaders: ['authorization', 'content-type', 'x-client-info', 'apikey', 'x-link-session'],
     allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     exposeHeaders: ['content-disposition', 'x-template-rows'],
   }));
   app.use('*', async (c, next) => { c.set('deps', deps); await next(); });
   app.use('*', costingFilter);
+  // After any schedule change: the applicants concerned get their email. It never fails the change itself.
+  app.use('*', async (c, next) => {
+    await next();
+    if (c.req.method === 'GET' || c.res.status >= 300 || !/\/(activities|schedule-sessions)(\/|$)/.test(c.req.path)) return;
+    try { await syncScheduleNotices(deps.db, String(c.req.header('origin') ?? '')); } catch (error) { console.error('Schedule emails:', error); }
+  });
   app.onError(renderError);
 
   // Public

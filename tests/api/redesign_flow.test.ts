@@ -1,6 +1,6 @@
 // Redesigned flow, end to end through the API: public inquiry -> contact log -> endorse -> applicant
 // -> Orientation & Tasting log + review -> LOI & Site (site, photos, Applicant link with emailed code,
-// e-signed LOI) -> review (files must be opened) -> Agreement & Payment. Order since Dec 2026: Application
+// e-signed LOI) -> review (files must be opened) -> Franchise Agreement. Order since Dec 2026: Application
 // (form, PhilSys QR) before LOI & Site; the agreement is signed at stage 5.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -209,12 +209,12 @@ test('LOI & Site review: Admin must open every file first', async () => {
   assert.equal((await q(`select stage from applicants where id = $1`, [applicantId]))[0].stage, 'payment');
 });
 
-test('Agreement & Payment (stage 5): the agreement is signed on its own link before the payments', async () => {
+test('Franchise Agreement (stage 5): signed on its own link; the payment is not part of the stage', async () => {
   let record = await call('GET', `/pipeline/applicants/${applicantId}`, { token: sales });
   let current = record.json.data.stages.find((s: any) => s.state === 'current');
   assert.equal(current.key, 'payment');
-  assert.equal(current.label, 'Agreement & Payment');
-  assert.deepEqual(current.items.map((i: any) => [i.key, i.done]), [['agreement', false], ['payments', current.items[1].done]]);
+  assert.equal(current.label, 'Franchise Agreement');
+  assert.deepEqual(current.items.map((i: any) => [i.key, i.done]), [['agreement', false]]);
   const { token, session } = await openLink();
   const tasks = await pub('GET', `/public/links/${token}/tasks`, undefined, session);
   assert.deepEqual(tasks.json.data.tasks.map((t: any) => t.key), ['agreement']);
@@ -273,6 +273,9 @@ test('stage 7: Admin creates the branch and sends the invite; accepting makes an
   await q(`update applicants set stage = 'activation', status = 'approved' where id = $1`, [applicantId]);
   const bySales = await call('POST', `/pipeline/applicants/${applicantId}/activate`, { token: sales });
   assert.equal(bySales.status, 403);
+  const unpaid = await call('POST', `/pipeline/applicants/${applicantId}/activate`, { token: admin, body: {} });
+  assert.match(JSON.stringify(unpaid.json.errors), /payment clearance/);
+  await q(`insert into payment_clearances (applicant_id, paid_on, or_number, state) values ($1::bigint, current_date, 'OR-' || $1::bigint, 'confirmed') on conflict do nothing`, [applicantId]);
   const sent = await call('POST', `/pipeline/applicants/${applicantId}/activate`, { token: admin, body: { redirect_to: 'http://localhost:5173/reset-password' } });
   assert.equal(sent.status, 200, JSON.stringify(sent.json));
   const [f] = await q(`select invite_sent_at, user_id from franchisees where applicant_id = $1`, [applicantId]);

@@ -2,7 +2,7 @@
 // every write of a live schedule row, taken under the same day lock as the Master Schedule.
 import type { Db, Row } from '../../lib/db.ts';
 import { ValidationError } from '../../lib/http.ts';
-import { defaultHandlerId, evaluate } from './conflict.ts';
+import { defaultHandlerId, evaluate, heldSeats } from './conflict.ts';
 import { acquireDayLocks, sessionCapacity, TRACKED_TYPES } from './rules.ts';
 import { activeCountExcept, insertActivity, resolveActivity, syncActivity, updateActivity } from './sync.ts';
 
@@ -27,7 +27,7 @@ export async function assertActivityAllowed(db: Db, activity: Row, actor: Row | 
     if (seated.some((r) => r.applicant_id === applicant.id)) reasons.push(`${applicant.full_name} is already in this session.`);
     const evaluation = await evaluate(db, {
       activity_type: target.activity_type, brand_id: target.brand_id, start_at: target.start_at, end_at: target.end_at, handler_id: target.handler_id, venue: target.venue,
-      applicant_ids: [applicant.id], existing_count: seated.length, max_capacity: target.max_capacity,
+      applicant_ids: [applicant.id], existing_count: seated.length + await heldSeats(db, target.id), max_capacity: target.max_capacity,
       ignore_session_ids: [target.id, ...(alone ? [previous!.id] : [])],
       detach: previous && !alone ? { session_id: previous.id, applicant_id: applicant.id } : null, check_window: false,
       // Joining an existing session: it already holds its facility.

@@ -14,10 +14,12 @@ import { notifyAssignedSales } from '../services/accountability.ts';
 import { logEvent } from '../services/applicantStage.ts';
 import { maskEmail, newToken, sendEmail, sha256 } from '../services/redesign/mailer.ts';
 import {
-  activeTemplate, applicationText, checkSignature, cleanSection, FORM_SECTIONS, FUND_SOURCES, ID_TYPES, namesMatch, OWNERSHIP, preview, readPhilsysQr, storeSigned,
+  activeTemplate, adultBirthdate, applicationText, checkSignature, cleanSection, FORM_SECTIONS, FUND_SOURCES, ID_TYPES, namesMatch, OWNERSHIP, preview, readPhilsysQr, storeSigned,
 } from '../services/redesign/documents.ts';
-import { latestSigned, stageOf, STAGE_INFO } from '../services/redesign/stages.ts';
+import { assertNotInReview, latestSigned, loiOutdated, stageOf, STAGE_INFO, submissionOf } from '../services/redesign/stages.ts';
+import { noticeByToken, requestBlocker, requestOptions, requestSchedule, sessionTitle } from '../services/schedule/notices.ts';
 import { storeUpload } from './redesign.ts';
+import { CLEARANCE_STAGES, clearanceOf, saveClearance } from '../services/redesign/clearance.ts';
 
 export const publicRoutes = new Hono<AppEnv>();
 
@@ -138,15 +140,17 @@ async function session(c: Context<AppEnv>): Promise<{ link: Row; applicant: Row 
   return got;
 }
 
+const isDone = (link: Row, a: Row) => (link.stage === 'clearance' ? !CLEARANCE_STAGES.includes(stageOf(a)) : stageOf(a) !== link.stage);
 const stillAtStage = (link: Row, a: Row) => {
-  if (stageOf(a) !== link.stage) abort(410, 'This step is already done. Thank you!');
+  if (isDone(link, a)) abort(410, 'This step is already done. Thank you!');
 };
 
 publicRoutes.get('/public/links/:token', async (c) => {
   const { link, applicant: a } = await linkOf(c);
+  const clearance = link.stage === 'clearance';
   return ok(c, {
-    first_name: String(a.full_name).split(' ')[0], email: maskEmail(link.email), stage: link.stage, stage_label: STAGE_INFO[stageOf(a)].label,
-    stage_number: STAGE_INFO[stageOf(a)].number, expires_at: link.expires_at, done: stageOf(a) !== link.stage, brand: a.brand_name,
+    first_name: String(a.full_name).split(' ')[0], email: maskEmail(link.email), stage: link.stage, stage_label: clearance ? 'Payment clearance' : STAGE_INFO[stageOf(a)].label,
+    stage_number: clearance ? null : STAGE_INFO[stageOf(a)].number, expires_at: link.expires_at, done: isDone(link, a), brand: a.brand_name,
     sales: { name: a.sales_name, phone: a.sales_phone },
   });
 });
@@ -189,8 +193,11 @@ publicRoutes.get('/public/links/:token/tasks', async (c) => {
   const tasks: Row[] = [];
   if (link.stage === 'loi_site') {
     const loi = await latestSigned(db, a.id, 'loi');
-    tasks.push({ key: 'loi', label: 'Sign the Letter of Intent', done: Boolean(loi) });
+    tasks.push({ key: 'loi', label: 'Sign the Letter of Intent', done: Boolean(loi) && !loiOutdated(a), detail: loi && loiOutdated(a) ? 'The site address changed: please sign the updated letter' : undefined });
     tasks.push({ key: 'site', label: 'Proposed site', done: Boolean(a.site?.location?.city_code), detail: formatLocation(a.site?.location) ?? 'Your Sales contact fills this in', by: 'sales' });
+  } else if (link.stage === 'clearance') {
+    const pay = await clearanceOf(db, a.id);
+    tasks.push({ key: 'clearance', label: 'Send your proof of payment', done: pay.done || ['uploaded', 'submitted'].includes(pay.state), detail: pay.state === 'returned' ? pay.row?.return_reason : 'The receipt of your final payment' });
   } else if (link.stage === 'payment') {
     // Stage 5: the franchise agreement, signed before the payments.
     const agreement = await latestSigned(db, a.id, 'agreement');
@@ -201,8 +208,16 @@ publicRoutes.get('/public/links/:token/tasks', async (c) => {
     tasks.push({ key: 'id', label: 'Add your valid ID', done: Boolean(id) });
     tasks.push({ key: 'form', label: 'Fill in and sign the application form', done: Boolean(form?.submitted_at), detail: `${Object.keys(form?.data?.sections_done ?? {}).length} of 9 sections` });
   }
-  return ok(c, { tasks, stage: link.stage, stage_label: STAGE_INFO[stageOf(a)].label });
+  const sub = link.stage === 'clearance' ? null : await submissionOf(db, a.id, link.stage);
+  return ok(c, { tasks, stage: link.stage, returned: sub?.state === 'returned' ? sub.remarks : null });
 });
+
+/** Signed again: the LOI when the site it names changed, or a document of a stage Admin returned after it was signed. */
+async function mayResign(db: Db, link: Row, a: Row, kind: string, signed: Row): Promise<boolean> {
+  if (kind === 'loi' && loiOutdated(a)) return true;
+  const sub = await submissionOf(db, a.id, link.stage);
+  return sub?.state === 'returned' && new Date(signed.signed_at) < new Date(sub.reviewed_at);
+}
 
 publicRoutes.get('/public/links/:token/document/:kind', async (c) => {
   const { db } = c.get('deps');
@@ -210,7 +225,7 @@ publicRoutes.get('/public/links/:token/document/:kind', async (c) => {
   const kind = c.req.param('kind');
   if (!((kind === 'loi' && link.stage === 'loi_site') || (kind === 'agreement' && link.stage === 'payment'))) abort(404, 'Not available on this link.');
   const signed = await latestSigned(db, a.id, kind);
-  if (signed) {
+  if (signed && !(await mayResign(db, link, a, kind, signed))) {
     const [d] = await db.query(`select body, signature_png, signed_at, reference, signer_name from signed_documents where id = $1`, [signed.id]);
     return ok(c, { kind, signed: true, ...d });
   }
@@ -223,7 +238,11 @@ publicRoutes.post('/public/links/:token/document/:kind/sign', async (c) => {
   stillAtStage(link, a);
   const kind = c.req.param('kind');
   if (!((kind === 'loi' && link.stage === 'loi_site') || (kind === 'agreement' && link.stage === 'payment'))) abort(404, 'Not available on this link.');
-  if (await latestSigned(db, a.id, kind)) fail('signature', 'This document is already signed.');
+  await assertNotInReview(db, a, link.stage);
+  const before = await latestSigned(db, a.id, kind);
+  if (before && !(await mayResign(db, link, a, kind, before))) fail('signature', 'This document is already signed.');
+  const address = formatLocation(a.site?.location);
+  if (kind === 'loi' && !address) fail('signature', 'Your Sales contact fills in the proposed site first. Please open this link again later.');
   if (kind === 'agreement') {
     const [form] = await db.query(`select submitted_at from application_forms where applicant_id = $1`, [a.id]);
     if (!form?.submitted_at) fail('agreement', 'Sign the application form first.');
@@ -235,6 +254,7 @@ publicRoutes.post('/public/links/:token/document/:kind/sign', async (c) => {
   const row = await storeSigned(db, a, kind, doc.body, {
     template_id: doc.template_id, signature_png: png, signer_name: a.full_name, signer_ip: ip(c), signer_device: c.req.header('user-agent'), otp_contact: link.email, reference: doc.reference,
   });
+  if (kind === 'loi') await db.query(`update applicants set site = coalesce(site, '{}'::jsonb) || $2::jsonb where id = $1`, [a.id, JSON.stringify({ loi_address: address })]);
   await logEvent(db, a, `${kind}_signed`, null, { signed_document_id: row.id }, `${doc.title} e-signed by the applicant.`);
   await notifyAssignedSales(db, a, `${kind}_signed`, `${doc.title} signed`, `${a.full_name} e-signed the ${doc.title}.`, { signed_document_id: row.id });
   return ok(c, row, 'Signed. Thank you!');
@@ -287,6 +307,8 @@ publicRoutes.post('/public/links/:token/id', async (c) => {
   const { link, applicant: a } = await session(c);
   stillAtStage(link, a);
   if (link.stage !== 'application') abort(404, 'Not available on this link.');
+  await assertNotInReview(db, a, 'application');
+  if ((await db.query(`select 1 from application_forms where applicant_id = $1 and submitted_at is not null`, [a.id])).length) fail('id_type', 'The application form, which names this ID, is already signed.');
   const input = await readInput(c);
   let fields: Row;
   if (clean(input.qr_text, 5)) fields = readPhilsysQr(input.qr_text);
@@ -298,7 +320,7 @@ publicRoutes.post('/public/links/:token/id', async (c) => {
     fields = {
       id_type: type, id_number: number, last_name: clean(input.last_name, 80).toUpperCase(), first_name: clean(input.first_name, 80).toUpperCase(),
       middle_name: clean(input.middle_name, 80).toUpperCase() || null, suffix: null,
-      birthdate: /^\d{4}-\d{2}-\d{2}$/.test(String(input.birthdate)) ? String(input.birthdate) : null, sex: null, source: 'typed',
+      birthdate: adultBirthdate(input.birthdate, 'birthdate'), sex: null, source: 'typed',
     };
     if (!fields.last_name || !fields.first_name) fail('last_name', 'Enter the name exactly as printed on the ID.');
   }
@@ -333,12 +355,43 @@ publicRoutes.post('/public/links/:token/application/sign', async (c) => {
   const body = applicationText(a, form.data, id ?? null, declaration.body);
   const row = await storeSigned(db, a, 'application', body, {
     template_id: declaration.id, signature_png: png, signer_name: a.full_name, signer_ip: ip(c), signer_device: c.req.header('user-agent'), otp_contact: link.email,
-    reference: `APP-${String(a.applicant_code ?? a.id).replace(/^APL-/, '')}-v1`,
+    reference: `APP-${String(a.applicant_code ?? a.id).replace(/^APL-/, '')}-v${Number((await latestSigned(db, a.id, 'application'))?.version ?? 0) + 1}`,
   });
   await db.query(`update application_forms set submitted_at = now() where applicant_id = $1`, [a.id]);
   await logEvent(db, a, 'application_signed', null, { signed_document_id: row.id }, 'Application form e-signed by the applicant.');
   await notifyAssignedSales(db, a, 'application_signed', 'Application form signed', `${a.full_name} signed the application form.`, {});
   return ok(c, row, 'Application form signed.');
+});
+
+// ---- Payment clearance: the applicant sends the proof; Sales checks and submits it ----
+publicRoutes.post('/public/links/:token/clearance', async (c) => {
+  const { db } = c.get('deps');
+  const { link, applicant: a } = await session(c);
+  if (link.stage !== 'clearance') abort(404, 'Not available on this link.');
+  stillAtStage(link, a);
+  await saveClearance(db, a, stageOf(a), await readInput(c), (file) => storeUpload(c, db, a, file, 'payment_clearance', true, a.assigned_sales_user_id), null);
+  await notifyAssignedSales(db, a, 'clearance_uploaded', 'Proof of payment received', `${a.full_name} sent the proof of payment. Check it, then submit it to Admin.`, {});
+  return ok(c, null, 'Received. Your Sales contact checks it. Thank you!');
+});
+
+// ---- "Request another schedule": the page behind the button of the schedule email ----
+publicRoutes.get('/public/schedule/:token', async (c) => {
+  const { db } = c.get('deps');
+  const n = await noticeByToken(db, c.req.param('token'));
+  if (!n) abort(404, 'This link is not valid.');
+  const blocker = requestBlocker(n!);
+  return ok(c, {
+    name: n!.full_name, activity: sessionTitle(n!.activity_type), starts_at: n!.starts_at, ends_at: n!.ends_at, venue: n!.venue, current: n!.current, cancelled: n!.kind === 'cancelled',
+    sales: { name: n!.sales_name, phone: n!.sales_phone }, blocker, options: blocker ? [] : await requestOptions(db, n!),
+    request: n!.request_state ? { state: n!.request_state, start_at: n!.requested_start_at, end_at: n!.requested_end_at, reason: n!.decline_reason } : null,
+  });
+});
+
+publicRoutes.post('/public/schedule/:token/request', async (c) => {
+  const { db } = c.get('deps');
+  const n = await requestSchedule(db, c.req.param('token'), await readInput(c));
+  await notifyAssignedSales(db, { id: n.applicant_id, assigned_sales_user_id: n.assigned_sales_user_id }, 'schedule_change_requested', 'Another schedule requested', `${n.full_name} (${n.applicant_code}) asks to move the ${sessionTitle(n.activity_type)}. Approve or decline it in Activities.`, { activity_id: n.activity_schedule_id });
+  return ok(c, null, 'Your request was sent. Your current schedule remains official until your Sales contact approves it.');
 });
 
 export const publicPaths = ['/public/*'];

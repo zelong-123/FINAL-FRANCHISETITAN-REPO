@@ -5,7 +5,7 @@
 import type { Db, Row } from '../../lib/db.ts';
 import { activityLabel } from '../pipeline.ts';
 import {
-  brandReasons, capacityReason, evaluate, facilityReason, handlerAvailabilityReasons, isLive, liveSessions, SESSION_RELATIONS,
+  brandReasons, capacityReason, evaluate, facilityReason, handlerAvailabilityReasons, heldSeats, isLive, liveSessions, SESSION_RELATIONS,
 } from './conflict.ts';
 import {
   addMinutes, atLocal, capacityOf, DEFAULT_DURATION, formatRange, iso8601, isoDay, localDay, monthDay, occupancyLabel, scheduleWindow, endByReason, weekdayMonthDay,
@@ -154,7 +154,7 @@ export async function joinableSessions(db: Db, applicant: Row, type: string, act
   );
   const sessions: Row[] = [];
   for (const s of rows) {
-    const taken = (s.active_participants ?? []).length;
+    const taken = (s.active_participants ?? []).length + await heldSeats(db, s.id);
     const capacity = capacityOf(s);
     let reason: string | null = null;
     if (!isLive(s)) reason = `This session is ${STATUS_LABEL[s.status] ?? s.status}.`;

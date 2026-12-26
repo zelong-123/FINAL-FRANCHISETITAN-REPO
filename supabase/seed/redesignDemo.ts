@@ -178,8 +178,8 @@ export async function seedRedesignDemo(db: Db, api: Api, { tokenFor, origin = 'h
   const ramon = await applicant('Ramon', 'Aquino', 'Kkopi', 'Cabuyao City', 'Pulo', '09171230024');
   await orientationDone(ramon);
   await applicationDone(ramon, '09171230024', 'Brgy. Pulo, Cabuyao City, Laguna');
-  await call('POST', `/pipeline/applicants/${ramon.id}/links`, sales, { origin });
   await site(ramon, 2);
+  await call('POST', `/pipeline/applicants/${ramon.id}/links`, sales, { origin });
   const zaldy = await applicant('Zaldy', 'Ferrer', 'GoDo', 'Biñan City', 'Canlalay', '09171230022');
   await orientationDone(zaldy);
   await applicationDone(zaldy, '09171230022', 'Brgy. Canlalay, Biñan City, Laguna');

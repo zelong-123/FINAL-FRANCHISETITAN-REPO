@@ -1,9 +1,8 @@
 // LOI, application form and franchise agreement: built from Admin's templates and the applicant's
 // data, signed on the Applicant link, and stored as a locked snapshot (exact text + SHA-256 + signature).
 import type { Db, Row } from '../../lib/db.ts';
-import { fail } from '../../lib/http.ts';
+import { fail, manilaToday } from '../../lib/http.ts';
 import { formatLocation } from '../psgc.ts';
-import { requiredItems } from '../requiredPayments.ts';
 import { sha256 } from './mailer.ts';
 
 export const KIND_LABEL: Record<string, string> = { loi: 'Letter of Intent', application: 'Application form', agreement: 'Franchise agreement' };
@@ -19,7 +18,6 @@ const dateText = (d: Date) => new Intl.DateTimeFormat('en-PH', { timeZone: 'Asia
 /** Placeholder values for one applicant. */
 export async function fieldsFor(db: Db, a: Row, kind: string, version: number): Promise<Row> {
   const [brand] = a.preferred_brand_id ? await db.query(`select name from brands where id = $1`, [a.preferred_brand_id]) : [];
-  const payments = (await requiredItems(db, a.id).catch(() => [] as Row[])).map((r) => r.label ?? r.name ?? r.item).filter(Boolean);
   const residence = a.residence_location ?? null;
   // The application (stage 3) now comes before the LOI: its home address fills in the city when the record has none.
   const [form] = await db.query(`select data from application_forms where applicant_id = $1`, [a.id]);
@@ -32,7 +30,7 @@ export async function fieldsFor(db: Db, a: Row, kind: string, version: number): 
     signed_date: dateText(new Date()),
     signature: '(signed electronically)',
     reference: `${kind.toUpperCase()}-${String(a.applicant_code ?? a.id).replace(/^APL-/, '')}-v${version}`,
-    required_payments: payments.length ? payments.join('; ') : 'the payments the Franchisor lists',
+    required_payments: 'the franchise fee and the other payments the Franchisor lists',
   };
 }
 
@@ -85,12 +83,22 @@ export const ID_TYPES = ['PhilSys National ID', 'ePhilID', "Driver's license", '
 const str = (v: unknown, max = 200) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
 const PHONE = /^09\d{9}$/;
 
+/** Franchisees sign contracts: 18 or older, counted in Manila. */
+export function adultBirthdate(value: unknown, field: string): string {
+  const v = String(value ?? '');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(v) || Number.isNaN(Date.parse(v))) fail(field, 'Enter the birthdate.');
+  const [y, rest] = [Number(manilaToday().slice(0, 4)), manilaToday().slice(4)];
+  if (v > `${y - 18}${rest}`) fail(field, 'The applicant must be at least 18 years old.');
+  if (v < `${y - 100}${rest}`) fail(field, 'Check the birthdate: the year looks wrong.');
+  return v;
+}
+
 /** Validates one section the applicant saves; returns the clean value. */
 export function cleanSection(key: string, input: Row): Row {
   const need = (field: string, value: string, label: string, min = 2) => { if (value.length < min) fail(`${key}.${field}`, `Enter ${label}.`); return value; };
   switch (key) {
     case 'personal': return {
-      birthdate: /^\d{4}-\d{2}-\d{2}$/.test(String(input.birthdate)) ? String(input.birthdate) : fail(`${key}.birthdate`, 'Enter your birthdate.'),
+      birthdate: adultBirthdate(input.birthdate, `${key}.birthdate`),
       civil_status: need('civil_status', str(input.civil_status, 40), 'your civil status'),
       nationality: need('nationality', str(input.nationality, 60) || 'Filipino', 'your nationality'),
       occupation: need('occupation', str(input.occupation, 120), 'your occupation'),
@@ -163,6 +171,6 @@ export function readPhilsysQr(raw: unknown): Row {
   if (!/^\d{12,16}$/.test(pcn) || !String(j.iss ?? '').includes('gov.ph')) fail('qr', 'This QR is not a PhilSys ID QR.');
   return {
     id_type: 'PhilSys National ID', id_number: pcn, last_name: NAME_PART(j.n_l), first_name: NAME_PART(j.n_f), middle_name: NAME_PART(j.n_m) || null,
-    suffix: NAME_PART(j.n_s) || null, birthdate: /^\d{4}-\d{2}-\d{2}$/.test(String(j.bd)) ? String(j.bd) : null, sex: str(j.s, 10) || null, source: 'qr',
+    suffix: NAME_PART(j.n_s) || null, birthdate: j.bd ? adultBirthdate(j.bd, 'qr') : null, sex: str(j.s, 10) || null, source: 'qr',
   };
 }

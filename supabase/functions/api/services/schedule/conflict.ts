@@ -42,10 +42,26 @@ export async function loadSession(db: Db, id: number): Promise<Row | null> {
   return (await db.query(`select s.*, ${SESSION_RELATIONS('s')} from schedule_sessions s where s.id = $1`, [id]))[0] ?? null;
 }
 
-export const liveSessions = (db: Db, from: Date, to: Date) => db.query(
-  `select s.*, ${SESSION_RELATIONS('s')} from schedule_sessions s where s.status in ('pending', 'confirmed') and s.start_at < $1 and s.end_at > $2 order by s.start_at`,
-  [to, from],
-);
+/** Live sessions, plus the times held for an applicant who asked for another schedule (`held`, negative id):
+ * they keep the Sales user and the facility busy until Sales decides or the hold ends. */
+export async function liveSessions(db: Db, from: Date, to: Date): Promise<Row[]> {
+  const sessions = await db.query(
+    `select s.*, ${SESSION_RELATIONS('s')} from schedule_sessions s where s.status in ('pending', 'confirmed') and s.start_at < $1 and s.end_at > $2 order by s.start_at`,
+    [to, from],
+  );
+  const held = await db.query(
+    `select -n.id as id, true as held, s.activity_type, a.assigned_sales_user_id as handler_id, n.requested_start_at as start_at, n.requested_end_at as end_at, 'confirmed' as status,
+       null as brand_id, null as brand, jsonb_build_object('id', u.id, 'full_name', u.full_name) as handler, '[]'::jsonb as active_participants
+     from schedule_notices n join activity_schedules s on s.id = n.activity_schedule_id join applicants a on a.id = n.applicant_id left join users u on u.id = a.assigned_sales_user_id
+     where n.request_state = 'requested' and n.requested_session_id is null and n.hold_expires_at > now() and n.requested_start_at < $1 and n.requested_end_at > $2`,
+    [to, from],
+  );
+  return held.length ? [...sessions, ...held].sort((x, y) => new Date(x.start_at).getTime() - new Date(y.start_at).getTime()) : sessions;
+}
+
+/** Seats of a session held for applicants who asked to move there. */
+export const heldSeats = async (db: Db, sessionId: number): Promise<number> => (await db.query(
+  `select count(*)::int as n from schedule_notices where requested_session_id = $1 and request_state = 'requested' and hold_expires_at > now()`, [sessionId]))[0].n;
 
 const startOf = (s: Row) => new Date(s.start_at);
 const endOf = (s: Row) => new Date(s.end_at);
@@ -93,7 +109,7 @@ export function handlerAvailabilityReasons(p: { handler_id: number | null; start
   const tail = next !== null
     ? `Next free start: ${windowLabel(next)} (${HANDLER_BUFFER_MINUTES / 60}-hour gap).`
     : `No later start is free that day for a ${duration / 60}-hour ${activityLabel(p.activity_type)} (${HANDLER_BUFFER_MINUTES / 60}-hour gap between sessions).`;
-  return clashes.map((s) => `${s.handler?.full_name ?? 'This Sales user'} already has ${activityLabel(s.activity_type)} ${formatRange(startOf(s), endOf(s))} on ${monthDay(startOf(s))}. ${tail}`);
+  return clashes.map((s) => `${s.handler?.full_name ?? 'This Sales user'} ${s.held ? 'is holding a requested' : 'already has'} ${activityLabel(s.activity_type)} ${formatRange(startOf(s), endOf(s))} on ${monthDay(startOf(s))}. ${tail}`);
 }
 
 /**
@@ -228,7 +244,7 @@ async function gateReasons(db: Db, p: Proposal, applicants: Row[]): Promise<stri
 
 /** An overlapping session these applicants could join instead: same Sales user and activity, a seat, the brand. */
 function isJoinCandidate(p: Proposal, session: Row, participants: Row[], applicants: Row[]): boolean {
-  if (session.activity_type !== p.activity_type || !p.applicant_ids.length) return false;
+  if (session.held || session.activity_type !== p.activity_type || !p.applicant_ids.length) return false;
   if (p.handler_id !== null && Number(session.handler_id ?? 0) !== p.handler_id) return false;
   if (applicants.some((a) => Number(a.assigned_sales_user_id ?? 0) !== Number(session.handler_id ?? -1))) return false;
   if (BRANDED_TYPES.includes(session.activity_type) && applicants.some((a) => Number(a.preferred_brand_id ?? 0) !== Number(session.brand_id ?? -1))) return false;
@@ -373,7 +389,7 @@ export async function evaluateDrag(db: Db, source: Row, from: Date, to: Date, ac
   const out: Row[] = [];
   // Past or same-day targets are not offered at all; only future sessions can be shown (and locked when not allowed).
   const today = localDay(new Date());
-  for (const target of sessions.filter((s) => s.id !== source.id && localDay(startOf(s)) > today)) {
+  for (const target of sessions.filter((s) => !s.held && s.id !== source.id && localDay(startOf(s)) > today)) {
     const reasons = await mergeReasons(db, source, target, sessions);
     out.push({ session_id: target.id, status: reasons.length ? 'blocked' : isAdmin(actor) ? 'mergeable' : 'neutral', reasons });
   }

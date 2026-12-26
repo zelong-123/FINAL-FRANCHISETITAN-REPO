@@ -61,7 +61,7 @@ test('Overdue at 7+ days and Stalled at 14+ days without a Sales update; a Sales
   assert.equal((await state(requested)).state, null);
 });
 
-test('not Overdue with an upcoming activity or while waiting for Admin review (silently, no state); Approved and closed are excluded', async () => {
+test('not Overdue with an upcoming activity or while waiting for Admin review (silently, no state); closed is excluded', async () => {
   const upcoming = await applicant(20);
   await q(`insert into activity_schedules (applicant_id, activity_type, title, starts_at, ends_at, status, approval_status, scheduled_by_user_id)
     values ($1, 'training', 'Training', now() + interval '2 days', now() + interval '2 days 2 hours', 'confirmed', 'immediate', $2)`, [upcoming, adminUser.id]);
@@ -83,7 +83,7 @@ test('not Overdue with an upcoming activity or while waiting for Admin review (s
 
   assert.equal((await state(await applicant(20, 'for_approval'))).state, null);
   assert.ok(firstError(await call('GET', '/applicants?follow_up=waiting_admin', { token: admin })), 'no Waiting on Admin filter');
-  assert.equal((await state(await applicant(20, 'approved'))).state, null, 'Approved (waiting for the franchisee) is not followed up');
+  assert.equal((await state(await applicant(20, 'approved'))).state, 'stalled', 'Approved: an invite nobody accepts is followed up too');
   const archived = await applicant(20, 'scheduled', { archived_at: new Date().toISOString() });
   assert.equal((await state(archived)).state, null);
 });

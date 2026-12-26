@@ -8,7 +8,7 @@ import { Button, fmtDate } from './ui';
 const KIND_LABEL = { loi: 'Letter of Intent', agreement: 'Franchise agreement (sample)', declaration: 'Application declaration', privacy: 'Privacy notice' };
 const SAMPLE = {
   applicant_name: 'Zaldy Ferrer', applicant_city: 'Biñan City, Laguna', brand: 'GoDo', site_address: 'Ground floor near the main entrance, Canlalay, Biñan City, Laguna',
-  signed_date: 'November 27, 2026', signature: '(signature)', reference: 'LOI-2026-01061-v1', required_payments: 'Franchise fee; Balance',
+  signed_date: 'November 27, 2026', signature: '(signature)', reference: 'LOI-2026-01061-v1', required_payments: 'the franchise fee and the other payments the Franchisor lists',
 };
 
 export default function FranchisingSettings() {

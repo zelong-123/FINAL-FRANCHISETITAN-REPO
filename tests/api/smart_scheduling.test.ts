@@ -223,14 +223,13 @@ test('Sessions panel: Join this session allowed and refused with the reason', as
   const trainingPanel = (await call('GET', `/schedule-sessions/joinable?applicant_id=${who}&activity_type=training`, { token: sales })).json.data.sessions;
   assert.equal(trainingPanel.find((r: any) => r.id === trainingOther).reason, `This Training session is for ${brandB.name}; the applicant selected ${brandA.name}.`);
 
-  // Join via the existing participant API: Sales on a Confirmed session -> Pending for Admin, audited, Admin notified.
+  // Join via the existing participant API: official at once, audited.
   const joined = await call('POST', `/schedule-sessions/${openId}/participants`, { token: sales, body: { applicant_id: who } });
   assert.equal(joined.status, 200, JSON.stringify(joined.json));
-  assert.equal(joined.json.data.status, 'pending');
+  assert.equal(joined.json.data.status, 'confirmed');
   assert.equal(joined.json.data.participant_count, 2);
-  assert.equal((await q(`select approval_status from activity_schedules where applicant_id = $1`, [who]))[0].approval_status, 'pending_admin');
+  assert.equal((await q(`select approval_status from activity_schedules where applicant_id = $1`, [who]))[0].approval_status, 'immediate');
   assert.equal((await q(`select count(*)::int n from audit_logs where action = 'schedule_session.participant_added' and auditable_id = $1`, [openId]))[0].n, 1);
-  assert.ok((await q(`select count(*)::int n from system_notifications where type = 'schedule_pending_approval' and data->>'session_id' = $1`, [String(openId)]))[0].n >= 1);
   const again = (await call('GET', `/schedule-sessions/joinable?applicant_id=${who}&activity_type=orientation`, { token: sales })).json.data.sessions;
   assert.equal(again.find((r: any) => r.id === openId).reason, 'The applicant is already in this session.');
   // A refused join leaves the applicant out.

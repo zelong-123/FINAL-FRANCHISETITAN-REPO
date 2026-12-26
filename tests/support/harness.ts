@@ -50,7 +50,7 @@ export async function setup() {
   async function call(method: string, path: string, { token, body, form }: { token?: string; body?: unknown; form?: FormData } = {}) {
     const res = await app.request(`/api/v1${path}`, {
       method,
-      headers: { ...(body ? { 'content-type': 'application/json' } : {}), ...(token ? { authorization: `Bearer ${token}` } : {}) },
+      headers: { origin: 'http://localhost:5173', ...(body ? { 'content-type': 'application/json' } : {}), ...(token ? { authorization: `Bearer ${token}` } : {}) },
       ...(body ? { body: JSON.stringify(body) } : form ? { body: form } : {}),
     });
     const type = res.headers.get('content-type') ?? '';
