@@ -169,6 +169,7 @@ export async function requestSchedule(db: Db, token: string, input: Row): Promis
       `update schedule_notices set request_state = 'requested', requested_start_at = $2, requested_end_at = $3, requested_session_id = $4, request_message = $5, requested_at = now(), hold_expires_at = $6 where id = $1`,
       [n!.id, option!.start_at, option!.end_at, option!.session_id, String(input.message ?? '').replace(/\s+/g, ' ').trim().slice(0, 500) || null, until],
     );
+    await tx.query(`update activity_schedules set news_kind = 'request', news_at = now(), news_by_user_id = null where id = $1`, [n!.activity_schedule_id]);
     const [a] = await tx.query(`select * from applicants where id = $1`, [n!.applicant_id]);
     await logEvent(tx, a, 'schedule_change_requested', null, { activity_id: n!.activity_schedule_id, from: iso8601(n!.starts_at), to: option!.start_at }, String(input.message ?? '').trim() || null);
     return { ...n!, option, until };

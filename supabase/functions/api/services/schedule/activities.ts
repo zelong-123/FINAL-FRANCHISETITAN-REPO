@@ -4,7 +4,7 @@ import type { Db, Row } from '../../lib/db.ts';
 import { ValidationError } from '../../lib/http.ts';
 import { defaultHandlerId, evaluate, heldSeats } from './conflict.ts';
 import { acquireDayLocks, sessionCapacity, TRACKED_TYPES } from './rules.ts';
-import { activeCountExcept, insertActivity, resolveActivity, syncActivity, updateActivity } from './sync.ts';
+import { activeCountExcept, insertActivity, noteNews, resolveActivity, syncActivity, updateActivity } from './sync.ts';
 
 const WATCHED = ['starts_at', 'ends_at', 'duration_minutes', 'assigned_to_user_id', 'venue', 'activity_type', 'session_key', 'status', 'approval_status', 'applicant_id'];
 const same = (a: unknown, b: unknown) => (a instanceof Date || b instanceof Date || (typeof a === 'string' && typeof b === 'string' && /^\d{4}-/.test(a))
@@ -62,5 +62,6 @@ export async function saveActivity(tx: Db, current: Row | null, changes: Row, ac
   }
   const saved = current ? await updateActivity(tx, current, changes) : await insertActivity(tx, changes);
   await syncActivity(tx, saved, actor.id);
+  await noteNews(tx, current, saved, Number(actor.id));
   return saved;
 }

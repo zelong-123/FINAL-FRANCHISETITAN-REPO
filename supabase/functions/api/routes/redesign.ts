@@ -477,6 +477,7 @@ const SESSION_STATUS = sessionStatus; // one rule for the record checklist and t
 async function sessionRows(c: Context<AppEnv>, completed: { from: string; to: string } | null = null): Promise<Row[]> {
   const { db } = c.get('deps');
   const params: unknown[] = [];
+  params.push(c.get('user').id);
   let mine = '';
   if (roleName(c) === 'sales') { params.push(c.get('user').id); mine = `and a.assigned_sales_user_id = $${params.length}`; }
   let when = `and (s.starts_at > now() - interval '21 days' or (s.status in ('pending', 'confirmed') and s.starts_at < now()))`;
@@ -490,6 +491,8 @@ async function sessionRows(c: Context<AppEnv>, completed: { from: string; to: st
        (select jsonb_build_object('start_at', n.requested_start_at, 'end_at', n.requested_end_at, 'message', n.request_message, 'hold_until', n.hold_expires_at, 'joins', n.requested_session_id is not null)
           from schedule_notices n where n.activity_schedule_id = s.id and n.request_state = 'requested' order by n.id desc limit 1) as request,
        (select count(*)::int from activity_schedules x where x.applicant_id = s.applicant_id and x.activity_type = s.activity_type and x.status = 'no_show') as missed,
+       case when s.news_at is not null and s.news_by_user_id is distinct from $1::bigint
+         and not exists (select 1 from activity_schedule_views v where v.activity_schedule_id = s.id and v.user_id = $1::bigint and v.seen_at >= s.news_at) then s.news_kind end as news,
        s.completed_at, a.full_name, a.applicant_code, a.stage, a.preferred_brand_id,
        exists (select 1 from activity_schedules x where x.applicant_id = s.applicant_id and x.activity_type = s.activity_type and x.id > s.id and x.status <> 'cancelled' and x.approval_status <> 'rejected') as rebooked,
        (select name from brands b where b.id = coalesce(s.selected_brand_id, a.preferred_brand_id)) as brand,
@@ -500,7 +503,9 @@ async function sessionRows(c: Context<AppEnv>, completed: { from: string; to: st
        ${when}
      order by s.starts_at ${completed ? 'desc' : ''}, s.id`, params,
   );
-  const out = rows.map((r) => ({ ...r, live_status: SESSION_STATUS(r), late_log: isLateLog(r), type_label: r.activity_type === 'orientation' ? 'Orientation & Tasting' : 'Crew training' }));
+  // News matters while the session is still ahead; the request of an applicant is for its Sales user.
+  const newsOf = (r: Row, status: string) => (['Scheduled', 'Awaiting approval'].includes(status) && (r.news !== 'request' || roleName(c) === 'sales') ? r.news : null);
+  const out = rows.map((r) => ({ ...r, news: newsOf(r, SESSION_STATUS(r)), live_status: SESSION_STATUS(r), late_log: isLateLog(r), type_label: r.activity_type === 'orientation' ? 'Orientation & Tasting' : 'Crew training' }));
   return completed ? out : out.filter((r) => r.live_status !== 'Verified');
 }
 
@@ -531,6 +536,19 @@ redesignRoutes.get('/pipeline/sessions', staff, async (c) => {
     did_not_attend: rows.filter((r) => r.live_status === 'Did Not Attend' && Date.now() - new Date(r.starts_at).getTime() < 7 * 86_400_000).length,
   };
   return ok(c, { rows, counts, server_time: new Date().toISOString() });
+});
+
+/** Opening a session in Activities: its blue dot goes away for this user, whatever they do next. */
+redesignRoutes.post('/pipeline/sessions/seen', staff, async (c) => {
+  const { db } = c.get('deps');
+  const ids = ((await readInput(c)).ids ?? []) as unknown[];
+  const list = (Array.isArray(ids) ? ids : []).map(Number).filter((n) => Number.isSafeInteger(n) && n > 0).slice(0, 50);
+  await db.query(
+    `insert into activity_schedule_views (activity_schedule_id, user_id)
+     select s.id, $1 from activity_schedules s join applicants a on a.id = s.applicant_id
+     where s.id = any($2::bigint[]) and ($3::boolean or a.assigned_sales_user_id = $1)
+     on conflict (activity_schedule_id, user_id) do update set seen_at = now()`, [c.get('user').id, `{${list.join(',')}}`, roleName(c) === 'admin']);
+  return ok(c, null);
 });
 
 redesignRoutes.get('/pipeline/sessions/summary', staff, async (c) => {

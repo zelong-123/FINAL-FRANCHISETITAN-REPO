@@ -1706,3 +1706,16 @@ td button:hover:not(:disabled) { color: var(--text); border-color: var(--border-
 @keyframes bp-fade-out { to { opacity: 0; } }
 @keyframes bp-blink { 0%, 100% { background-color: transparent; } 50% { background-color: color-mix(in srgb, var(--primary) 48%, transparent); } }
 @keyframes ui-shimmer { from { background-position: 100% 0; } to { background-position: 0 0; } }
+
+/* Filter boxes (Inquiries, Applicant monitoring): the focus colour is on the box only, never a second one around the text. */
+.filter-box { transition: border-color .16s var(--ease-ui); }
+.filter-box:focus-within { border-color: var(--primary); }
+.filter-box :is(select, input):focus-visible, .ui-field:focus-visible { outline: none; }
+.filter-box option { background: var(--panel); color: var(--text); }
+/* Category tabs (Applicant monitoring, Activities): they grow a little on hover. */
+.cat-tab { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 13px; border: 1px solid var(--border); border-radius: 10px; background: transparent; color: var(--muted);
+  font-size: 12.5px; font-weight: 600; cursor: pointer; transition: transform .2s var(--ease-ui), border-color .2s var(--ease-ui), color .2s var(--ease-ui), background-color .2s var(--ease-ui); }
+.cat-tab:hover { transform: scale(1.05); border-color: var(--primary); color: var(--text); }
+.cat-tab.is-on { border-color: var(--primary); background: var(--surface-strong); color: var(--text); }
+.cat-tab.is-done { border-color: #16a34a; background: rgba(34, 197, 94, .12); color: #4ade80; }
+@media (prefers-reduced-motion: reduce) { .cat-tab, .filter-box { transition: none; } .cat-tab:hover { transform: none; } }

@@ -250,3 +250,24 @@ test('the browser may send the applicant session header (Applicant link on anoth
   const res = await app.request('/api/v1/public/links/x/tasks', { method: 'OPTIONS', headers: { origin: 'https://example.test', 'access-control-request-method': 'GET', 'access-control-request-headers': 'x-link-session' } });
   assert.match(res.headers.get('access-control-allow-headers') ?? '', /x-link-session/);
 });
+
+test('blue dot: a schedule set by Sales is new for Admin until opened; a change by Admin is new for Sales', async () => {
+  const a = await person('orientation');
+  const booked = await book(a.id, day(28), '09:00');
+  assert.equal(booked.status, 201, JSON.stringify(booked.json));
+  const id = booked.json.data.id;
+  const news = async (token: string) => (await call('GET', '/pipeline/sessions', { token })).json.data.rows.find((r: any) => r.id === id).news;
+  const seen = (token: string) => call('POST', '/pipeline/sessions/seen', { token, body: { ids: [id] } });
+  assert.deepEqual([await news(admin), await news(sales)], ['new', null], 'not new for the one who set it');
+  assert.equal((await seen(admin)).status, 200);
+  assert.equal(await news(admin), null, 'opening it is enough');
+  assert.equal((await call('PUT', `/activities/${id}`, { token: admin, body: { starts_at: `${day(29)}T13:00`, duration_minutes: 120 } })).status, 200);
+  assert.deepEqual([await news(admin), await news(sales)], [null, 'moved']);
+  await seen(sales);
+  assert.equal(await news(sales), null);
+  // An older booking that still waits for Admin: its approval is news for Sales.
+  await q(`update activity_schedules set approval_status = 'pending_admin' where id = $1`, [id]);
+  const ok = await call('POST', `/activities/${id}/approve`, { token: admin });
+  assert.equal(ok.status, 200, JSON.stringify(ok.json));
+  assert.deepEqual([await news(admin), await news(sales)], [null, 'approved']);
+});

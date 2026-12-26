@@ -63,6 +63,7 @@ if (!process.argv.includes('--empty')) {
   await db.query(`insert into schedule_notices (activity_schedule_id, applicant_id, kind, starts_at, ends_at, link_hash, request_state, requested_start_at, requested_end_at, request_message, requested_at, hold_expires_at)
     select s.id, s.applicant_id, 'scheduled', s.starts_at, s.ends_at, 'local-request', 'requested', s.starts_at + interval '4 hours', s.ends_at + interval '4 hours', 'I have work in the morning.', now(), now() + interval '2 days'
     from activity_schedules s join applicants a on a.id = s.applicant_id where a.full_name = 'Cristina Manalo' and s.status = 'confirmed' and s.starts_at > now() order by s.id desc limit 1`);
+  await db.query(`update activity_schedules s set news_kind = 'request', news_at = now() from schedule_notices n where n.activity_schedule_id = s.id and n.link_hash = 'local-request'`);
   const [paid] = await db.query(`insert into applicants (full_name, email, phone, status, stage, stage_entered_at, preferred_brand_id, application_date, applicant_code, assigned_sales_user_id)
     values ('Dennis Aquino', 'dennis.aquino@example.com', '09176000006', 'scheduled', 'training', now() - interval '1 day', (select id from brands order by id limit 1), current_date, 'APL-LOCAL-6', (select id from users where email = 'sales@franchisetitan.local')) returning id`);
   const proof = new FormData();
