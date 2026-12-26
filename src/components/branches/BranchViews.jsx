@@ -2,10 +2,11 @@
 // the half view, and the level bar of the full view. Colours: "Design tokens" in src/tailwind.css.
 // Names: getBranchDisplay (the brand is said by its logo, the full name stays in the tooltip).
 import React, { useEffect, useId, useRef, useState } from 'react';
-import { FaAngleLeft, FaAngleRight, FaChevronDown, FaExpand, FaGrip, FaListUl, FaXmark } from 'react-icons/fa6';
+import { FaAngleLeft, FaAngleRight, FaChevronDown, FaChevronRight, FaExpand, FaGrip, FaListUl, FaXmark } from 'react-icons/fa6';
 import { formatNumber } from '../../lib/format';
 import { formatQuantity } from '../../lib/quantity';
-import { lastCountClass, lastCountLabel } from '../../lib/stockView';
+import { lastCountClass, lastCountLabel, sortAttention } from '../../lib/stockView';
+import StockStatus from '../StockStatus';
 import { supplyStatusLabel } from '../../lib/supplyActions';
 import { branchHealth, branchStatus } from './branchDisplay';
 
@@ -52,7 +53,7 @@ const LEVEL_COLOR = { ok: 'var(--threshold-ok)', low: 'var(--threshold-low)', cr
 
 export function HealthBar({ branch, height = 5 }) {
   const h = branchHealth(branch);
-  const text = h.total ? `${h.ok} healthy, ${h.low} low, ${h.critical} critical of ${h.total} materials` : 'No materials yet';
+  const text = h.total ? `${h.ok} normal, ${h.low} low, ${h.critical} critical of ${h.total} materials` : 'No materials yet';
   return (
     <span role="img" aria-label={text} title={text} className="flex gap-[2px] w-full overflow-hidden rounded-full bg-surface-strong" style={{ height }}>
       {['critical', 'low', 'ok'].map((key) => (h[key] ? <span key={key} style={{ width: `${(h[key] / h.total) * 100}%`, background: LEVEL_COLOR[key] }} /> : null))}
@@ -191,26 +192,28 @@ export function BranchPager({ at, total, onStep, size = 'w-[34px] h-[34px]' }) {
 
 const Legend = ({ branch }) => {
   const h = branchHealth(branch);
-  return <span className="flex flex-wrap gap-x-[14px] gap-y-1 text-[12.5px] text-text-secondary">{[['ok', h.ok, 'healthy'], ['low', h.low, 'low'], ['critical', h.critical, 'critical']].map(([key, n, label]) => <span key={label} className="inline-flex items-center gap-[6px]"><i aria-hidden="true" className="w-[8px] h-[8px] rounded-full" style={{ background: LEVEL_COLOR[key] }} />{formatNumber(n)} {label}</span>)}</span>;
+  return <span className="flex flex-wrap gap-x-[14px] gap-y-1 text-[12.5px] text-text-secondary">{[['ok', h.ok, 'normal'], ['low', h.low, 'low'], ['critical', h.critical, 'critical']].map(([key, n, label]) => <span key={label} className="inline-flex items-center gap-[6px]"><i aria-hidden="true" className="w-[8px] h-[8px] rounded-full" style={{ background: LEVEL_COLOR[key] }} />{formatNumber(n)} {label}</span>)}</span>;
 };
 const Stat = ({ label, children }) => <span className="flex flex-col gap-[3px] min-w-0 p-[10px] rounded-[12px] bg-surface-subtle"><span className="text-[12px] text-muted">{label}</span><span className="text-[13px] font-semibold text-text">{children}</span></span>;
 const Title = ({ children }) => <h3 className="m-0 text-[14px] font-bold text-text">{children}</h3>;
 
 /** Half view, right: what a branch needs today, and the way to everything else (the full view). */
-export function SummaryPanel({ branch, display, brand, brandLabel, ops, loading, error, onRetry, at, total, onStep, onClose, onFull, onRequests }) {
-  const attention = ops?.needs_attention ?? [];
+export function SummaryPanel({ branch, display, brand, brandLabel, ops, loading, error, onRetry, at, total, onStep, onClose, onFull, onRequests, onMaterial, slide = '' }) {
+  const attention = sortAttention(ops?.needs_attention ?? []);
   const requests = ops?.active_requests ?? [];
   return (
     <div className="flex flex-col max-h-[inherit] rounded-[16px] border border-line bg-panel overflow-hidden">
       <header className="flex-none flex flex-col gap-[12px] p-[16px] border-b border-line">
         <div className="flex items-start gap-3">
+          <span key={branch.id} className={`flex-1 min-w-0 flex items-start gap-3 ${slide}`}>
           <BrandTile brand={brand} label={brandLabel} />
           <span className="flex-1 min-w-0 flex flex-col gap-[2px]" title={display.fullName}><h2 className="m-0 text-[16px] font-bold leading-[1.3] text-text">{display.title}</h2><span className="text-[12.5px] text-muted">{display.subtitle}</span></span>
+          </span>
           <button type="button" onClick={onClose} aria-label="Close branch details" title="Close (Esc)" className="ui-focus flex-none grid place-items-center w-[32px] h-[32px] p-0 rounded-[8px] border-0 bg-transparent text-muted cursor-pointer hover:bg-hover hover:text-text"><FaXmark aria-hidden="true" /></button>
         </div>
-        <div className="flex items-center justify-between gap-2"><StatusText branch={branch} /><BranchPager at={at} total={total} onStep={onStep} /></div>
+        <div className="flex justify-end"><BranchPager at={at} total={total} onStep={onStep} /></div>
       </header>
-      <div key={branch.id} className="ui-fade ui-scroll flex-1 min-h-0 flex flex-col gap-[18px] p-[16px]">
+      <div key={branch.id} className={`ui-scroll overflow-x-hidden flex-1 min-h-0 flex flex-col gap-[18px] p-[16px] ${slide}`}>
         <div className="flex flex-col gap-[9px]"><HealthBar branch={branch} height={6} /><Legend branch={branch} /></div>
         <div className="grid grid-cols-3 gap-[8px]">
           <Stat label="Materials">{formatNumber(branch.materials_count || 0)}</Stat>
@@ -223,15 +226,17 @@ export function SummaryPanel({ branch, display, brand, brandLabel, ops, loading,
           <div role="status" aria-label="Loading branch data" className="flex flex-col gap-[10px]">{[0, 1, 2, 3].map((i) => <span key={i} className="ui-skeleton h-[34px]" />)}</div>
         ) : (
           <>
-            <section className="flex flex-col gap-[9px]">
+            <section className="flex flex-col gap-[5px]">
               <Title>Needs attention</Title>
               {attention.length === 0 ? <span className="text-[13px] text-text-secondary">Everything is within level.</span> : attention.slice(0, 4).map((item) => (
-                <span key={item.material_id ?? item.label} className="flex items-center justify-between gap-3 text-[13px]">
-                  <span className="min-w-0 flex flex-col"><b className="font-semibold text-text truncate">{item.label}</b><span className="text-[12px] text-muted">{formatQuantity(item.on_hand ?? 0, item.unit)} left</span></span>
-                  <span className={`flex-none tone-text text-[12px] font-semibold ${item.status === 'low' ? 'tone-amber' : 'tone-critical'}`}>{item.status === 'low' ? 'Low' : item.status === 'out' ? 'No stock' : 'Critical'}</span>
-                </span>
+                <button key={item.material_id ?? item.label} type="button" onClick={() => onMaterial(item.material_id)} title={`Show ${item.label} in the full view`}
+                  className="ui-focus group flex items-center gap-3 m-[0_-8px] p-[6px_8px] rounded-[10px] border-0 bg-transparent text-left text-[13px] cursor-pointer transition-colors duration-150 hover:bg-hover">
+                  <span className="flex-1 min-w-0 flex flex-col"><b className="font-semibold text-text truncate">{item.label}</b><span className="text-[12px] text-muted">{formatQuantity(item.on_hand ?? 0, item.unit, Math.max(Number(item.on_hand) || 0, Number(item.low_level) || 0))} left</span></span>
+                  <StockStatus status={item.status} className="flex-none text-[12px]" />
+                  <FaChevronRight aria-hidden="true" className="flex-none text-[10px] text-muted transition-transform duration-150 group-hover:translate-x-[2px] group-hover:text-text" />
+                </button>
               ))}
-              {attention.length > 4 && <span className="text-[12.5px] text-muted">{attention.length - 4} more in the full view</span>}
+              {attention.length > 4 && <button type="button" onClick={() => onMaterial(null)} className="ui-focus self-start p-0 border-0 bg-transparent text-[12.5px] font-semibold text-primary-text cursor-pointer hover:underline">{attention.length - 4} more in the full view</button>}
             </section>
             <section className="flex flex-col gap-[9px]">
               <span className="flex items-center justify-between gap-2"><Title>Supply requests</Title>{requests.length > 0 && <button type="button" onClick={onRequests} className="ui-focus bg-transparent border-0 p-0 text-[12.5px] font-semibold text-primary-text cursor-pointer hover:underline">Open</button>}</span>

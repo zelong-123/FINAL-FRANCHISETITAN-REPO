@@ -8,6 +8,7 @@ import {
   FaClipboardList,
   FaClockRotateLeft,
   FaStore,
+  FaChevronDown,
   FaMagnifyingGlass,
   FaTriangleExclamation,
   FaXmark,
@@ -20,15 +21,16 @@ import useRemote from '../lib/useRemote';
 import useCosting from '../lib/useCosting';
 import { EmptyState, Field, LoadingState, Modal, Notice, Pagination, StatusBadge } from '../components/ApiUi';
 import { defaultLevelsFor, formatQuantity, STOCK_STATUS_LABELS } from '../lib/quantity';
+import StockStatus from '../components/StockStatus';
 import { formatDate, formatNumber } from '../lib/format';
 import { CountUp } from '../components/dashboard/Charts';
 import { supplyStatusLabel } from '../lib/supplyActions';
-import { changedAgo, lastCountClass, lastCountLabel, sortWorstFirst, STOCK_ORDER } from '../lib/stockView';
+import { changedAgo, LAST_COUNT_RED_DAYS, lastCountClass, lastCountLabel, sortAttention, sortWorstFirst, STOCK_ORDER } from '../lib/stockView';
 import { setHeaderCrumb } from '../lib/headerCrumbs';
 import useLiveRefresh from '../lib/useLiveRefresh';
 import { getBranchDisplay, sortNeedsAttention } from '../components/branches/branchDisplay';
 import { ArchivedSwitch, BranchGridCard, BranchTable, CompactRow, LayoutToggle, LevelBar, readLayout, rememberLayout, SummaryPanel } from '../components/branches/BranchViews';
-import { FullHeader, MaterialIcon, MaterialMetrics, StockPill } from '../components/branches/BranchFullView';
+import { FullHeader, MaterialMetrics } from '../components/branches/BranchFullView';
 
 import dailyDashLogo from '../assets/dailydash_new.png';
 import goDoLogo from '../assets/godo_new.png';
@@ -41,7 +43,7 @@ const metrics = [
   ['open_requests', 'Open requests', FaClipboardList, 'Awaiting completion'],
   ['low_stock_items', 'Low-stock items', FaTriangleExclamation, "At or below each material's low level"],
   ['critical_stock_items', 'Critical items', FaCircleExclamation, 'At or below the critical level, or no stock'],
-  ['stale_branches', 'Stale data', FaClockRotateLeft, (summary) => `Branches with no count in ${summary?.stale_count_days ?? 3}+ days`],
+  ['stale_branches', 'Stale data', FaClockRotateLeft, (summary) => `Branches with no count in ${summary?.stale_count_days ?? LAST_COUNT_RED_DAYS}+ days`],
 ];
 /** Cards that open an alert list (one open at a time). */
 const ALERT_CARDS = { low_stock_items: 'low', critical_stock_items: 'critical', stale_branches: 'stale' };
@@ -133,9 +135,9 @@ const DELIVERY_PAGE_SIZE = 10;
 const ATTENTION_PAGE_SIZE = 10;
 const ATTENTION_STATUSES = ['out', 'critical', 'low'];
 const ATTENTION_TONES = {
-  out: { label: 'No stock', dot: '#9aa4b8', text: 'var(--text-secondary)', mix: '#9aa4b8' },
-  critical: { label: 'Critical', dot: 'var(--threshold-critical)', text: 'var(--danger-text)', mix: '#e5484d' },
-  low: { label: 'Low', dot: 'var(--threshold-low)', text: 'var(--warning-text)', mix: '#f0b429' },
+  out: { label: 'No stock', dot: 'var(--threshold-critical)', text: 'var(--threshold-critical)' },
+  critical: { label: 'Critical', dot: 'var(--threshold-critical)', text: 'var(--threshold-critical)' },
+  low: { label: 'Low', dot: 'var(--threshold-low)', text: 'var(--threshold-low)' },
 };
 const DELIVERY_PRESETS = [
   { key: '7d', label: 'Last 7 days' },
@@ -164,21 +166,14 @@ const presetRange = (key) => {
   return { from: '', to: '' };
 };
 
+const scrollBehavior = () => (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth');
+
 function BranchSections({ ops, loading, error, role, onOpenRequests, onEditLevels, onBranchAction, onRetry = null, focusMaterial = null, animateFilters = false }) {
   const costing = useCosting();
   const [inventoryPage, setInventoryPage] = useState(1);
   const [inventoryDirection, setInventoryDirection] = useState(1);
   const [highlightMaterial, setHighlightMaterial] = useState(null);
-  useEffect(() => {
-    if (!focusMaterial) return undefined;
-    // Clear filters so the material is in the list, then go to its page.
-    setCategoryFilter('');
-    setStatusFilter('');
-    setInventorySearch('');
-    setHighlightMaterial(focusMaterial.id);
-    const timer = window.setTimeout(() => setHighlightMaterial(null), 2500);
-    return () => window.clearTimeout(timer);
-  }, [focusMaterial]);
+  const [showLevels, setShowLevels] = useState(false);
   const [attentionStatus, setAttentionStatus] = useState('all');
   const [attentionSearch, setAttentionSearch] = useState('');
   const [attentionVisible, setAttentionVisible] = useState(ATTENTION_PAGE_SIZE);
@@ -203,16 +198,40 @@ function BranchSections({ ops, loading, error, role, onOpenRequests, onEditLevel
   }, [brandId]);
   // A category chosen for one branch must not carry over to another brand's list.
   const activeCategoryFilter = brandCategories.some((c) => categoryKey(c.name) === categoryFilter) ? categoryFilter : '';
-  // Jump to the page that holds the focused material (list is worst-first, unfiltered after the reset).
+  // A material opened from the half view or an alert, once the branch's data is here: clear the filters, go to
+  // its page of the inventory and its place in Needs attention, and mark both. Once only: the data also
+  // refreshes by itself, and that must not bring the reader back to this page.
+  const focusedKey = useRef(null);
   useEffect(() => {
-    if (!focusMaterial || !ops) return;
+    if (!focusMaterial || !ops || focusedKey.current === focusMaterial.key) return;
+    focusedKey.current = focusMaterial.key;
+    if (focusMaterial.id == null) {
+      document.querySelector('.bp-sec-attention')?.scrollIntoView({ block: 'start', behavior: scrollBehavior() });
+      return;
+    }
+    setCategoryFilter('');
+    setStatusFilter('');
+    setInventorySearch('');
+    setAttentionStatus('all');
+    setAttentionSearch('');
     const idx = sortWorstFirst(ops.inventory || []).findIndex((row) => Number(row.id) === focusMaterial.id);
     if (idx >= 0) setInventoryPage(Math.floor(idx / INVENTORY_PER_PAGE) + 1);
+    setHighlightMaterial(focusMaterial.id);
   }, [focusMaterial, ops]);
   useEffect(() => {
-    if (highlightMaterial == null) return;
-    document.querySelector('[data-inv-focus="true"]')?.scrollIntoView({ block: 'center', behavior: 'smooth' });
-  }, [highlightMaterial, inventoryPage]);
+    if (highlightMaterial == null) return undefined;
+    const at = sortAttention(ops?.needs_attention || []).findIndex((item) => Number(item.material_id) === highlightMaterial);
+    if (at >= 0) setAttentionVisible((count) => Math.max(count, Math.ceil((at + 1) / ATTENTION_PAGE_SIZE) * ATTENTION_PAGE_SIZE));
+    const frame = window.requestAnimationFrame(() => {
+      document.querySelector('[data-inv-focus="true"]')?.scrollIntoView({ block: 'center', behavior: scrollBehavior() });
+      const item = attentionListRef.current?.querySelector('[data-attn-focus="true"]');
+      if (item) attentionListRef.current.scrollTop += item.getBoundingClientRect().top - attentionListRef.current.getBoundingClientRect().top - 60;
+    });
+    const timer = window.setTimeout(() => setHighlightMaterial(null), 4500);
+    return () => { window.cancelAnimationFrame(frame); window.clearTimeout(timer); };
+    // Only when a material is marked: a refresh of the data must not scroll the page again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [highlightMaterial]);
   // Back to the top and the first page whenever the stock filter or the search changes.
   useEffect(() => {
     setAttentionVisible(ATTENTION_PAGE_SIZE);
@@ -248,14 +267,10 @@ function BranchSections({ ops, loading, error, role, onOpenRequests, onEditLevel
     ...ATTENTION_STATUSES.map((status) => ({ key: status, label: ATTENTION_TONES[status].label, count: attentionCounts[status] || 0 })),
   ].filter((chip) => chip.count > 0);
   const attentionTerm = attentionSearch.trim().toLowerCase();
-  // Within each group the most urgent row (lowest on-hand vs critical level) comes first.
-  const attentionFiltered = attention
+  // The worst group first, and in each group the most urgent row (lowest on-hand vs critical level).
+  const attentionFiltered = sortAttention(attention)
     .filter((item) => attentionStatus === 'all' || item.status === attentionStatus)
-    .filter((item) => !attentionTerm || String(item.label || '').toLowerCase().includes(attentionTerm))
-    .sort((a, b) => {
-      const ratio = (item) => (Number(item.on_hand) || 0) / Math.max(Number(item.critical_level) || 0, 1);
-      return ratio(a) - ratio(b);
-    });
+    .filter((item) => !attentionTerm || String(item.label || '').toLowerCase().includes(attentionTerm));
   const attentionShown = attentionFiltered.slice(0, attentionVisible);
   const attentionGroupsView = ATTENTION_STATUSES
     .map((status) => ({ status, rows: attentionShown.filter((item) => item.status === status) }))
@@ -338,7 +353,7 @@ function BranchSections({ ops, loading, error, role, onOpenRequests, onEditLevel
                   <th>Material</th>
                   <th className="bp-col-source">Source</th>
                   <th>On hand</th>
-                  <th>Level</th>
+                  <th><button type="button" aria-expanded={showLevels} title={showLevels ? 'Hide the level bars' : 'Show the level bars'} onClick={() => setShowLevels(!showLevels)} className="ui-focus inline-flex items-center gap-[7px] p-0 border-0 bg-transparent [font:inherit] [letter-spacing:inherit] [text-transform:inherit] text-inherit cursor-pointer hover:text-text">Level <FaChevronDown aria-hidden="true" className={`text-[10px] transition-transform duration-150 ${showLevels ? 'rotate-180' : ''}`} /></button></th>
                   <th>Status</th>
                   <th>Last count</th>
                   {costing && <th>Unit cost</th>}
@@ -348,18 +363,18 @@ function BranchSections({ ops, loading, error, role, onOpenRequests, onEditLevel
               </thead>
               <tbody>
                 {invRows.map((row) => (
-                  <tr key={row.id} data-inv-focus={Number(row.id) === highlightMaterial ? 'true' : undefined} className={`${row.status === 'out' ? 'is-out' : row.status === 'ok' ? '' : 'is-low'}${Number(row.id) === highlightMaterial ? ' [background:color-mix(in_srgb,_var(--accent)_22%,_transparent)]' : ''}`}>
+                  <tr key={row.id} data-inv-focus={Number(row.id) === highlightMaterial ? 'true' : undefined} className={`${row.status === 'out' ? 'is-out' : row.status === 'ok' ? '' : 'is-low'}`}>
                     <td>
-                      <span className="flex items-center gap-[11px]"><MaterialIcon name={row.name} /><span className="min-w-0"><strong className="inline!">{row.name}</strong> <span className="text-muted font-normal">({row.unit})</span>{row.variant && <small>{row.variant}</small>}</span></span>
+                      <strong className="inline!">{row.name}</strong> <span className="text-muted font-normal">({row.unit})</span>{row.variant && <small>{row.variant}</small>}
                     </td>
                     <td className="bp-col-source">{row.source || '—'}</td>
                     <td><strong>{row.on_hand_display || formatQuantity(row.on_hand, row.unit)}</strong></td>
                     <td>
-                      <LevelBar row={row} />
+                      {showLevels && <LevelBar row={row} />}
                       <span className="text-[12.5px] text-text-secondary">Low {row.low_level_display || '—'} <span className="text-muted">•</span> Critical {row.critical_level_display || '—'}</span>
                       {row.levels_source === 'default' && <span className="ml-[6px] inline-flex p-[1px_6px] border border-line rounded-[999px] text-muted text-[10px] font-[650] align-middle" title="Unit defaults: Logistics has not set levels for this material">Default</span>}
                     </td>
-                    <td><StockPill status={row.status} /></td>
+                    <td><StockStatus status={row.status} /></td>
                     <td><span className={lastCountClass(row.last_counted_at)}>{lastCountLabel(row.last_counted_at)}</span></td>
                     {costing && <td>{row.unit_cost == null ? '—' : `₱${formatNumber(row.unit_cost, 2)}`}</td>}
                     {costing && <td>{row.stock_value == null ? '—' : `₱${formatNumber(row.stock_value, 2)}`}</td>}
@@ -431,7 +446,7 @@ function BranchSections({ ops, loading, error, role, onOpenRequests, onEditLevel
 
       <Section
         title="Needs attention"
-        className="[grid-area:attention] [&_.panel-title]:[background:color-mix(in_srgb,_var(--bg)_94%,_transparent)] [@container_bp-full_(min-width:860px)]:[.bp-full-grid_&]:self-stretch [&_.panel-title_h2]:text-[16px] [&_.panel-title_span]:text-[14px]"
+        className="bp-sec-attention scroll-mt-[96px] [grid-area:attention] [&_.panel-title]:[background:color-mix(in_srgb,_var(--bg)_94%,_transparent)] [@container_bp-full_(min-width:860px)]:[.bp-full-grid_&]:self-stretch [&_.panel-title_h2]:text-[16px] [&_.panel-title_span]:text-[14px]"
         meta={attentionTotal ? (thresholds.description || "Based on each material's low and critical levels") : 'Nothing needs attention'}
       >
         {error ? (
@@ -526,14 +541,17 @@ function BranchSections({ ops, loading, error, role, onOpenRequests, onEditLevel
                     </div>
                     <ul className="m-0 p-0 [list-style:none]">
                       {group.rows.map((item) => {
-                        const qty = formatQuantity(item.on_hand ?? 0, item.unit);
-                        const lowLabel = formatQuantity(item.low_level ?? 0, item.unit);
-                        const criticalLabel = formatQuantity(item.critical_level ?? 0, item.unit);
+                        // One scale for the three numbers, the same as in the inventory table (kg, not g next to kg).
+                        const reference = Math.max(Number(item.on_hand) || 0, Number(item.low_level) || 0);
+                        const qty = formatQuantity(item.on_hand ?? 0, item.unit, reference);
+                        const lowLabel = formatQuantity(item.low_level ?? 0, item.unit, reference);
+                        const criticalLabel = formatQuantity(item.critical_level ?? 0, item.unit, reference);
                         const barMax = Math.max((Number(item.low_level) || 0) * 1.5, Number(item.on_hand) || 0, 1);
                         const pct = (value) => Math.min(100, Math.max(0, ((Number(value) || 0) / barMax) * 100));
                         return (
                           <li
                             key={item.material_id ?? item.label}
+                            data-attn-focus={Number(item.material_id) === highlightMaterial ? 'true' : undefined}
                             className="flex items-start gap-[12px] px-[14px] py-[10px] border-b border-b-line last:border-b-0"
                           >
                             <div className="min-w-0 flex-1">
@@ -869,10 +887,10 @@ function BranchActionModal({ action, onClose, onDone }) {
  */
 /* The four stock readings and the colour each one uses in the badge / chips. */
 const LEVEL_TONES = {
-  out: { label: 'No stock', color: 'var(--threshold-critical)', text: 'var(--danger-text)' },
-  critical: { label: 'Critical', color: 'var(--threshold-critical)', text: 'var(--danger-text)' },
-  low: { label: 'Low stock', color: 'var(--threshold-low)', text: 'var(--warning-text)' },
-  ok: { label: 'Normal', color: 'var(--threshold-ok)', text: 'var(--success-text)' },
+  out: { label: 'No stock', color: 'var(--threshold-critical)', text: 'var(--threshold-critical)' },
+  critical: { label: 'Critical', color: 'var(--threshold-critical)', text: 'var(--threshold-critical)' },
+  low: { label: 'Low', color: 'var(--threshold-low)', text: 'var(--threshold-low)' },
+  ok: { label: 'Normal', color: 'var(--threshold-ok)', text: 'var(--threshold-ok)' },
 };
 
 /** Same order the server uses: No stock → Critical → Low → Normal. */
@@ -906,11 +924,13 @@ function MaterialLevelsModal({ branchId, material, onClose, onSaved }) {
   const wholeOnly = Boolean(material.count_unit);
   const defaults = defaultLevelsFor(unit);
   const onHand = Number(material.on_hand) || 0;
-  const onHandLabel = material.on_hand_display || formatQuantity(material.on_hand ?? 0, unit);
 
   const lowValue = Number(low);
   const criticalValue = Number(critical);
   const coverValue = maxCover.trim() === '' ? null : Number(maxCover);
+  // One scale for every number here, the same one the inventory table picks (all kg, or all g).
+  const scale = Math.max(onHand, lowValue || 0, criticalValue || 0);
+  const show = (value) => formatQuantity(value || 0, unit, scale);
 
   const lowError = low.trim() === ''
     ? 'Enter the Low level.'
@@ -926,7 +946,7 @@ function MaterialLevelsModal({ branchId, material, onClose, onSaved }) {
       : wholeOnly && !Number.isInteger(criticalValue)
         ? 'Use whole numbers only.'
         : !lowError && !(criticalValue < lowValue)
-          ? `Critical must be lower than Low (${formatQuantity(lowValue, unit)}).`
+          ? `Critical must be lower than Low (${show(lowValue)}).`
           : '';
   const coverError = coverValue === null
     ? ''
@@ -957,9 +977,9 @@ function MaterialLevelsModal({ branchId, material, onClose, onSaved }) {
 
   const chips = [
     { key: 'out', label: 'No stock', range: '0' },
-    { key: 'critical', label: 'Critical', range: criticalValue > 0 ? `1–${formatQuantity(criticalValue, unit)}` : '—' },
-    { key: 'low', label: 'Low', range: lowValue > criticalValue ? `${formatQuantity(criticalValue + 1, unit)}–${formatQuantity(lowValue, unit)}` : '—' },
-    { key: 'ok', label: 'Normal', range: `${formatQuantity(Math.max(lowValue, 0) + 1, unit)}+` },
+    { key: 'critical', label: 'Critical', range: !(criticalValue > 0) ? '—' : wholeOnly ? `1–${show(criticalValue)}` : `Up to ${show(criticalValue)}` },
+    { key: 'low', label: 'Low', range: !(lowValue > criticalValue) ? '—' : wholeOnly ? `${formatNumber(criticalValue + 1)}–${show(lowValue)}` : `${show(criticalValue).split(' ')[0]}–${show(lowValue)}` },
+    { key: 'ok', label: 'Normal', range: wholeOnly ? `${show(Math.max(lowValue, 0) + 1)} up` : `Over ${show(lowValue)}` },
   ];
 
   const submit = async (event) => {
@@ -1037,7 +1057,7 @@ function MaterialLevelsModal({ branchId, material, onClose, onSaved }) {
         <div className="flex flex-wrap items-center justify-between gap-[8px_16px]">
           <div className="min-w-0">
             <p className="m-0 text-text-secondary text-[13px] font-[600]">On hand now</p>
-            <p className="m-0 mt-[1px] text-text text-[23px] font-[790] leading-[1.15]">{onHandLabel}</p>
+            <p className="m-0 mt-[1px] text-text text-[23px] font-[790] leading-[1.15]">{show(onHand)}</p>
           </div>
           <span className="inline-flex flex-none items-center gap-[7px] text-[14px] font-[730] whitespace-nowrap" style={{ color: previewTone.text }}>
             <span aria-hidden="true" className="w-[7px] h-[7px] rounded-[50%]" style={{ background: previewTone.color }} />
@@ -1053,8 +1073,8 @@ function MaterialLevelsModal({ branchId, material, onClose, onSaved }) {
             <span className="absolute top-0 bottom-0 w-[2px] rounded-[2px] [background:#fff]" style={{ left: `${onHandPct}%`, transform: 'translateX(-50%)' }} />
           </div>
           <div className="mt-[6px] flex flex-wrap items-center justify-between gap-[4px_14px] text-[12.5px] font-[650]">
-            <span className="text-[color:var(--danger-text)]">Critical at {formatQuantity(criticalValue || 0, unit)}</span>
-            <span className="text-[color:var(--warning-text)]">Low at {formatQuantity(lowValue || 0, unit)}</span>
+            <span className="text-[color:var(--threshold-critical)]">Critical at {show(criticalValue)}</span>
+            <span className="text-[color:var(--threshold-low)]">Low at {show(lowValue)}</span>
           </div>
         </div>
 
@@ -1111,7 +1131,7 @@ function MaterialLevelsModal({ branchId, material, onClose, onSaved }) {
           <label className={labelClass} htmlFor="material-levels-cover">
             Max cover days <span className="text-text-secondary text-[14px] font-[500]">(optional, for perishables)</span>
           </label>
-          <div className="relative mt-[6px]">
+          <div className="relative mt-[6px] max-w-[200px] max-[541px]:max-w-none">
             <input
               id="material-levels-cover"
               type="number"
@@ -1157,7 +1177,7 @@ function MaterialLevelsModal({ branchId, material, onClose, onSaved }) {
             <li>
               Default for this unit: <strong className="text-text font-[700]">Low {formatQuantity(defaults.low, unit)}</strong>
               {' · '}
-              <strong className="text-text font-[700]">Critical {formatQuantity(defaults.critical, unit)}</strong>
+              <strong className="text-text font-[700]">Critical {formatQuantity(defaults.critical, unit, defaults.low)}</strong>
             </li>
             <li>{wholeOnly ? 'Use whole numbers only.' : 'Up to 3 decimals are allowed for this unit.'}</li>
             <li>Every change is logged with who, when, and the old and new values.</li>
@@ -1175,11 +1195,6 @@ function MaterialLevelsModal({ branchId, material, onClose, onSaved }) {
  * Opening it never marks anything as seen — only "Mark as seen" does.
  * ------------------------------------------------------------------ */
 const ALERT_TITLES = { low: 'Low-stock items', critical: 'Critical items', stale: 'Stale data' };
-const CHIP = {
-  low: 'text-[#1a1305] [background:#fbbf24]',
-  critical: 'text-danger-text [background:color-mix(in_srgb,var(--danger)_16%,transparent)]',
-  out: 'text-danger-text [background:color-mix(in_srgb,var(--danger)_16%,transparent)]',
-};
 
 // Searchable branch dropdown: fixed-height, scrollable list so long branch lists stay usable.
 function BranchPicker({ branches, value, onChange }) {
@@ -1243,7 +1258,7 @@ function AlertList({ kind, closing = false, items, branches, newCount, marking, 
   const alertCurPage = Math.min(alertPage, alertLastPage);
   const rows = filteredRows.slice((alertCurPage - 1) * 10, alertCurPage * 10);
   const subtitle = kind === 'stale'
-    ? 'No physical count in 3+ days · On-hand figures may be higher than actual'
+    ? `No physical count in ${LAST_COUNT_RED_DAYS}+ days · On-hand figures may be higher than actual`
     : `${newCount ? `${newCount} new since you last checked` : 'Nothing new since you last checked'} · newest first`;
   const rowClass = 'grid grid-cols-[110px_minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,.8fr)_auto] max-[981px]:grid-cols-[1fr_1fr] items-center gap-[10px_16px] p-[12px_18px] border-t border-t-line text-[13px]';
   return (
@@ -1282,7 +1297,7 @@ function AlertList({ kind, closing = false, items, branches, newCount, marking, 
       ) : fromAlerts && !loaded ? (
         <div className="p-[14px_18px] border-t border-t-line"><LoadingState label="Loading stock alerts…" /></div>
       ) : rows.length === 0 ? (
-        <p className="m-0 p-[14px_18px] border-t border-t-line text-muted text-[13px]">{kind === 'stale' ? 'Every branch with materials was counted in the last 3 days.' : 'No items in this list right now.'}</p>
+        <p className="m-0 p-[14px_18px] border-t border-t-line text-muted text-[13px]">{kind === 'stale' ? `Every branch with materials was counted in the last ${LAST_COUNT_RED_DAYS} days.` : 'No items in this list right now.'}</p>
       ) : kind === 'stale' ? (
         <ul className="bp-alert-rows m-0 p-0 [list-style:none]">
           {rows.map((branch) => (
@@ -1298,7 +1313,7 @@ function AlertList({ kind, closing = false, items, branches, newCount, marking, 
         <ul className="bp-alert-rows m-0 p-0 [list-style:none]">
           {rows.map((item) => (
             <li key={item.material_id} onClick={() => toggleMarked(item.branch_id)} className={`${rowClass} cursor-pointer ${Number(markedBranch) === Number(item.branch_id) ? '[background:color-mix(in_srgb,var(--accent)_8%,transparent)]' : item.is_new ? '[background:color-mix(in_srgb,var(--accent)_6%,transparent)]' : ''}`}>
-              <span className={`justify-self-start p-[3px_10px] rounded-[999px] text-[11px] font-[800] ${CHIP[item.status] || ''}`}>{item.status_label}</span>
+              <StockStatus status={item.status} />
               <span className="min-w-0">
                 <strong className="text-text">{item.material_name}</strong>
                 {item.is_new && <span className="ml-2 p-[1px_7px] rounded-[999px] text-[10px] font-[800] text-accent-text [background:color-mix(in_srgb,var(--accent)_18%,transparent)]">NEW</span>}
@@ -1453,6 +1468,10 @@ export default function Branches() {
   const [actionError, setActionError] = useState('');
   const [panelClosing, setPanelClosing] = useState(false);
   const closeTimer = useRef(null);
+  // Which way the half view's panel slides: 'bp-slide-next', 'bp-slide-prev', or '' when it opens.
+  const [slide, setSlide] = useState('');
+  // The material to go to and mark in the full view (from the half view's list or an alert's "View branch").
+  const [focusMaterial, setFocusMaterial] = useState(null);
 
   // Filters: demo data shown by default; archived branches only on request (Admin).
   const [showDemo, setShowDemo] = useState(true);
@@ -1557,6 +1576,10 @@ export default function Branches() {
       closeTimer.current = null;
     }
     setPanelClosing(false);
+    const from = walk.findIndex((b) => b.id === selectedId);
+    const to = walk.findIndex((b) => b.id === branch.id);
+    setSlide(view === 'half' && from !== to ? (to > from ? 'bp-slide-next' : 'bp-slide-prev') : '');
+    setFocusMaterial(null);
     setSelectedId(branch.id);
     setView('half');
     setNotice('');
@@ -1570,7 +1593,8 @@ export default function Branches() {
     setActionError('');
     const reduced = typeof window !== 'undefined'
       && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    if (reduced) {
+    setFocusMaterial(null);
+    if (reduced || view !== 'half') {
       setView('default');
       setSelectedId(null);
       return;
@@ -1581,7 +1605,7 @@ export default function Branches() {
       setPanelClosing(false);
       setView('default');
       setSelectedId(null);
-    }, 150);
+    }, 230);
   };
 
   // While a branch is open (half or full view) the header trail ends with its name:
@@ -1594,18 +1618,22 @@ export default function Branches() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [view, selected?.name]);
 
-  const openFull = () => {
+  /** `material`: an id to go to in the full view, null for its Needs attention list. */
+  const openFull = (material) => {
     if (closeTimer.current) {
       window.clearTimeout(closeTimer.current);
       closeTimer.current = null;
     }
     setPanelClosing(false);
+    setFocusMaterial(material === undefined ? null : { id: material == null ? null : Number(material), key: Date.now() });
     setView('full');
   };
 
   const selectAdjacent = (offset) => {
     if (selectedIndex < 0 || walk.length < 2) return;
     const next = walk[(selectedIndex + offset + walk.length) % walk.length];
+    setSlide(offset > 0 ? 'bp-slide-next' : 'bp-slide-prev');
+    setFocusMaterial(null);
     setSelectedId(next.id);
     setNotice('');
     setActionError('');
@@ -1654,8 +1682,6 @@ export default function Branches() {
   useEffect(() => () => {
     if (highlightTimer.current) window.clearTimeout(highlightTimer.current);
   }, []);
-  // Material row to highlight in Branch Inventory (set from a Low / Critical "View branch").
-  const [focusMaterial, setFocusMaterial] = useState(null);
   const scrollToBranchCard = (id, materialId = null) => {
     const branch = branches.find((b) => Number(b.id) === Number(id));
     if (!branch) return;
@@ -1836,20 +1862,20 @@ export default function Branches() {
                 {!ordered.length ? (
                   <EmptyState label="No branches match your search." detail="Try a different branch name, location or brand." />
                 ) : view === 'half' ? (
-                  <div aria-label="Branches">{ordered.map((branch) => { const v = viewOf(branch); return <CompactRow key={branch.id} {...v} active={Number(branch.id) === Number(selectedId)} onOpen={() => openBranch(branch)} />; })}</div>
+                  <div aria-label="Branches" className="ui-fade">{ordered.map((branch) => { const v = viewOf(branch); return <CompactRow key={branch.id} {...v} active={Number(branch.id) === Number(selectedId)} onOpen={() => openBranch(branch)} />; })}</div>
                 ) : layout === 'list' ? (
                   <BranchTable rows={ordered.map((branch) => ({ ...viewOf(branch), open: () => openBranch(branch) }))} />
                 ) : (
-                  <div aria-label="Branches" className="grid gap-[14px] p-[16px_18px_18px] grid-cols-[repeat(auto-fill,minmax(min(230px,100%),1fr))]">
+                  <div aria-label="Branches" className="ui-fade grid gap-[14px] p-[16px_18px_18px] grid-cols-[repeat(auto-fill,minmax(min(230px,100%),1fr))]">
                     {ordered.map((branch) => <BranchGridCard key={branch.id} {...viewOf(branch)} onOpen={() => openBranch(branch)} />)}
                   </div>
                 )}
               </section>
 
               {view === 'half' && selected && (
-                <aside aria-label="Selected branch" className={`flex-none w-[350px] max-[1000px]:w-full max-[1000px]:order-first sticky max-[1000px]:static top-[calc(var(--header-height,72px)+12px)] max-h-[calc(100vh-var(--header-height,72px)-24px)] max-[1000px]:max-h-none transition-opacity duration-150 ${panelClosing ? 'opacity-0' : 'ui-fade'}`}>
+                <aside aria-label="Selected branch" className={`flex-none max-[1000px]:order-first sticky max-[1000px]:static top-[calc(var(--header-height,72px)+12px)] max-h-[calc(100vh-var(--header-height,72px)-24px)] max-[1000px]:max-h-none bp-panel ${panelClosing ? 'is-closing' : ''}`}>
                   <SummaryPanel {...viewOf(selected)} ops={opsForBranch} loading={operations.loading} error={operations.error} onRetry={() => operations.reload?.()} at={Math.max(0, selectedIndex)} total={walk.length}
-                    onStep={selectAdjacent} onClose={backToList} onFull={openFull} onRequests={() => navigate(`/supply-requests?tab=all&location_id=${selectedId}`)} />
+                    onStep={selectAdjacent} onClose={backToList} onFull={() => openFull()} onMaterial={openFull} slide={slide} onRequests={() => navigate(`/supply-requests?tab=all&location_id=${selectedId}`)} />
                 </aside>
               )}
             </div>

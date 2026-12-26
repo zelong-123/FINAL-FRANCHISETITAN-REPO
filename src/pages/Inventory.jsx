@@ -5,8 +5,9 @@ import { can } from '../lib/roleAccess';
 import useRemote from '../lib/useRemote';
 import { formatDate, formatNumber, titleCase } from '../lib/format';
 import { brandColor } from '../lib/brandColors';
-import { EmptyState, Field, LoadingState, Modal, Notice, PageHeader, Pagination, StatusBadge } from '../components/ApiUi';
+import { EmptyState, Field, LoadingState, Modal, Notice, PageHeader, Pagination } from '../components/ApiUi';
 import SlidingPagination from '../components/SlidingPagination';
+import StockStatus from '../components/StockStatus';
 import { useAuth } from '../context/AuthContext';
 
 const PAGE_SIZE = 10;
@@ -19,7 +20,7 @@ const SORT_OPTIONS = [
 ];
 // Product and Action are always shown; the rest can be turned off (remembered in this browser).
 const COLUMN_OPTIONS = [
-  ['sku', 'SKU', true], ['unit', 'Unit', true], ['quantity', 'Quantity', true], ['reorder_level', 'Reorder level', true],
+  ['sku', 'SKU', true], ['unit', 'Unit', true], ['quantity', 'Quantity', true], ['reorder_level', 'Low level', true],
   ['status', 'Status', true], ['last_activity', 'Last activity', false], ['added', 'Date added', false],
 ];
 const COLUMNS_KEY = 'ft.warehouse.columns';
@@ -148,10 +149,10 @@ function WarehouseInventory({ role }) {
 
   // The stats always describe the whole selected brand, whatever the filters show.
   const tiles = useMemo(() => (([
-    ['Total units', summary?.total_units, 'Units on hand', FaCubesStacked, 'var(--success)'],
+    ['Total units', summary?.total_units, 'Units on hand', FaCubesStacked, 'var(--threshold-ok)'],
     ['Total items:', summary?.total_items, 'Product lines in this brand', FaBoxesStacked, 'var(--accent)', 'all'],
-    ['Low stocks', summary?.low, 'At or below reorder level', FaTriangleExclamation, 'var(--warning)', 'low'],
-    ['Critical', summary?.critical, 'At or below critical level', FaCircleExclamation, 'var(--danger)', 'critical'],
+    ['Low stock', summary?.low, 'At or below the low level', FaTriangleExclamation, 'var(--threshold-low)', 'low'],
+    ['Critical', summary?.critical, 'At or below the critical level', FaCircleExclamation, 'var(--threshold-critical)', 'critical'],
   ])), [summary]);
 
   const changeBrand = (value) => {
@@ -328,7 +329,7 @@ function WarehouseInventory({ role }) {
                     {columns.sku && <th>SKU</th>}
                     {columns.unit && <th>Unit</th>}
                     {columns.quantity && <th>Quantity</th>}
-                    {columns.reorder_level && <th>Reorder level</th>}
+                    {columns.reorder_level && <th>Low level</th>}
                     {columns.status && <th>Status</th>}
                     {columns.last_activity && <th>Last activity</th>}
                     {columns.added && <th>Date added</th>}
@@ -343,7 +344,7 @@ function WarehouseInventory({ role }) {
                       {columns.unit && <td>{item.unit || '—'}</td>}
                       {columns.quantity && <td><strong>{formatNumber(item.quantity)}</strong></td>}
                       {columns.reorder_level && <td>{formatNumber(item.reorder_level)}</td>}
-                      {columns.status && <td><StatusBadge value={item.status} /></td>}
+                      {columns.status && <td><StockStatus status={item.status} /></td>}
                       {columns.last_activity && <td>{item.last_activity_at ? formatDate(item.last_activity_at, true) : '—'}</td>}
                       {columns.added && <td>{item.added_at ? formatDate(item.added_at) : '—'}</td>}
                       {(canThresholds || canAdjust || canDelete) && (
@@ -990,8 +991,8 @@ function ThresholdModal({ item, onClose, onSaved }) {
       <Notice type="error">{error}</Notice>
       <p className="m-0 mb-[12px] text-[12.5px] leading-[1.5] text-muted">
         Only Admin can set warehouse thresholds. A row reads{' '}
-        <strong className="text-[color:var(--warning-text)]">Low</strong> at or below the low level, and{' '}
-        <strong className="text-[color:var(--danger-text)]">Critical</strong> at or below the critical level.
+        <strong className="text-[color:var(--threshold-low)]">Low</strong> at or below the low level, and{' '}
+        <strong className="text-[color:var(--threshold-critical)]">Critical</strong> at or below the critical level.
       </p>
 
       <div className="mb-[14px] flex items-center justify-between gap-3 rounded-[14px] border border-line [background:var(--surface-subtle)] p-[12px_16px]" aria-live="polite" aria-atomic="true">
@@ -1002,7 +1003,7 @@ function ThresholdModal({ item, onClose, onSaved }) {
         <div className="min-w-0 text-right">
           <span className="block text-[12.5px] font-[600] text-muted">Status with these levels</span>
           <span className="mt-1 inline-flex">
-            {preview ? <StatusBadge value={preview} /> : <span className="text-[13px] text-muted">—</span>}
+            {preview ? <StockStatus status={preview} className="text-[15px]" /> : <span className="text-[13px] text-muted">—</span>}
           </span>
         </div>
       </div>
@@ -1358,7 +1359,7 @@ function BranchInventory({ role }) {
                 <td><strong>{formatNumber(item.current_stock)} {item.product?.unit || ''}</strong></td>
                 <td>{formatNumber(item.reorder_level)}</td>
                 <td>{formatNumber(item.critical_level)}</td>
-                <td><StatusBadge value={item.stock_status} /></td>
+                <td><StockStatus status={item.stock_status} /></td>
                 <td>{canAdjust ? <button onClick={() => { setActionError(''); setSelected(item); setQuantity(''); setMode('delta'); }}>Adjust</button> : '—'}</td>
               </tr>
             ))}

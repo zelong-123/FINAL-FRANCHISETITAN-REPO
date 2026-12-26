@@ -46,8 +46,8 @@ export function branchStatus(branch) {
   if (branch?.archived_at) return { key: 'archived', label: 'Archived', tone: 'tone-slate', rank: 4 };
   switch (branch?.stock_status) {
     case 'out': case 'critical': return { key: 'critical', label: 'Critical', tone: 'tone-critical', rank: 0 };
-    case 'low': return { key: 'low', label: 'Low', tone: 'tone-amber', rank: 1 };
-    case 'ok': return { key: 'ok', label: 'Healthy', tone: 'tone-endorsed', rank: 2 };
+    case 'low': return { key: 'low', label: 'Low', tone: 'tone-low', rank: 1 };
+    case 'ok': return { key: 'ok', label: 'Healthy', tone: 'tone-ok', rank: 2 };
     default: return { key: 'none', label: 'No inventory', tone: 'tone-slate', rank: 3 };
   }
 }

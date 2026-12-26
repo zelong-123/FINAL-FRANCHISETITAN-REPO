@@ -2,7 +2,7 @@
 import type { Db, Row } from '../lib/db.ts';
 
 const SEVERITY: Record<string, number> = { ok: 0, low: 1, critical: 2, out: 3 };
-export const STOCK_LABELS: Record<string, string> = { ok: 'Normal', low: 'Low stock', critical: 'Critical', out: 'No stock', none: 'No inventory yet' };
+export const STOCK_LABELS: Record<string, string> = { ok: 'Normal', low: 'Low', critical: 'Critical', out: 'No stock', none: 'No inventory yet' };
 
 export function defaultLevels(unit: unknown) {
   const key = String(unit ?? '').trim().toLowerCase();
@@ -49,7 +49,9 @@ export function formatQuantity(value: number, unit: unknown, reference: number |
   const label = String(unit ?? '');
   const key = label.toLowerCase();
   const scale = Math.abs(reference ?? value) >= 1000 && (key === 'g' || key === 'ml');
-  return `${number(scale ? value / 1000 : value)} ${scale ? (key === 'g' ? 'kg' : 'L') : label}`.trim();
+  const shown = scale ? value / 1000 : value;
+  // A trace is not "0": that would read as No stock while the status says Critical.
+  return `${shown > 0 && number(shown) === '0' ? '<0.01' : number(shown)} ${scale ? (key === 'g' ? 'kg' : 'L') : label}`.trim();
 }
 
 export function attentionText(name: string, unit: unknown, row: ReturnType<typeof evaluate>): string {
@@ -62,8 +64,8 @@ export function attentionText(name: string, unit: unknown, row: ReturnType<typeo
 
 // ---- Objective 2: status tracking, last counts and count units ----
 
-/** A branch with no physical count in this many days reads as stale ("on-hand figures may be higher than actual"). */
-export const STALE_COUNT_DAYS = 3;
+/** A branch with no physical count in this many days (Manila calendar days, like "7 days ago" on the page) reads as stale ("on-hand figures may be higher than actual"). */
+export const STALE_COUNT_DAYS = 7;
 
 /** Units counted in whole pieces: their low / critical levels must be whole numbers. */
 export const COUNT_UNITS = new Set(['pc', 'pcs', 'piece', 'pieces', 'pack', 'packs', 'box', 'boxes', 'bottle', 'bottles', 'can', 'cans', 'sachet', 'sachets', 'roll', 'rolls', 'set', 'sets', 'unit', 'units', 'tray', 'trays', 'bag', 'bags']);
@@ -118,9 +120,10 @@ export async function lastCountsByLocation(db: Db, locationIds: number[]): Promi
   return new Map(rows.map((r) => [Number(r.location_id), new Date(r.last_at).toISOString()]));
 }
 
-/** Stale: the branch has active materials and no real count, or its last count is older than STALE_COUNT_DAYS. */
+/** Stale: the branch has active materials and no real count, or its last count is STALE_COUNT_DAYS or more days ago. */
 export function isStale(lastCountAt: string | null, activeMaterials: number, now = Date.now()): boolean {
   if (activeMaterials <= 0) return false;
   if (!lastCountAt) return true;
-  return now - new Date(lastCountAt).getTime() > STALE_COUNT_DAYS * 86_400_000;
+  const manilaDay = (ms: number) => Math.floor((ms + 8 * 3_600_000) / 86_400_000);
+  return manilaDay(now) - manilaDay(new Date(lastCountAt).getTime()) >= STALE_COUNT_DAYS;
 }

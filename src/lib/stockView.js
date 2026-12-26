@@ -4,11 +4,11 @@
  * this copy only previews "Status after" while the franchisee types a count.
  */
 
-export const STOCK_STATUS_LABELS = { ok: 'Normal', low: 'Low stock', critical: 'Critical', out: 'No stock' };
-/** Worst first: No stock, Critical, Low stock, Normal. */
+export const STOCK_STATUS_LABELS = { ok: 'Normal', low: 'Low', critical: 'Critical', out: 'No stock' };
+/** Worst first: No stock, Critical, Low, Normal. */
 export const STOCK_ORDER = { out: 0, critical: 1, low: 2, ok: 3 };
-/** Same text colours as the Branch Inventory table. */
-export const STOCK_TEXT_CLASS = 'font-[600] whitespace-nowrap [&.is-ok]:text-success-text [&.is-low]:text-[color:var(--warning-text)] [&.is-critical]:text-danger-text [&.is-out]:text-danger-text';
+/** Same text colours as the Branches page (--threshold-* in src/tailwind.css). */
+export const STOCK_TEXT_CLASS = 'font-[600] whitespace-nowrap [&.is-ok]:text-[color:var(--threshold-ok)] [&.is-low]:text-[color:var(--threshold-low)] [&.is-critical]:text-[color:var(--threshold-critical)] [&.is-out]:text-[color:var(--threshold-critical)]';
 
 export function stockStatusOf(onHand, low, critical) {
   const value = Number(onHand);
@@ -41,6 +41,12 @@ export const LAST_COUNT_RED_DAYS = 7;
 export function lastCountClass(value, now = new Date()) {
   const days = value ? Math.round((Date.parse(`${manilaDay(now)}T00:00:00Z`) - Date.parse(`${manilaDay(value)}T00:00:00Z`)) / 86_400_000) : Infinity;
   return days >= LAST_COUNT_RED_DAYS ? 'text-[color:var(--threshold-critical)]' : 'text-text';
+}
+
+/** Needs attention: No stock, Critical, Low; in each group the lowest against its critical level first. */
+export function sortAttention(items) {
+  const ratio = (item) => (Number(item.on_hand) || 0) / Math.max(Number(item.critical_level) || 0, 1);
+  return [...items].sort((a, b) => (STOCK_ORDER[a.status] ?? 9) - (STOCK_ORDER[b.status] ?? 9) || ratio(a) - ratio(b));
 }
 
 /** Relative time for "when it changed": "12 min ago", "3 h ago", "Yesterday", "2 days ago". */

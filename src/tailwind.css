@@ -1634,7 +1634,7 @@ td button:hover:not(:disabled) { color: var(--text); border-color: var(--border-
   /* Put `tone-*` on an element, then `tone-badge` / `tone-text` / `tone-chip` read its colour. */
   .tone-new { --tone: var(--tone-new); } .tone-endorsed { --tone: var(--tone-endorsed); } .tone-applicant { --tone: var(--tone-applicant); }
   .tone-reached { --tone: var(--tone-reached); } .tone-rose { --tone: var(--tone-rose); } .tone-amber { --tone: var(--tone-amber); }
-  .tone-red { --tone: var(--tone-red); } .tone-critical { --tone: var(--threshold-critical); } .tone-slate { --tone: var(--tone-slate); } .tone-primary { --tone: var(--primary-text); }
+  .tone-red { --tone: var(--tone-red); } .tone-critical { --tone: var(--threshold-critical); } .tone-low { --tone: var(--threshold-low); } .tone-ok { --tone: var(--threshold-ok); } .tone-slate { --tone: var(--tone-slate); } .tone-primary { --tone: var(--primary-text); }
   .tone-badge { display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--tone) 28%, transparent);
     background: color-mix(in srgb, var(--tone) 12%, transparent); color: var(--tone); font-size: 12px; font-weight: 650; line-height: 1.35; white-space: nowrap; }
   .tone-badge::before { content: ''; flex: none; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
@@ -1679,4 +1679,26 @@ td button:hover:not(:disabled) { color: var(--text); border-color: var(--border-
 }
 @keyframes ui-fade { from { opacity: 0; } to { opacity: 1; } }
 @keyframes ui-toast { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+/* Branches, half view: the next / previous branch slides in, and the panel opens and closes with the list. */
+.bp-slide-next { animation: bp-slide-next .26s var(--ease-ui) both; }
+.bp-slide-prev { animation: bp-slide-prev .26s var(--ease-ui) both; }
+.bp-panel { width: 350px; overflow: hidden; animation: bp-panel-in .26s var(--ease-ui); }
+.bp-panel > * { width: 350px; }
+.bp-panel.is-closing { animation: bp-panel-out .24s ease-in-out both; pointer-events: none; }
+@media (max-width: 1000px) {
+  .bp-panel, .bp-panel > * { width: 100%; }
+  .bp-panel { animation-name: ui-fade; } .bp-panel.is-closing { animation-name: bp-fade-out; }
+}
+/* The material opened from "Needs attention" blinks three times, then stays marked for a moment. */
+[data-inv-focus='true'] > td, [data-attn-focus='true'] { animation: bp-blink .7s ease-in-out 3; background-color: color-mix(in srgb, var(--primary) 20%, transparent); }
+[data-inv-focus='true'] > td:first-child, [data-attn-focus='true'] { box-shadow: inset 3px 0 0 var(--primary-text); }
+@media (prefers-reduced-motion: reduce) {
+  .bp-slide-next, .bp-slide-prev, .bp-panel, .bp-panel.is-closing, [data-inv-focus='true'] > td, [data-attn-focus='true'] { animation: none; }
+}
+@keyframes bp-slide-next { from { opacity: 0; transform: translateX(64px); } to { opacity: 1; transform: none; } }
+@keyframes bp-slide-prev { from { opacity: 0; transform: translateX(-64px); } to { opacity: 1; transform: none; } }
+@keyframes bp-panel-in { from { width: 0; margin-left: -16px; opacity: 0; transform: translateX(32px); } }
+@keyframes bp-panel-out { to { width: 0; margin-left: -16px; opacity: 0; transform: translateX(32px); } }
+@keyframes bp-fade-out { to { opacity: 0; } }
+@keyframes bp-blink { 0%, 100% { background-color: transparent; } 50% { background-color: color-mix(in srgb, var(--primary) 48%, transparent); } }
 @keyframes ui-shimmer { from { background-position: 100% 0; } to { background-position: 0 0; } }

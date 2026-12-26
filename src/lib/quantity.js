@@ -18,13 +18,15 @@ export function formatQuantity(value, unit, reference) {
   const amount = Number(value) || 0;
   const scale = quantityScale(unit, reference ?? amount);
   const rounded = Math.round((amount / scale.divisor) * 100) / 100;
+  // A trace is not "0": that would read as No stock while the status says Critical.
+  if (rounded === 0 && amount > 0) return `<0.01 ${scale.unit}`.trim();
   return `${NUMBER.format(rounded)} ${scale.unit}`.trim();
 }
 
 /** Material / branch stock status labels (one rule: No stock → Critical → Low → Normal). */
 export const STOCK_STATUS_LABELS = {
   ok: 'Normal',
-  low: 'Low stock',
+  low: 'Low',
   critical: 'Critical',
   out: 'No stock',
   none: 'No inventory yet',

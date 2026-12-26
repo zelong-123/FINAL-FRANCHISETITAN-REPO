@@ -89,7 +89,7 @@ const FOCUS_HEAD = `${FOCUS_COL} !text-text !font-[800]`;
 const FOCUS_CELL = `${FOCUS_COL} whitespace-nowrap !text-text text-[14px] font-[750]`;
 /** The stock status keeps its own colour but drops the chip border/fill so it sits on the item name's line. */
 const STOCK_TEXT = {
-  danger: '!text-danger-text', warning: '!text-[color:var(--warning-text)]', success: '!text-success-text', neutral: '!text-muted',
+  danger: '!text-[color:var(--threshold-critical)]', warning: '!text-[color:var(--threshold-low)]', success: '!text-[color:var(--threshold-ok)]', neutral: '!text-muted',
 };
 
 /**

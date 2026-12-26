@@ -2,11 +2,9 @@
 // and the pieces of the inventory table. The cards filter the table; clicking again shows everything.
 import React from 'react';
 import {
-  FaArrowLeft, FaBoxOpen, FaCircleCheck, FaChartLine, FaCubes, FaCubesStacked, FaDroplet, FaGlassWater, FaLemon, FaLocationDot, FaMugHot, FaMugSaucer,
-  FaQrcode, FaRegClock, FaRegUser, FaSnowflake, FaTriangleExclamation, FaWandMagicSparkles, FaWheatAwn,
+  FaArrowLeft, FaCircleCheck, FaChartLine, FaCubesStacked, FaLocationDot, FaQrcode, FaRegClock, FaRegUser, FaTriangleExclamation,
 } from 'react-icons/fa6';
 import { formatNumber } from '../../lib/format';
-import { STOCK_STATUS_LABELS } from '../../lib/quantity';
 import { changedAgo } from '../../lib/stockView';
 import { BranchPager } from './BranchViews';
 
@@ -41,14 +39,14 @@ export function FullHeader({ branch, display, brand, brandLabel, syncedAt, at, t
 const share = (part, total) => (total ? Math.round((part / total) * 1000) / 10 : 0);
 const LEVELS = [['ok', 'Normal', 'var(--threshold-ok)'], ['low', 'Low', 'var(--threshold-low)'], ['critical', 'Critical', 'var(--threshold-critical)']];
 
-/** Share of the materials at each level, as a ring; the middle says how much is healthy. */
+/** Share of the materials at each level, as a ring; the middle says how much is normal. */
 function HealthRing({ counts, total }) {
   const R = 24; const LENGTH = 2 * Math.PI * R;
   const shown = LEVELS.filter(([key]) => counts[key] > 0);
   const gap = shown.length > 1 ? 2 : 0;
   let start = 0;
   return (
-    <span role="img" aria-label={`${share(counts.ok, total)}% of the materials are healthy`} className="relative flex-none w-[60px] h-[60px]">
+    <span role="img" aria-label={`${share(counts.ok, total)}% of the materials are at a normal level`} className="relative flex-none w-[60px] h-[60px]">
       <svg viewBox="0 0 60 60" className="block w-full h-full -rotate-90" aria-hidden="true">
         <circle cx="30" cy="30" r={R} fill="none" stroke="var(--surface-strong)" strokeWidth="6" />
         {shown.map(([key, , color]) => {
@@ -100,17 +98,3 @@ export function MaterialMetrics({ rows, filter, onFilter }) {
     </section>
   );
 }
-
-// Materials have no photos in the system: an icon by what the name says it is.
-const KINDS = [
-  [/straw|stirrer|spoon|fork|tissue|napkin/i, FaWandMagicSparkles, '#c4b5fd'], [/hot cup|sleeve/i, FaMugHot, '#fdba74'], [/cup|lid|bottle|box|bag|pack|container/i, FaBoxOpen, '#93c5fd'],
-  [/powder|tea\b|sugar|flour|pasta|noodle|crumb|matcha|base/i, FaWheatAwn, '#86efac'], [/bean|coffee|espresso/i, FaMugSaucer, '#d6a574'], [/^ice$|\bice\b/i, FaSnowflake, '#7dd3fc'], [/milk|cream|cheese|foam|water/i, FaGlassWater, '#e2e8f0'],
-  [/syrup|sauce|puree|jam|honey|oil/i, FaDroplet, '#fca5a5'], [/lemon|mango|strawberry|fruit|apple|coconut|nata|jelly/i, FaLemon, '#fde047'],
-];
-export function MaterialIcon({ name }) {
-  const [, Icon, color] = KINDS.find(([test]) => test.test(name ?? '')) ?? [null, FaCubes, '#a3afc7'];
-  return <span aria-hidden="true" className="flex-none grid place-items-center w-[32px] h-[32px] rounded-[9px] text-[14px]" style={{ color, background: `color-mix(in srgb, ${color} 12%, transparent)` }}><Icon /></span>;
-}
-
-const PILL = { ok: 'var(--threshold-ok)', low: 'var(--threshold-low)', critical: 'var(--threshold-critical)', out: 'var(--threshold-critical)' };
-export const StockPill = ({ status }) => <span className="inline-block px-[10px] py-[4px] rounded-[7px] text-[12px] font-semibold whitespace-nowrap" style={{ color: PILL[status], background: `color-mix(in srgb, ${PILL[status] ?? 'var(--muted)'} 14%, transparent)` }}>{STOCK_STATUS_LABELS[status] || '—'}</span>;
