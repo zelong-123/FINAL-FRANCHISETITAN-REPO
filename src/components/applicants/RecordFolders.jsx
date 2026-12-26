@@ -49,7 +49,7 @@ export function RecordFolderCard({ folder, row, onOpen }) {
       title={row.full_name}
     >
       <span className="flex items-start justify-between gap-2 min-h-[40px] [&_.status-pill]:max-w-[60%] [&_.status-pill]:overflow-hidden [&_.status-pill]:text-ellipsis [&_.status-pill]:whitespace-nowrap">
-        <span className="grid flex-none w-[36px] h-[36px] place-items-center rounded-[9px] [background:rgba(129,_117,_255,_.14)] text-[#a89dff] text-[17px] [.ap-folder--rejected_&]:[background:rgba(245,_109,_125,_.14)] [.ap-folder--rejected_&]:text-[#f58a97]" aria-hidden="true"><FaFolderOpen /></span>
+        <span data-sk-block className="grid flex-none w-[36px] h-[36px] place-items-center rounded-[9px] [background:rgba(129,_117,_255,_.14)] text-[#a89dff] text-[17px] [.ap-folder--rejected_&]:[background:rgba(245,_109,_125,_.14)] [.ap-folder--rejected_&]:text-[#f58a97]" aria-hidden="true"><FaFolderOpen /></span>
         {folder !== 'approved' && <StatusBadge value={row.status} label={row.status_label} />}
       </span>
       <strong className="[display:-webkit-box] min-h-[calc(2_*_1.35em)] overflow-hidden text-[#fff] text-[13px] leading-[1.35] [overflow-wrap:anywhere] [-webkit-box-orient:vertical] [-webkit-line-clamp:2] [line-clamp:2]">{row.full_name}</strong>

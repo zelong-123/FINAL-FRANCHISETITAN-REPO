@@ -195,7 +195,11 @@ sessionRoutes.get('/schedule-sessions/availability', gate, async (c) => {
     const [seat] = await db.query(`select session_id from schedule_session_participants where activity_schedule_id = $1 limit 1`, [Number(v.ignore_activity_id)]);
     ignoreSessionId = seat?.session_id ? Number(seat.session_id) : null;
   }
-  return ok(c, await availability(db, applicant ?? null, v.activity_type, v.month, v.duration_minutes ? Number(v.duration_minutes) : null, ignoreSessionId, handlerId));
+  const data = await availability(db, applicant ?? null, v.activity_type, v.month, v.duration_minutes ? Number(v.duration_minutes) : null, ignoreSessionId, handlerId);
+  // The names in a day are for Admin and for the Sales user who runs those sessions.
+  const user = c.get('user');
+  if (!isAdmin(user) && data.handler?.id !== Number(user.id)) for (const day of data.days) for (const s of day.sessions) s.people = [];
+  return ok(c, data);
 });
 
 /** Sessions panel: upcoming sessions of the activity by the applicant's Sales user, each joinable or with its reason. */

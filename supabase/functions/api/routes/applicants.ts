@@ -16,6 +16,7 @@ import { renameParticipantName } from '../services/scheduleNames.ts';
 import {
   APPLICANT_MODEL, applicantJson, loadApplicant, milestoneState, MILESTONES, QUALIFICATION_KEYS, REQUIRED_MILESTONES,
 } from '../services/applicantModel.ts';
+import { bookableSql } from '../services/pipeline.ts';
 import {
   ACTIVITY_ORDER, activityDone, activityDoneState, activityLabel, assertLoiCompletable, assertQualificationChecked, assertTransition, LOI_PENDING_BLOCK, loiPending,
   qualificationChecked, scheduledChecked, STAGE_ORDER, stageLabel, statusLabel, TRACKED_ACTIVITY_MILESTONES,
@@ -129,7 +130,10 @@ applicantRoutes.get('/applicants', viewers, async (c) => {
     if (!(FOLLOW_UP_STATES as readonly string[]).includes(followUp)) fail('follow_up', 'Choose Overdue, Stalled or On hold.');
     f.add('fu.state = ?', followUp);
   }
-  if (boolParam(q.eligible_for_scheduling)) f.add(`applicants.status = 'scheduled'`);
+  if (boolParam(q.eligible_for_scheduling)) {
+    f.add(bookableSql(q.activity_type === 'training' ? 'training' : 'orientation'));
+    if (name === 'sales') f.add('applicants.assigned_sales_user_id = ?', user.id);
+  }
   if (q.brand_id) f.add('applicants.preferred_brand_id = ?', intParam(q.brand_id));
   if (q.assigned_sales_user_id === 'unassigned') f.add('applicants.assigned_sales_user_id is null');
   else if (q.assigned_sales_user_id) f.add('applicants.assigned_sales_user_id = ?', intParam(q.assigned_sales_user_id));

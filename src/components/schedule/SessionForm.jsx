@@ -104,7 +104,7 @@ export default function SessionForm({ mode = 'create', session = null, applicant
       setSearching(true);
       setSearchError('');
       try {
-        const response = await api.get('/applicants', { search: term, eligible_for_scheduling: 1, per_page: 20 });
+        const response = await api.get('/applicants', { search: term, eligible_for_scheduling: 1, activity_type: form.activity_type, per_page: 20 });
         if (ticket === searchNo.current) { setResults(response.data || []); setResultsTerm(term); }
       } catch (error) {
         if (ticket === searchNo.current) { setSearchError(firstValidationMessage(error)); setResultsTerm(term); }
@@ -113,7 +113,7 @@ export default function SessionForm({ mode = 'create', session = null, applicant
       }
     }, 300);
     return () => window.clearTimeout(timer);
-  }, [mode, search]);
+  }, [mode, search, form.activity_type]);
 
   // Close the suggestions when the click lands outside the picker.
   useEffect(() => {
@@ -307,7 +307,7 @@ export default function SessionForm({ mode = 'create', session = null, applicant
     >
       <div className="ms-form grid grid-cols-[repeat(2,_minmax(0,_1fr))] gap-[12px_14px] later-2:[&_.full]:col-span-full max-[681px]:later:grid-cols-[minmax(0,_1fr)]">
         {mode === 'create' ? (
-          <Field label="Applicants" full required hint="Only Qualified or Scheduling applicants are listed.">
+          <Field label="Applicants" full required hint="Only applicants who are ready for this activity are listed.">
             <div ref={pickerRef} className="relative">
               {/* Typable combobox: picked applicants are chips inside the box, the list hangs under it. */}
               <div

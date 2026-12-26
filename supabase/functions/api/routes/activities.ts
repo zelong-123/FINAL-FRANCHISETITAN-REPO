@@ -12,7 +12,7 @@ import { notifyRoles, notifyUser } from '../services/notifications.ts';
 import { applicantJson } from '../services/applicantModel.ts';
 import { fileRef, logEvent, logStageChange } from '../services/applicantStage.ts';
 import {
-  ACTIVITY_ORDER, activityDone, activityLabel, isSchedulable, NOT_SCHEDULABLE, scheduledChecked, setAgainTarget, TRACKED_ACTIVITY_MILESTONES,
+  ACTIVITY_ORDER, activityDone, bookableSql, activityLabel, isSchedulable, NOT_SCHEDULABLE, scheduledChecked, setAgainTarget, TRACKED_ACTIVITY_MILESTONES,
 } from '../services/pipeline.ts';
 import { syncActivity, syncApplicantAttendance, updateActivity } from '../services/schedule/sync.ts';
 import * as rules from '../services/schedule/rules.ts';
@@ -162,6 +162,17 @@ activityRoutes.get('/activities/grouped', viewers, async (c) => {
     }
   }
   return ok(c, [...groups.values()].filter((g) => !g.applicant_id || !hidden.has(g.applicant_id)));
+});
+
+/** The Applicant list of the Schedule activity form: only those who can be booked for this activity now. */
+activityRoutes.get('/activities/bookable', staff, async (c) => {
+  const type = c.req.query('activity_type');
+  if (type !== 'orientation' && type !== 'training') fail('activity_type', 'Choose an activity.');
+  const sales = roleName(c) === 'sales';
+  return ok(c, await c.get('deps').db.query(
+    `select applicants.id, applicants.applicant_code, applicants.full_name, applicants.status, applicants.stage, applicants.milestones, applicants.preferred_brand_id
+     from applicants where ${bookableSql(type as 'orientation' | 'training')} ${sales ? 'and applicants.assigned_sales_user_id = $1' : ''} order by lower(applicants.full_name), applicants.id`,
+    sales ? [c.get('user').id] : []));
 });
 
 activityRoutes.get('/activities/session-preview', viewers, async (c) => {

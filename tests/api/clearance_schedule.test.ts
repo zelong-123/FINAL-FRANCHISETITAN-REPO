@@ -271,3 +271,35 @@ test('blue dot: a schedule set by Sales is new for Admin until opened; a change 
   assert.equal(ok.status, 200, JSON.stringify(ok.json));
   assert.deepEqual([await news(admin), await news(sales)], [null, 'approved']);
 });
+
+test('Schedule activity: the Applicant list holds only who can be booked now, the same as the save check', async () => {
+  const ready = await person('orientation');
+  const older = await person('orientation', 'converted');
+  const booked = await person('orientation');
+  assert.equal((await book(booked.id, day(30), '09:00')).status, 201);
+  const loi = await person('loi_site', 'loi_submitted');
+  const trainee = await person('training');
+  const list = async (type: string, token = admin) => (await call('GET', `/activities/bookable?activity_type=${type}`, { token })).json.data.map((r: any) => Number(r.id));
+  const o = await list('orientation');
+  assert.deepEqual([ready, older, booked, loi, trainee].map((a) => o.includes(a.id)), [true, true, false, false, false]);
+  assert.equal((await list('training')).includes(trainee.id), false, 'the Orientation is not done yet');
+  await q(`update applicants set milestones = '{"orientation_attended": true}' where id = $1`, [trainee.id]);
+  await q(`insert into activity_schedules (applicant_id, activity_type, title, starts_at, ends_at, status, scheduled_by_user_id) values ($1, 'orientation', 'O', now() - interval '9 days', now() - interval '8 days', 'completed', $2)`, [trainee.id, salesUser.id]);
+  assert.equal((await list('training')).includes(trainee.id), true);
+  // Everybody listed passes the rules of the save.
+  for (const type of ['orientation', 'training']) {
+    for (const id of await list(type)) {
+      const r = await call('POST', '/schedule-sessions/evaluate', { token: admin, body: { activity_type: type, start_at: `${day(45)}T09:00:00+08:00`, end_at: `${day(45)}T11:00:00+08:00`, applicant_ids: [id] } });
+      const gate = (r.json.data.reasons ?? []).filter((m: string) => /Only applicants at|already|comes after|completed|current activity/.test(m));
+      assert.deepEqual(gate, [], `${type} ${id}`);
+    }
+  }
+  const [other] = await q(`select id from users where email = 'second.sales@example.test'`);
+  await q(`update applicants set assigned_sales_user_id = $2 where id = $1`, [older.id, other.id]);
+  assert.equal((await list('orientation', sales)).includes(older.id), false, 'Sales sees its own applicants only');
+
+  // The calendar tells who is scheduled on a day.
+  const cal = (await call('GET', `/schedule-sessions/availability?applicant_id=${ready.id}&activity_type=orientation&month=${day(30).slice(0, 7)}`, { token: sales })).json.data;
+  const people = cal.days.find((d: any) => d.date === day(30)).sessions.flatMap((s: any) => s.people.map((p: any) => [p.name, p.brand]));
+  assert.ok(people.some(([n, b]: any) => /^Person No/.test(n) && b === 'GoDo'), JSON.stringify(people));
+});

@@ -1719,3 +1719,12 @@ td button:hover:not(:disabled) { color: var(--text); border-color: var(--border-
 .cat-tab.is-on { border-color: var(--primary); background: var(--surface-strong); color: var(--text); }
 .cat-tab.is-done { border-color: #16a34a; background: rgba(34, 197, 94, .12); color: #4ade80; }
 @media (prefers-reduced-motion: reduce) { .cat-tab, .filter-box { transition: none; } .cat-tab:hover { transform: none; } }
+
+/* Loading views (components/SkeletonView.jsx): the real layout with its contents hidden, and a bar with a passing light over each. */
+.sk-shape tbody td { color: transparent !important; }
+.sk-shape tbody td *, .sk-shape [role='listitem'] * { visibility: hidden !important; }
+.sk-bar { position: absolute; overflow: hidden; background: color-mix(in srgb, var(--text) 9%, transparent); }
+.sk-bar::after { content: ''; position: absolute; inset: 0; transform: translateX(-100%); animation: sk-pass 1.5s ease-in-out infinite; animation-delay: calc(var(--sk-x, 0) * .4ms);
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--text) 20%, transparent), transparent); }
+@keyframes sk-pass { to { transform: translateX(100%); } }
+@media (prefers-reduced-motion: reduce) { .sk-bar::after { animation: none; } }

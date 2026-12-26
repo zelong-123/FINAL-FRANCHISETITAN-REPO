@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { FaArrowUpRightFromSquare, FaChevronLeft, FaChevronRight, FaLock } from 'react-icons/fa6';
 import { api, firstValidationMessage } from '../../lib/api';
 import useRemote from '../../lib/useRemote';
@@ -32,6 +33,48 @@ const formatPickedDay = (date) => {
 };
 const smallButton = 'inline-flex items-center gap-[6px] h-[30px] px-[11px] rounded-[8px] border border-line text-[12px] font-[650] text-text [background:transparent] cursor-pointer hover:enabled:border-accent disabled:opacity-[0.45] disabled:cursor-not-allowed';
 
+const DAY_CARD_DELAY = 500; // about the delay of the browser's own tooltip
+const DAY_CARD_W = 268;
+const fullDay = (date) => { const [y, m, d] = date.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', timeZone: 'UTC' }); };
+/** Who is scheduled on a day of the calendar: opens beside the day after a short hover (or keyboard focus). */
+function DayCard({ cell, anchor, activityLabel }) {
+  const ref = useRef(null);
+  const [at, setAt] = useState(null);
+  useEffect(() => {
+    const h = ref.current.offsetHeight;
+    const above = anchor.top - h - 8;
+    const below = anchor.bottom + 8;
+    setAt({
+      left: Math.min(Math.max(8, anchor.left + anchor.width / 2 - DAY_CARD_W / 2), window.innerWidth - DAY_CARD_W - 8),
+      top: below + h <= window.innerHeight - 8 || above < 8 ? Math.min(below, Math.max(8, window.innerHeight - h - 8)) : above,
+    });
+  }, [anchor]);
+  const total = cell.sessions.reduce((n, s) => n + (s.people?.length ?? 0), 0);
+  return createPortal(
+    <div ref={ref} role="tooltip" className="fixed z-[400] pointer-events-none rounded-[10px] border border-line-strong bg-raised text-text shadow-xl overflow-hidden ui-fade" style={{ width: DAY_CARD_W, left: at?.left ?? 0, top: at?.top ?? 0, visibility: at ? 'visible' : 'hidden' }}>
+      <div className="px-[14px] py-[10px] border-b border-line flex flex-col gap-[2px]">
+        <b className="text-[14px]">{fullDay(cell.date)}</b>
+        <span className="text-[12px] text-muted">{activityLabel} · {total ? `${total} applicant${total === 1 ? '' : 's'}` : `${cell.sessions.length} session${cell.sessions.length === 1 ? '' : 's'}`}</span>
+      </div>
+      <div className="flex flex-col divide-y divide-line">
+        {cell.sessions.slice(0, 4).map((s) => (
+          <div key={s.id} className="px-[14px] py-[10px] flex flex-col gap-[6px]">
+            <span className="flex items-baseline justify-between gap-2"><b className="text-[13px] tabular-nums">{s.time}</b><span className="text-[12px] text-muted tabular-nums">{s.occupancy}</span></span>
+            {(s.people ?? []).slice(0, 5).map((p, i) => (
+              <span key={`${p.name}-${i}`} className="flex items-center gap-[8px] text-[13px] min-w-0">
+                <i aria-hidden="true" className={`flex-none w-[6px] h-[6px] rounded-full ${p.no_show ? 'bg-[#ef4444]' : 'bg-[#7c88ff]'}`} />
+                <span className="truncate">{p.name}</span><span className={`ml-auto flex-none text-[12px] ${p.no_show ? 'text-[#f87171]' : 'text-muted'}`}>{p.no_show ? 'Did Not Attend' : p.brand ?? ''}</span>
+              </span>
+            ))}
+            {(s.people?.length ?? 0) > 5 && <span className="text-[12px] text-muted">and {s.people.length - 5} more</span>}
+          </div>
+        ))}
+        {cell.sessions.length > 4 && <span className="px-[14px] py-[8px] text-[12px] text-muted">and {cell.sessions.length - 4} more sessions</span>}
+      </div>
+    </div>, document.body,
+  );
+}
+
 /** Starts: Mon–Fri calendar (dots = this Sales user's sessions of this activity) and hour slots 9:00–5:00 PM. */
 export function SmartStartPicker({ availability, month, setMonth, form, onPick, activityLabel, keepSlot = null, durationField = null, locked = false,
   noHandlerText = 'This applicant has no assigned Sales user. Assign one before scheduling.',
@@ -46,6 +89,26 @@ export function SmartStartPicker({ availability, month, setMonth, form, onPick, 
   const next = data?.next_available ?? null;
   // Adjust (Edit): the activity's own day and start hour stay selectable, so the current time can be kept.
   const keepDate = keepSlot?.date ?? null;
+  const [hover, setHover] = useState(null); // { cell, anchor }
+  const timer = useRef(null);
+  const showDay = (cell, el) => {
+    clearTimeout(timer.current);
+    if (!cell?.sessions.length) return;
+    timer.current = setTimeout(() => setHover({ cell, anchor: el.getBoundingClientRect() }), DAY_CARD_DELAY);
+  };
+  const hideDay = () => { clearTimeout(timer.current); setHover(null); };
+  useEffect(() => {
+    window.addEventListener('scroll', hideDay, true);
+    return () => { window.removeEventListener('scroll', hideDay, true); clearTimeout(timer.current); };
+  }, []);
+  // Another day: the start hour stays when it is free there, else the first free hour of that day is taken.
+  const pickDay = (cell) => {
+    const slots = (data?.days ?? []).find((day) => day.date === cell.date)?.slots ?? [];
+    const free = (slot) => slot.available || (cell.date === keepDate && Number(slot.time.slice(0, 2)) === keepHour);
+    const same = slots.find((slot) => Number(slot.time.slice(0, 2)) === Number(form.start_hour) && Number(form.start_minute) === 0);
+    const first = slots.find(free);
+    onPick({ date: cell.date, ...(!slotsLocked && first && !(same && free(same)) ? { hour: Number(first.time.slice(0, 2)) } : {}) });
+  };
   const keepHour = Number.isFinite(keepSlot?.hour) ? keepSlot.hour : null;
 
   return (
@@ -69,16 +132,17 @@ export function SmartStartPicker({ availability, month, setMonth, form, onPick, 
               {weeks.map((week) => (
                 <tr key={week.find(Boolean)?.date}>
                   {week.map((cell, index) => (
-                    <td key={cell?.date ?? `blank-${index}`} className="p-[2px] text-center">
+                    <td key={cell?.date ?? `blank-${index}`} className="p-[2px] text-center" onMouseEnter={(e) => showDay(cell, e.currentTarget)} onMouseLeave={hideDay}>
                       {cell && (
                         <button
                           type="button"
-                          title={isPast(cell) ? 'Past date: cannot be booked' : dayTitle(cell, activityLabel) || undefined}
+                          title={cell.sessions.length ? undefined : isPast(cell) ? 'Past date: cannot be booked' : dayTitle(cell, activityLabel) || undefined}
+                          onFocus={(e) => showDay(cell, e.currentTarget)} onBlur={hideDay}
                           aria-label={`${cell.date}${cell.sessions.length ? `, ${cell.sessions.length} session${cell.sessions.length === 1 ? '' : 's'}` : ''}${cell.available ? '' : `, unavailable: ${cell.reason ?? ''}`}`}
                           aria-pressed={cell.date === form.start_date}
                           aria-disabled={!cell.available && cell.date !== keepDate}
                           disabled={locked || isPast(cell)}
-                          onClick={() => { if (!locked && (cell.available || cell.date === keepDate)) onPick({ date: cell.date }); }}
+                          onClick={() => { if (!locked && (cell.available || cell.date === keepDate)) pickDay(cell); }}
                           className={`${isPast(cell) ? 'opacity-35! line-through cursor-not-allowed!' : ''} w-[44px] h-[44px] mx-auto grid place-items-center content-center gap-[2px] rounded-[50%] border-0 text-[15px] ${cell.date === form.start_date ? 'bg-accent text-white font-[700]' : 'bg-transparent text-text font-[550]'} ${cell.available || cell.date === keepDate ? 'cursor-pointer hover:bg-[#222a40] focus-visible:outline-2 focus-visible:outline-accent' : 'text-[#5d6684] font-[400] opacity-100 cursor-default'}`}
                         >
                           <span>{cell.day}</span>
@@ -94,6 +158,7 @@ export function SmartStartPicker({ availability, month, setMonth, form, onPick, 
               ))}
             </tbody>
           </table>
+          {hover && <DayCard cell={hover.cell} anchor={hover.anchor} activityLabel={activityLabel} />}
         </div>
 
         <div aria-hidden="true" className="hidden min-[640px]:block w-px self-stretch bg-[#1f2639]" />
@@ -107,8 +172,8 @@ export function SmartStartPicker({ availability, month, setMonth, form, onPick, 
             <div className="grid grid-cols-[repeat(3,_minmax(0,_1fr))] gap-[6px]" role="group" aria-label="Hour slots">
               {selectedDay.slots.map((slot) => {
                 const hour = Number(slot.time.slice(0, 2));
-                const chosen = Number(form.start_hour) === hour && Number(form.start_minute) === 0;
                 const free = slot.available || (selectedDay.date === keepDate && hour === keepHour);
+                const chosen = free && Number(form.start_hour) === hour && Number(form.start_minute) === 0;
                 const selectable = !slotsLocked && free;
                 return (
                   <button
