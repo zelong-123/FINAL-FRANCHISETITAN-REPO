@@ -30,7 +30,6 @@ export function isValidStart(hour, minute) {
 
 export const VENUE_OPTIONS = [
   { value: 'Main Office (In-person)', label: 'Main Office (In-person)' },
-  { value: 'Virtual', label: 'Virtual' },
 ];
 
 /** Capacity per session, mirroring the API (Orientation/Tasting 5, Training 10). */

@@ -12,7 +12,7 @@ import { notifyRoles, notifyUser } from '../services/notifications.ts';
 import { applyRecordSearch } from '../services/recordSearch.ts';
 import { APPLICANT_MODEL, applicantJson, loadApplicant } from '../services/applicantModel.ts';
 import {
-  archivedByAdmin, archiveInquiry, createInquiry, CURRENT_ARCHIVE_LOG, INQUIRY_MODEL, restoreInquiry, updateInquiry, visibleTo,
+  archivedByAdmin, archiveInquiry, CONTACT_STATE_SQL, createInquiry, CURRENT_ARCHIVE_LOG, INQUIRY_MODEL, LAST_ACTIVITY_SQL, restoreInquiry, updateInquiry, visibleTo,
 } from '../services/inquiryModel.ts';
 import { assignPublicCode } from '../services/users.ts';
 import { renameParticipantName } from '../services/scheduleNames.ts';
@@ -21,6 +21,7 @@ import { logStageChange } from '../services/applicantStage.ts';
 import { assertBrandUnlocked } from '../services/brandConfirmation.ts';
 import { applyDateRange, createFollowUp, deliverDueReminders, followUpsOf, INQUIRY_DAYS_SQL, inquiryMonitor } from '../services/monitoring.ts';
 import { readLocation } from '../services/psgc.ts';
+import { assertReadyForApplicant, resendConfirmation, sameEmail, sendConfirmation } from '../services/redesign/inquiryEmail.ts';
 
 export const inquiryRoutes = new Hono<AppEnv>();
 
@@ -34,6 +35,8 @@ const PERSON = (alias: string, column: string, extra = '') =>
 const BRAND = (alias: string) => `(select to_jsonb(b) from brands b where b.id = ${alias}.preferred_brand_id)`;
 const ENCODED = (alias: string) => PERSON(alias, 'encoded_by_user_id', `, 'user_code', u.user_code`);
 const relations = (a: string) => `${BRAND(a)} as preferred_brand, ${ENCODED(a)} as encoded_by, ${PERSON(a, 'endorsed_to_user_id')} as endorsed_to`;
+
+const originOf = (c: Context<AppEnv>, input: Row) => String(input.origin ?? c.req.header('origin') ?? '').slice(0, 300);
 
 const loadInquiry = async (db: Db, id: number): Promise<Row> =>
   requireFound((await db.query(`select * from franchise_inquiries where id = $1`, [id]))[0], 'Inquiry not found.');
@@ -78,6 +81,7 @@ inquiryRoutes.get('/inquiries', marketingAdminSales, async (c) => {
     ${INQUIRY_DAYS_SQL('franchise_inquiries')} as days_in_status,
     (select count(*)::int from follow_ups fu where fu.followable_type = 'inquiry' and fu.followable_id = franchise_inquiries.id) as follow_up_count,
     (select fu.outcome from follow_ups fu where fu.followable_type = 'inquiry' and fu.followable_id = franchise_inquiries.id order by fu.contacted_at desc, fu.id desc limit 1) as last_outcome,
+    ${CONTACT_STATE_SQL('franchise_inquiries')} as contact_state, ${LAST_ACTIVITY_SQL('franchise_inquiries')} as last_activity_at,
     (select exists(select 1 from system_notifications sn where sn.user_id = ${Number(user.id)} and sn.read_at is null and sn.type like 'inquiry%' and (sn.data ->> 'inquiry_id')::bigint = franchise_inquiries.id)) as has_unread,
     (select max(fu.next_follow_up_at) from follow_ups fu where fu.followable_type = 'inquiry' and fu.followable_id = franchise_inquiries.id
        and fu.id = (select max(x.id) from follow_ups x where x.followable_type = 'inquiry' and x.followable_id = franchise_inquiries.id)) as next_follow_up_at`;
@@ -123,10 +127,14 @@ inquiryRoutes.get('/inquiries', marketingAdminSales, async (c) => {
     ['franchise_inquiries.phone'],
   );
   if (ranked) { order.push(ranked.orderBy); orderParams.push(...ranked.orderParams); }
-  if (name === 'marketing') order.push(`case franchise_inquiries.status when 'new' then 0 when 'endorsed' then 1 when 'converted' then 2 else 3 end`);
+  // sort=recent (the Inquiries board): the lead somebody just worked on comes first, so nobody has to
+  // look for it again. Admin still sees the endorsed ones (waiting for an applicant) before the rest.
+  const recent = q.sort === 'recent' && !archived;
+  if (name === 'marketing' && !recent) order.push(`case franchise_inquiries.status when 'new' then 0 when 'endorsed' then 1 when 'converted' then 2 else 3 end`);
   // Admin: Endorsed (not yet converted) leads first, then Converted, then the rest.
   if (name === 'admin' && !archived && q.sort !== 'date') order.push(`case franchise_inquiries.status when 'endorsed' then 0 when 'converted' then 1 else 2 end`);
   if (q.sort === 'date') order.push('franchise_inquiries.inquiry_date desc', 'franchise_inquiries.id desc');
+  else if (recent) order.push(`${LAST_ACTIVITY_SQL('franchise_inquiries')} desc`, 'franchise_inquiries.id desc');
   else if (archived) order.push('franchise_inquiries.archived_at desc', 'franchise_inquiries.id desc');
   else order.push('franchise_inquiries.id asc');
 
@@ -178,6 +186,7 @@ inquiryRoutes.post('/inquiries', role('marketing'), async (c) => {
     await audit(c, db, 'inquiry.duplicate_confirmed', { type: INQUIRY_MODEL, id: inquiry.id }, null, { duplicate_reason: inquiry.duplicate_reason, matches });
   }
   await notifyRoles(db, ['admin'], 'inquiry_created', 'New inquiry recorded', `${inquiry.lead_name} was added to the Leads & inquiries pipeline.`, { inquiry_id: inquiry.id }, user);
+  if (inquiry.email) await sendConfirmation(db, inquiry, originOf(c, input));
   return ok(c, await withRelations(db, inquiry.id), 'Inquiry recorded.', 201);
 });
 
@@ -278,15 +287,10 @@ inquiryRoutes.post('/inquiries/:inquiry/follow-ups', marketingAdminSales, async 
   await ensureVisible(c, db, inquiry);
   ensureNotLockedForMarketing(c, inquiry);
   if (inquiry.archived_at || ['rejected', 'closed'].includes(inquiry.status)) fail('inquiry', 'An archived, rejected or closed inquiry takes no follow-ups.');
-  const previous = (await db.query(`select count(*)::int as n from follow_ups where followable_type = 'inquiry' and followable_id = $1`, [inquiry.id]))[0].n;
+  // The lead stays New after a contact: the table has three statuses only (New, Endorsed, Applicant).
   const followUp = await db.tx(async (tx) => {
     const row = await createFollowUp(tx, 'inquiry', inquiry.id, user, await readInput(c));
     await audit(c, tx, 'inquiry.follow_up_logged', { type: INQUIRY_MODEL, id: inquiry.id }, null, row);
-    // The first follow-up marks a new inquiry as contacted.
-    if (previous === 0 && inquiry.status === 'new') {
-      const saved = await updateInquiry(tx, inquiry, { status: 'contacted' });
-      await audit(c, tx, 'inquiry.contacted', { type: INQUIRY_MODEL, id: inquiry.id }, { status: 'new' }, { status: saved.status, follow_up_id: row.id });
-    }
     return row;
   });
   return ok(c, { follow_up: followUp, inquiry: await withRelations(db, inquiry.id), follow_ups: await followUpsOf(db, 'inquiry', inquiry.id) }, 'Follow-up logged.', 201);
@@ -326,6 +330,11 @@ inquiryRoutes.put('/inquiries/:inquiry', marketingAdmin, async (c) => {
   const locations = await readInquiryLocations(db, input, false);
   const saved = await updateInquiry(db, inquiry, { ...v, ...locations });
   await syncLinkedApplicant(db, saved, { ...v, ...locations });
+  // A new address belongs to nobody we know yet: it must be confirmed again.
+  if (!sameEmail(inquiry.email, saved.email)) {
+    if (saved.email) await sendConfirmation(db, saved, originOf(c, input));
+    else await db.query(`update franchise_inquiries set email_confirmed_at = null, email_confirm_hash = null where id = $1`, [id]);
+  }
   await audit(c, db, 'inquiry.updated', { type: INQUIRY_MODEL, id }, inquiry, saved);
   return ok(c, await withRelations(db, id), 'Inquiry updated.');
 });
@@ -365,6 +374,31 @@ async function syncLinkedApplicant(db: Db, inquiry: Row, sent: Row) {
   if (different.some(([k]) => k === 'full_name')) await renameParticipantName(db, applicant.id, applicant.full_name, inquiry.lead_name);
 }
 
+/** Add or correct the email of an open lead; the new address gets a confirmation link. */
+inquiryRoutes.put('/inquiries/:inquiry/email', marketingAdmin, async (c) => {
+  const { db } = c.get('deps');
+  const inquiry = await loadInquiry(db, routeId(c, 'inquiry'));
+  await ensureVisible(c, db, inquiry);
+  if (inquiry.archived_at || !['new', 'endorsed'].includes(inquiry.status)) fail('email', 'The email can be changed here only while the inquiry is New or Endorsed.');
+  const input = await readInput(c);
+  const { email } = await validate(db, input, { email: ['required', 'email', 'max:255'] });
+  if (sameEmail(email, inquiry.email)) fail('email', 'That is already the email of this inquiry.');
+  const saved = await updateInquiry(db, inquiry, { email: String(email).trim().toLowerCase() });
+  await sendConfirmation(db, saved, originOf(c, input));
+  await audit(c, db, 'inquiry.updated', { type: INQUIRY_MODEL, id: inquiry.id }, { email: inquiry.email }, { email: saved.email });
+  return ok(c, await withRelations(db, inquiry.id), `Saved. A confirmation link was sent to ${saved.email}.`);
+});
+
+inquiryRoutes.post('/inquiries/:inquiry/resend-confirmation', marketingAdmin, async (c) => {
+  const { db } = c.get('deps');
+  const inquiry = await loadInquiry(db, routeId(c, 'inquiry'));
+  await ensureVisible(c, db, inquiry);
+  if (inquiry.archived_at) fail('email', 'This inquiry is archived.');
+  await resendConfirmation(db, inquiry, originOf(c, await readInput(c)));
+  await audit(c, db, 'inquiry.confirmation_resent', { type: INQUIRY_MODEL, id: inquiry.id }, null, { email: inquiry.email });
+  return ok(c, null, `Confirmation link sent to ${inquiry.email}.`);
+});
+
 inquiryRoutes.post('/inquiries/:inquiry/endorse', marketingAdmin, async (c) => {
   const { db } = c.get('deps');
   const id = routeId(c, 'inquiry');
@@ -382,29 +416,27 @@ inquiryRoutes.post('/inquiries/:inquiry/endorse', marketingAdmin, async (c) => {
     flow: ['nullable', 'string'],
   });
   if (v.flow === 'redesign') {
-    const [contact] = await db.query(`select 1 from follow_ups where followable_type = 'inquiry' and followable_id = $1 limit 1`, [id]);
-    if (!contact) fail('inquiry', 'Log a contact you made with this inquirer before endorsing.');
-    if (!v.endorsed_to_user_id) fail('endorsed_to_user_id', 'Choose the Sales user who will handle this inquiry.');
+    const [{ state }] = await db.query(`select ${CONTACT_STATE_SQL('i')} as state from franchise_inquiries i where i.id = $1`, [id]);
+    if (state === 'not_interested') fail('inquiry', 'The last contact was Not interested: archive this lead instead of endorsing it.');
+    if (state !== 'reached') fail('inquiry', 'Log a contact you made with this inquirer before endorsing.');
   }
-  const firstActive = async (name: string) => (await db.query(
-    `select u.*, r.name as role_name from users u join roles r on r.id = u.role_id where u.account_status = 'active' and r.name = $1 order by u.id limit 1`, [name],
+  // Marketing endorses to Admin only; Admin assigns the Sales handler when creating the applicant.
+  const byId = async (userId: number) => (await db.query(`select u.*, r.name as role_name from users u join roles r on r.id = u.role_id where u.id = $1`, [userId]))[0];
+  const target = v.endorsed_to_user_id ? await byId(v.endorsed_to_user_id) : (await db.query(
+    `select u.*, r.name as role_name from users u join roles r on r.id = u.role_id where u.account_status = 'active' and r.name = 'admin' order by u.id limit 1`,
   ))[0];
-  let target = v.endorsed_to_user_id
-    ? (await db.query(`select u.*, r.name as role_name from users u join roles r on r.id = u.role_id where u.id = $1`, [v.endorsed_to_user_id]))[0]
-    : await firstActive('admin');
-  target ??= await firstActive('sales');
-  if (!target || target.account_status !== 'active' || !['admin', 'sales'].includes(target.role_name)) {
-    fail('endorsed_to_user_id', 'Choose an active admin or sales account to receive this inquiry.');
+  if (!target || target.account_status !== 'active' || target.role_name !== 'admin') {
+    fail('endorsed_to_user_id', 'Marketing endorses to Admin. Admin assigns the Sales user when creating the applicant.');
   }
   if (target.id === me.id) fail('endorsed_to_user_id', 'You cannot endorse an inquiry to yourself.');
 
   const saved = await updateInquiry(db, inquiry, {
     status: 'endorsed', endorsed_to_user_id: target.id, endorsed_by_user_id: me.id, remarks: v.remarks ?? inquiry.remarks,
   });
-  await notifyUser(db, target.id, 'inquiry_endorsed', 'New inquiry endorsed', `Inquiry from ${inquiry.lead_name} has been endorsed to you.`, { inquiry_id: id });
+  await notifyRoles(db, ['admin'], 'inquiry_endorsed', 'New inquiry endorsed', `Inquiry from ${inquiry.lead_name} has been endorsed to Admin.`, { inquiry_id: id });
   await audit(c, db, 'inquiry.endorsed', { type: INQUIRY_MODEL, id }, inquiry, saved);
   const row = (await db.query(`select f.*, ${PERSON('f', 'endorsed_to_user_id')} as endorsed_to from franchise_inquiries f where f.id = $1`, [id]))[0];
-  return ok(c, row, 'Inquiry endorsed.');
+  return ok(c, row, 'Inquiry endorsed to Admin.');
 });
 
 inquiryRoutes.post('/inquiries/:inquiry/convert', adminOnly, async (c) => {
@@ -429,6 +461,7 @@ inquiryRoutes.post('/inquiries/:inquiry/convert', adminOnly, async (c) => {
     const [contact] = await db.query(`select 1 from follow_ups where followable_type = 'inquiry' and followable_id = $1 limit 1`, [id]);
     if (!contact) fail('inquiry', 'Log at least one contact with this inquirer first.');
   }
+  await assertReadyForApplicant(db, inquiry);
   // Admin must choose the active Sales user who will handle the applicant.
   const salesUser = await activeSalesUser(db, v.assigned_sales_user_id, 'assigned_sales_user_id');
   const applicant = await db.tx(async (tx) => {
@@ -474,7 +507,7 @@ inquiryRoutes.post('/inquiries/:inquiry/reject', adminOnly, async (c) => {
   const reason = requireReason(v.reason, 'reason', 'a rejection reason');
 
   const updated = await updateInquiry(db, inquiry, { status: 'rejected', rejected_reason: reason, rejected_at: new Date(), rejected_by_user_id: user.id });
-  const log = await archiveInquiry(db, updated, user.id);
+  const log = await archiveInquiry(db, updated, user.id, reason);
   const saved = await fresh(db, id);
   await audit(c, db, 'inquiry.rejected', { type: INQUIRY_MODEL, id }, inquiry, saved);
   await notifyRoles(db, ['admin'], 'inquiry_rejected', 'Inquiry rejected', `${inquiry.lead_code} (${inquiry.lead_name}) was rejected and moved to the archive. Reason: ${reason}`, { inquiry_id: id, archive_id: log?.archive_id ?? null }, user);
@@ -492,14 +525,17 @@ inquiryRoutes.post('/inquiries/:inquiry/archive', marketingAdmin, async (c) => {
     const endorsed = await db.query(
       `select 1 from audit_logs where action = 'inquiry.endorsed' and auditable_type = $1 and auditable_id = $2 limit 1`, [INQUIRY_MODEL, id],
     );
-    if (inquiry.status !== 'new' || inquiry.encoded_by_user_id !== user.id || endorsed.length) abort(403, 'Marketing may only archive its own new leads.');
+    // Its own new leads, and the ones from the public form (nobody encoded those).
+    const own = inquiry.encoded_by_user_id === user.id || inquiry.submitted_via === 'form';
+    if (inquiry.status !== 'new' || !own || endorsed.length) abort(403, 'Marketing may only archive its own new leads.');
   }
   if (inquiry.archived_at) return ok(c, inquiry, 'Inquiry is already archived.');
+  const reason = requireReason((await readInput(c)).reason, 'reason', 'a reason for archiving this lead');
 
-  const log = await archiveInquiry(db, inquiry, user.id);
+  const log = await archiveInquiry(db, inquiry, user.id, reason);
   const saved = await fresh(db, id);
-  await audit(c, db, 'inquiry.archived', { type: INQUIRY_MODEL, id }, inquiry, { ...saved, archive_id: log?.archive_id, original_display_no: log?.original_display_no });
-  return ok(c, { ...saved, current_archive_log: log }, 'Inquiry archived.');
+  await audit(c, db, 'inquiry.archived', { type: INQUIRY_MODEL, id }, inquiry, { ...saved, archive_id: log?.archive_id, original_display_no: log?.original_display_no, reason });
+  return ok(c, { ...saved, current_archive_log: log }, 'Lead archived. Admin can restore it in Admin Settings.');
 });
 
 inquiryRoutes.post('/inquiries/:inquiry/restore', marketingAdmin, async (c) => {
@@ -542,7 +578,7 @@ archiveRoutes.get('/archive', adminOnly, async (c) => {
 
   const counts = (await db.query<Row>(`select
     (select count(*)::int from users where archived_at is not null) as users,
-    (select count(*)::int from franchise_inquiries f where f.archived_at is not null and ${archivedByAdmin('f')}) as inquiries,
+    (select count(*)::int from franchise_inquiries f where f.archived_at is not null) as inquiries,
     (select count(*)::int from applicants where archived_at is not null) as applicants`))[0];
   const payload: Row = {};
 
@@ -568,7 +604,7 @@ archiveRoutes.get('/archive', adminOnly, async (c) => {
       `select f.*, (select b.name from brands b where b.id = f.preferred_brand_id) as brand_name,
          (select a.full_name from users a where a.id = f.archived_by_user_id) as archived_by,
          ${CURRENT_ARCHIVE_LOG('f')} as log, exists (select 1 from applicants ap where ap.inquiry_id = f.id) as has_applicant
-       from franchise_inquiries f where f.archived_at is not null and ${archivedByAdmin('f')} order by f.archived_at desc limit ${limit}`,
+       from franchise_inquiries f where f.archived_at is not null order by f.archived_at desc limit ${limit}`,
     );
     payload.inquiries = {
       count: counts.inquiries,
@@ -586,6 +622,7 @@ archiveRoutes.get('/archive', adminOnly, async (c) => {
         badge: f.source,
         archived_at: iso(f.archived_at),
         archived_by: f.archived_by,
+        reason: f.log?.reason ?? f.rejected_reason ?? null,
       })),
     };
   }
@@ -619,7 +656,7 @@ archiveRoutes.post('/archive/inquiries/:id/purge', adminOnly, async (c) => {
   const id = routeId(c, 'id');
   const v = await validate(db, await readInput(c), { reason: ['required', 'string', 'min:5', 'max:500'] });
   const [inquiry] = await db.query(
-    `select f.*, ${CURRENT_ARCHIVE_LOG('f')} as log from franchise_inquiries f where f.id = $1 and f.archived_at is not null and ${archivedByAdmin('f')}`, [id],
+    `select f.*, ${CURRENT_ARCHIVE_LOG('f')} as log from franchise_inquiries f where f.id = $1 and f.archived_at is not null`, [id],
   );
   requireFound(inquiry);
   if ((await db.query(`select 1 from applicants where inquiry_id = $1 limit 1`, [id])).length) {
@@ -651,8 +688,6 @@ archiveRoutes.post('/archive/:type/:id/restore', adminOnly, async (c) => {
     return ok(c, visible, 'User restored.');
   }
   if (type === 'inquiries') {
-    const [archiver] = await db.query(`select r.name from users u join roles r on r.id = u.role_id where u.id = $1`, [record.archived_by_user_id]);
-    if (archiver?.name !== 'admin') abort(404, 'Record not found.');
     await restoreInquiry(db, id, c.get('user').id);
   } else {
     let extra = '';

@@ -5,7 +5,7 @@ import { EmptyState, Field, LoadingState, Modal, Notice, Pagination } from '../A
 import { formatDate, formatNumber } from '../../lib/format';
 import useCosting from '../../lib/useCosting';
 import {
-  lastCountLabel, sortWorstFirst, STOCK_STATUS_LABELS, STOCK_TEXT_CLASS, stockStatusOf, toMilli, varianceText,
+  lastCountClass, lastCountLabel, sortWorstFirst, STOCK_STATUS_LABELS, STOCK_TEXT_CLASS, stockStatusOf, toMilli, varianceText,
 } from '../../lib/stockView';
 
 const money = (value) => new Intl.NumberFormat(undefined, { style: 'currency', currency: 'PHP' }).format(Number(value || 0));
@@ -81,14 +81,14 @@ export default function BranchRawMaterialsPanel({ branchQuery = {}, preview = fa
 
       {sorted.length > 0 && (
         <section className="grid grid-cols-[repeat(auto-fit,_minmax(170px,_1fr))] gap-3 mb-4" aria-label="Raw materials status">
-          <article className={`${CARD} ${tally('critical', 'out') ? 'border-[color:color-mix(in_srgb,var(--danger-text)_45%,var(--border))]' : ''}`} title="Request supply now">
-            <span>Critical / no stock</span><strong className={tally('critical', 'out') ? 'text-danger-text' : 'text-text'}>{tally('critical', 'out')}</strong>
+          <article className={`${CARD} ${tally('critical', 'out') ? 'border-[color:color-mix(in_srgb,var(--threshold-critical)_45%,var(--border))]' : ''}`} title="Request supply now">
+            <span>Critical / no stock</span><strong className={tally('critical', 'out') ? 'text-[color:var(--threshold-critical)]' : 'text-text'}>{tally('critical', 'out')}</strong>
           </article>
-          <article className={`${CARD} ${tally('low') ? 'border-[color:color-mix(in_srgb,var(--warning-text)_45%,var(--border))]' : ''}`} title="Plan your next request">
-            <span>Low stock</span><strong className={tally('low') ? 'text-[color:var(--warning-text)]' : 'text-text'}>{tally('low')}</strong>
+          <article className={`${CARD} ${tally('low') ? 'border-[color:color-mix(in_srgb,var(--threshold-low)_45%,var(--border))]' : ''}`} title="Plan your next request">
+            <span>Low</span><strong className={tally('low') ? 'text-[color:var(--threshold-low)]' : 'text-text'}>{tally('low')}</strong>
           </article>
-          <article className={CARD} title="Above the low level"><span>Normal</span><strong className="text-success-text">{tally('ok')}</strong></article>
-          <article className={CARD} title="Count milk, cups and lids daily"><span>Last physical count</span><strong className="text-text">{lastCountLabel(lastCount).replace(/^Today, .*/, 'Today')}</strong></article>
+          <article className={CARD} title="Above the low level"><span>Normal</span><strong className="text-[color:var(--threshold-ok)]">{tally('ok')}</strong></article>
+          <article className={CARD} title="Count milk, cups and lids daily"><span>Last physical count</span><strong className={lastCountClass(lastCount)}>{lastCountLabel(lastCount).replace(/^Today, .*/, 'Today')}</strong></article>
         </section>
       )}
 
@@ -131,7 +131,7 @@ export default function BranchRawMaterialsPanel({ branchQuery = {}, preview = fa
               >
                 <option value="">Status</option>
                 <option value="ok">Normal</option>
-                <option value="low">Low stock</option>
+                <option value="low">Low</option>
                 <option value="critical">Critical</option>
                 <option value="out">No stock</option>
               </select>
@@ -172,8 +172,8 @@ export default function BranchRawMaterialsPanel({ branchQuery = {}, preview = fa
                         {formatNumber(material.low_level, 3)} / {formatNumber(material.critical_level, 3)} {material.unit}
                         {material.levels_source === 'default' && <small className="block text-muted">Default levels</small>}
                       </td>
-                      <td><b className={`${STOCK_TEXT_CLASS} is-${material.status}`}>{material.status_label || STOCK_STATUS_LABELS[material.status] || '—'}</b></td>
-                      <td className={material.last_counted_at ? '' : 'text-muted'}>{lastCountLabel(material.last_counted_at)}</td>
+                      <td><b className={`${STOCK_TEXT_CLASS} is-${material.status}`}>{STOCK_STATUS_LABELS[material.status] || material.status_label || '—'}</b></td>
+                      <td><span className={lastCountClass(material.last_counted_at)}>{lastCountLabel(material.last_counted_at)}</span></td>
                       {costing && <td>{unitCost == null ? '—' : money(unitCost)}</td>}
                       {costing && <td>{balance.value_cents == null ? '—' : money(Number(balance.value_cents) / 100)}</td>}
                     </tr>

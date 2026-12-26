@@ -37,19 +37,31 @@ export const legacySatisfied = (a: Row) =>
 
 /** Active required payments, in order, each with the status of its latest entry. */
 export async function requiredItems(db: Db, applicantId: number): Promise<Row[]> {
-  return db.query(
-    `select r.id, r.name, r.position, r.created_at,
+  return (await requiredItemsOf(db, [applicantId])).get(Number(applicantId)) ?? [];
+}
+
+/** The same for several applicants at once (the applicant list). */
+export async function requiredItemsOf(db: Db, applicantIds: number[]): Promise<Map<number, Row[]>> {
+  const out = new Map<number, Row[]>();
+  if (!applicantIds.length) return out;
+  const rows = await db.query(
+    `select r.applicant_id, r.id, r.name, r.position, r.created_at,
        (select p.status from payments p where p.required_payment_id = r.id order by p.id desc limit 1) as latest_status,
        (select count(*)::int from payments p where p.required_payment_id = r.id) as entry_count
      from applicant_required_payments r
-     where r.applicant_id = $1 and r.removed_at is null
+     where r.applicant_id = any($1::bigint[]) and r.removed_at is null
      order by r.position, r.id`,
-    [applicantId],
-  ).then((rows) => rows.map((r) => ({ ...r, status: r.latest_status ? entryStatus(r.latest_status) : 'not_yet_paid' })));
+    [`{${applicantIds.map(Number).join(',')}}`],
+  );
+  for (const { applicant_id: id, ...r } of rows) {
+    const key = Number(id);
+    out.set(key, [...(out.get(key) ?? []), { ...r, status: r.latest_status ? entryStatus(r.latest_status) : 'not_yet_paid' }]);
+  }
+  return out;
 }
 
-export async function paymentProgress(db: Db, applicantId: number) {
-  const items = await requiredItems(db, applicantId);
+export async function paymentProgress(db: Db, applicantId: number, loaded?: Row[]) {
+  const items = loaded ?? await requiredItems(db, applicantId);
   const verified = items.filter((i) => i.status === 'verified').length;
   const pending = items.some((i) => i.status === 'for_verification');
   const badge = items.length > 0 && verified === items.length ? 'completed' : pending ? 'for_verification' : 'unpaid';
@@ -57,8 +69,8 @@ export async function paymentProgress(db: Db, applicantId: number) {
 }
 
 /** Why the applicant cannot move past the Payment Record yet, or null. */
-export async function requiredPaymentsBlocker(db: Db, a: Row): Promise<string | null> {
-  const { items, verified } = await paymentProgress(db, a.id);
+export async function requiredPaymentsBlocker(db: Db, a: Row, loaded?: Row[]): Promise<string | null> {
+  const { items, verified } = await paymentProgress(db, a.id, loaded);
   if (!items.length) {
     if (legacySatisfied(a)) return null;
     return 'Admin must set the required payments first. The applicant moves to For Approval once all required payments are Verified.';

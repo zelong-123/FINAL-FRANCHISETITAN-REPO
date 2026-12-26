@@ -10,10 +10,10 @@ import { jsPDF } from 'jspdf';
 import { api, fetchBlob, firstValidationMessage } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { LoadingState, Notice } from '../components/ApiUi';
-import { Button, Card, FileRule, PsgcAddress, SectionTitle, fmtDate, fmtDateTime } from '../components/redesign/ui';
+import { Button, Card, FileRule, PsgcAddress, SectionTitle, SignaturePad, fmtDate, fmtDateTime } from '../components/redesign/ui';
 import ContactLog, { CHANNEL_LABEL, OUTCOME_LABEL } from '../components/redesign/ContactLog';
 import SectionTabs from '../components/redesign/SectionTabs';
-import PaymentStage from '../components/redesign/PaymentStage';
+import PaymentClearance from '../components/redesign/PaymentClearance';
 import HistoryCard from '../components/redesign/HistoryCard';
 import { FaArrowRightArrowLeft, FaCameraRetro, FaCircleCheck, FaClipboardCheck, FaLock, FaRegCalendar, FaRegCalendarPlus, FaRegCircle, FaRegCircleDot, FaRegEye, FaRegImage, FaRegImages, FaRegPenToSquare } from 'react-icons/fa6';
 
@@ -23,13 +23,6 @@ const staffBarangays = (city) => {
   if (!refCache.brgy.has(city)) refCache.brgy.set(city, api.get(`/ph-locations/${encodeURIComponent(city)}/barangays`).then((r) => r.data));
   return refCache.brgy.get(city);
 };
-const EVENT_LABEL = {
-  stage_entered: 'Moved to the next stage', stage_submitted: 'Stage submitted for review', stage_approved: 'Stage approved', stage_returned: 'Stage returned to Sales',
-  stage_rejected: 'Applicant rejected', loi_signed: 'LOI e-signed by the applicant', agreement_signed: 'Agreement e-signed by the applicant', application_signed: 'Application form e-signed',
-  activity_completed: 'Attendance logged: Attended', activity_no_show: 'Attendance logged: Did Not Attend', follow_up_logged: 'Contact logged', applicant_question: 'Question from the applicant',
-  converted: 'Created from the inquiry', sales_assigned: 'Sales assigned',
-};
-
 const SOURCE_LABEL = { gmail: 'Email', walk_in: 'Walk-in', call: 'SMS / call', other: 'Other' };
 const sourceText = (i) => (i ? `${SOURCE_LABEL[i.source] ?? String(i.source ?? '').replace(/_/g, ' ').replace(/^\w/, (c) => c.toUpperCase())} · ${i.submitted_via === 'form' ? 'Inquiry form' : 'Added by staff'}` : null);
 const days = (n) => `${n} day${n === 1 ? '' : 's'}`;
@@ -80,7 +73,7 @@ export default function ApplicantRecord() {
   const selected = view === 'inquiry' ? 'inquiry' : shown?.key;
 
   return (
-    <div className="page-container w-full max-w-[1680px] mx-auto box-border px-[clamp(6px,0.7vw,12px)] pt-[4px] pb-[24px] flex flex-col gap-[16px]">
+    <div className="page-container w-full max-w-[1680px] mx-auto box-border px-[14px] min-[861px]:pl-[34px] min-[861px]:pr-[20px] pt-[4px] pb-[24px] flex flex-col gap-[16px]">
       <SectionTabs set="applicants" />
       <Link to="/applicants" className="text-[12.5px] font-semibold text-muted hover:text-text w-max no-underline">← Applicants</Link>
       {toast && <div role="status" className="fixed bottom-5 right-5 z-50 px-4 py-3 rounded-[8px] bg-[#16a34a] text-white text-[14px] font-semibold shadow-xl">{toast}</div>}
@@ -185,7 +178,7 @@ function InquiryView({ data }) {
   const i = data.inquiry;
   const rows = i ? [
     ['Source', sourceText(i)], ['Inquired on', fmtDate(i.inquiry_date ?? i.created_at)], ['Brand of interest', i.brand], ['Budget', i.budget_range],
-    ['Preferred location', i.preferred_text], ['Orientation', i.orientation_preference === 'online' ? 'Online' : i.orientation_preference ? 'Office' : null],
+    ['Preferred location', i.preferred_text], 
     ['Endorsed to', i.endorsed_to], ['Message', i.message],
   ].filter(([, v]) => v) : [];
   return (
@@ -215,9 +208,9 @@ const DESCR = {
   orientation: "Book one orientation session and confirm the applicant's chosen brand after attendance.",
   application: 'The applicant fills in the application form and adds one valid ID on the Applicant link.',
   loi_site: 'The applicant signs the Letter of Intent; Sales adds the proposed site with 4 photos.',
-  payment: 'The applicant signs the franchise agreement; each required payment is recorded with its receipt and verified by Admin.',
+  payment: 'The applicant signs the franchise agreement, then Admin signs it for Franchise Titan. Payment is made outside the system; only its clearance is recorded.',
   training: 'Book one crew training (same brand) and log attendance after it starts.',
-  activation: 'Admin creates the branch and invites the franchisee; it is active once accepted.',
+  activation: 'After the payment clearance, Admin creates the branch and invites the franchisee; it is active once accepted.',
 };
 const WHO = { sales: 'Sales', applicant: 'Applicant', admin: 'Admin', system: 'System' };
 
@@ -277,7 +270,7 @@ function StageView({ data, stage, role, canEdit, onChanged, reload }) {
       {stage.key === 'loi_site' && !locked && <LoiSite data={data} canEdit={canEdit} role={role} onChanged={onChanged} reload={reload} />}
       {stage.key === 'application' && !locked && <Application data={data} canEdit={canEdit} onChanged={onChanged} />}
       {stage.key === 'payment' && !locked && <Agreement data={data} canEdit={canEdit} onChanged={onChanged} />}
-      {stage.key === 'payment' && !locked && <PaymentStage applicantId={data.id} active={stage.state === 'current'} onChanged={reload} />}
+      {['payment', 'training', 'activation'].includes(stage.key) && !locked && <PaymentClearance data={data} role={role} onDone={onChanged} reload={reload} />}
       {stage.key === 'training' && stage.state === 'current' && <SessionCard data={data} stage={stage} role={role} what="Training" />}
     </>
   );
@@ -289,13 +282,14 @@ function SessionCard({ data, stage, role, what }) {
   const s = stage.session ?? { status: 'Not booked', can_book: true, can_log: false };
   const { focus } = sessionLinks(data, stage);
   const at = s.starts_at ? fmtDateTime(s.starts_at) : '';
+  const missed = data.missed_sessions?.[stage.key] ?? 0;
   const note = {
     'Not booked': 'No session scheduled yet. Book a slot in Activities to track attendance.',
     'Did Not Attend': `Did Not Attend (${at}). Book a new date.`,
-    'Awaiting approval': `${at} · waiting for Admin to approve the booking.`,
+    'Awaiting approval': `${at} · older booking, waiting for Admin to approve it.`,
     Scheduled: `${at} · attendance opens when it starts.`,
     'In session': `In session now · ${at}.`,
-    'Needs log': `Ended ${at} · log attendance within 1 hour.`,
+    'Needs log': `Ended ${at} · complete the session in Activities, by the end of the next working day.`,
     'Log overdue': `${at} · overdue: log Did Not Attend, then adjust.`,
     'Waiting for Admin': `Attended ${at} · Admin verifies it.`,
     Verified: `Attended ${at} · verified.`,
@@ -303,7 +297,8 @@ function SessionCard({ data, stage, role, what }) {
   return (
     <section className="border border-line rounded-[8px] bg-panel p-[18px_22px] flex flex-wrap items-center gap-4">
       <span aria-hidden="true" className="flex-none w-10 h-10 rounded-[6px] border border-line bg-surface-subtle grid place-items-center text-text-secondary"><FaRegCalendar /></span>
-      <span className="flex-[1_1_260px] min-w-0 flex flex-col gap-[3px]"><b className="text-[15px] text-text">{what} session</b><span className="text-[13px] text-muted">{note}</span></span>
+      <span className="flex-[1_1_260px] min-w-0 flex flex-col gap-[3px]"><b className="text-[15px] text-text">{what} session</b><span className="text-[13px] text-muted">{note}</span>
+        {missed > 1 && <span className="text-[13px] font-semibold text-[#fbbf24]">Did Not Attend {missed} times. Call the applicant before booking again.</span>}</span>
       {s.can_log && role === 'sales'
         ? <Link to={focus} className={`${SMALL_OUTLINE} !bg-[#6366f1] !border-transparent !text-white`}>Log attendance</Link>
         : <Link to={focus} className={SMALL_OUTLINE}>Open Activities</Link>}
@@ -370,6 +365,8 @@ function LoiSite({ data, canEdit, role, onChanged, reload }) {
   const [viewing, setViewing] = useState(null); // { slot, photo } in the full-view window
   const loi = data.signed.find((s) => s.kind === 'loi');
   const lastLink = data.links.find((l) => l.stage === 'loi_site');
+  const returned = data.stages.find((s) => s.key === 'loi_site')?.submission?.state === 'returned';
+  const canSign = canEdit && (!loi || data.loi_outdated || returned);
   const save = async (patch) => {
     setErrors({}); setSaved('Saving…');
     try { await api.put(`/pipeline/applicants/${data.id}/site`, patch); setSaved(`Saved automatically · ${new Date().toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit' })}`); reload(); }
@@ -397,13 +394,16 @@ function LoiSite({ data, canEdit, role, onChanged, reload }) {
     <>
       <Card>
         <SectionTitle right={loi ? <span className="text-[12px] font-bold text-[#16a34a]">{loi.method === 'esign' ? 'E-signed' : 'Paper copy'} · {fmtDateTime(loi.signed_at)}</span> : null}>1 · Letter of Intent</SectionTitle>
-        {loi ? <SignedRow data={data} doc={loi} /> : canEdit ? (
+        {loi && data.loi_outdated && <Notice type="warning">The proposed site changed after this LOI was signed. The applicant must sign the LOI with the new address.</Notice>}
+        {loi && <SignedRow data={data} doc={loi} />}
+        {canSign ? (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-[10px]">
             <div className="flex flex-col gap-2 p-[14px] rounded-[8px] border-[1.5px] border-[#6366f1] bg-surface-subtle">
-              <b className="text-[14px] text-text">Send e-sign link (recommended)</b>
+              <b className="text-[14px] text-text">{loi ? 'Send a new e-sign link' : 'Send e-sign link (recommended)'}</b>
               <span className="text-[12px] text-muted">The system fills in the LOI (name, brand, site); the applicant signs on their phone after a code sent to {data.applicant.email ?? 'their email'}.</span>
               {lastLink && <span className="text-[12px] text-muted">Last link: sent {fmtDateTime(lastLink.created_at)}{lastLink.opened_at ? ` · opened ${fmtDateTime(lastLink.opened_at)}` : ' · not opened yet'}</span>}
-              <Button variant="primary" busy={busy === 'link'} onClick={sendLink}>{lastLink ? 'Resend link' : 'Generate and send for e-signature'}</Button>
+              <Button variant="primary" busy={busy === 'link'} disabled={!site.text} onClick={sendLink}>{lastLink ? 'Resend link' : 'Generate and send for e-signature'}</Button>
+              {!site.text && <span className="text-[12px] text-[#fbbf24]">Fill in the proposed site below first: the LOI names it.</span>}
               {link && (
                 <div className="flex flex-col gap-1 text-[12px]"><span className="text-muted">Also share by Viber:</span>
                   <span className="flex gap-2 items-center"><code className="text-[11.5px] break-all text-text">{link.url}</code><Button variant="outline" className="min-h-[32px]" onClick={() => navigator.clipboard?.writeText(link.url)}>Copy</Button></span></div>
@@ -417,7 +417,7 @@ function LoiSite({ data, canEdit, role, onChanged, reload }) {
               <FileRule />
             </div>
           </div>
-        ) : <p className="m-0 text-[13px] text-muted">Not signed yet{lastLink ? ` · link sent ${fmtDateTime(lastLink.created_at)}${lastLink.opened_at ? ', opened' : ', not opened'}` : ''}.</p>}
+        ) : !loi && <p className="m-0 text-[13px] text-muted">Not signed yet{lastLink ? ` · link sent ${fmtDateTime(lastLink.created_at)}${lastLink.opened_at ? ', opened' : ', not opened'}` : ''}.</p>}
       </Card>
 
       <section className="flex flex-col gap-[12px]">
@@ -431,6 +431,7 @@ function LoiSite({ data, canEdit, role, onChanged, reload }) {
           </span>
         </div>
 
+        {site.same_site?.length > 0 && <Notice type="warning">Same address as {site.same_site.map((x) => `${x.name}${x.brand ? ` (${x.brand})` : ''}`).join(', ')}. Check it before continuing.</Notice>}
         <div className="border border-line rounded-[8px] bg-panel p-[16px_18px] flex flex-col gap-[14px]">
           <span className="flex justify-between items-baseline gap-2"><b className="text-[14px] text-text">Site location &amp; specifications</b>{site.site_type && <span className="text-[12px] text-muted">{site.site_type}</span>}</span>
           {canEdit ? (
@@ -563,7 +564,7 @@ function Application({ data, canEdit, onChanged }) {
   );
 }
 
-/** Stage 5: the franchise agreement, e-signed by the applicant on the Applicant link before the payments. */
+/** Stage 5: the franchise agreement, e-signed by the applicant on the Applicant link, then by Admin for Franchise Titan. */
 function Agreement({ data, canEdit, onChanged }) {
   const [busy, setBusy] = useState(false);
   const [link, setLink] = useState(null);
@@ -571,18 +572,20 @@ function Agreement({ data, canEdit, onChanged }) {
   const signed = data.signed.find((d) => d.kind === 'agreement');
   const item = data.stages.find((s) => s.key === 'payment')?.items?.find((i) => i.key === 'agreement');
   const lastLink = data.links.find((l) => l.stage === 'payment');
+  const returned = data.stages.find((s) => s.key === 'payment')?.submission?.state === 'returned';
   const sendLink = async () => {
     setBusy(true); setMsg('');
     try { const r = await api.post(`/pipeline/applicants/${data.id}/links`, { origin: window.location.origin }); setLink(r.data); setMsg(r.message); onChanged('Agreement link sent.'); } catch (e) { setMsg(firstValidationMessage(e)); } finally { setBusy(false); }
   };
   return (
     <Card>
-      <SectionTitle right={<span className={`text-[12px] font-bold ${item?.done ? 'text-[#16a34a]' : 'text-[#d97706]'}`}>{item?.done ? (signed ? `E-signed · ${fmtDateTime(signed.signed_at)}` : 'Older record') : 'Not signed yet'}</span>}>1 · Franchise agreement</SectionTitle>
-      {signed ? <SignedRow data={data} doc={signed} />
-        : item?.done ? <p className="m-0 text-[13px] text-muted">{item.detail}.</p>
+      <SectionTitle right={<span className={`text-[12px] font-bold ${item?.done ? 'text-[#16a34a]' : 'text-[#d97706]'}`}>{item?.done ? (signed ? `E-signed · ${fmtDateTime(signed.signed_at)}` : 'Older record') : 'Not signed yet'}</span>}>Franchise agreement</SectionTitle>
+      {signed && <SignedRow data={data} doc={signed} />}
+      {signed && !(canEdit && returned) ? null
+        : item?.done && !signed ? <p className="m-0 text-[13px] text-muted">{item.detail}.</p>
           : (
             <>
-              <p className="m-0 text-[13px] text-muted">The system fills in the agreement (name, brand, approved site, required payments); the applicant signs it on their phone after a code sent to {data.applicant.email ?? 'their email'}. Payments follow the signed agreement.</p>
+              <p className="m-0 text-[13px] text-muted">The system fills in the agreement (name, brand, approved site); the applicant signs it on their phone after a code sent to {data.applicant.email ?? 'their email'}.{signed ? ' Send a new link when the agreement itself must be signed again.' : ''}</p>
               {lastLink && <span className="text-[12.5px] text-muted">Last link: sent {fmtDateTime(lastLink.created_at)}{lastLink.opened_at ? ` · opened ${fmtDateTime(lastLink.opened_at)}` : ' · not opened yet'} · expires {fmtDate(lastLink.expires_at)}</span>}
               {canEdit && <Button variant="primary" className="w-max" busy={busy} onClick={sendLink}>{lastLink ? 'Resend link' : 'Send for e-signature'}</Button>}
               {link && <span className="flex gap-2 items-center text-[12px]"><code className="break-all text-text">{link.url}</code><Button variant="outline" className="min-h-[32px]" onClick={() => navigator.clipboard?.writeText(link.url)}>Copy</Button></span>}
@@ -600,7 +603,8 @@ export function SignedRow({ data, doc }) {
       <div className="flex flex-wrap items-center justify-between gap-[10px] p-3 rounded-[6px] border border-line bg-surface-subtle">
         <span className="flex gap-3 items-center min-w-0"><span aria-hidden="true" className="flex-none w-[44px] h-[56px] rounded-[6px] bg-white border border-line grid place-items-center text-[10px] font-extrabold text-[#161a2b]">PDF</span>
           <span className="flex flex-col gap-[2px] min-w-0"><b className="text-[13px] text-text">{{ loi: 'Letter of Intent', application: 'Application form', agreement: 'Franchise agreement' }[doc.kind]} · v{doc.version}</b>
-            <span className="text-[11.5px] text-muted">{doc.method === 'esign' ? `E-signed ${fmtDateTime(doc.signed_at)} · code sent to ${doc.otp_contact ?? 'email'}` : `Paper copy uploaded ${fmtDateTime(doc.signed_at)}`}</span></span></span>
+            <span className="text-[11.5px] text-muted">{doc.method === 'esign' ? `E-signed ${fmtDateTime(doc.signed_at)} · code sent to ${doc.otp_contact ?? 'email'}` : `Paper copy uploaded ${fmtDateTime(doc.signed_at)}`}</span>
+            {doc.countersigned_at && <span className="text-[11.5px] text-muted">Signed for Franchise Titan {fmtDateTime(doc.countersigned_at)}</span>}</span></span>
         <span className="flex items-center gap-[10px]">{doc.opened_by_me !== undefined && <span className={`text-[11.5px] font-bold ${doc.opened_by_me ? 'text-[#16a34a]' : 'text-muted'}`}>{doc.opened_by_me ? 'Opened by you' : 'Not opened by you'}</span>}
           <Button variant="outline" className="min-h-[36px]" onClick={() => (doc.method === 'paper' && doc.document_id ? openDocument(data.id, doc.document_id) : setOpen(true))}>Open</Button></span>
       </div>
@@ -624,6 +628,12 @@ function SignedViewer({ applicantId, doc, onClose }) {
     let y = 60;
     for (const line of lines) { if (y > 760) { p.addPage(); y = 60; } p.text(line, 48, y); y += 15; }
     if (full.signature_png) { if (y > 660) { p.addPage(); y = 60; } p.addImage(full.signature_png, 'PNG', 48, y + 10, 180, 70); y += 90; }
+    if (full.countersign) {
+      if (y > 660) { p.addPage(); y = 60; }
+      p.text('For Franchise Titan:', 48, y + 16);
+      p.addImage(full.countersign.signature_png, 'PNG', 48, y + 22, 180, 70);
+      p.text(`${full.countersign.signer_name}, ${fmtDateTime(full.countersign.signed_at)}`, 48, y + 106); y += 116;
+    }
     p.setFontSize(8.5);
     p.text(`Signed electronically by ${full.signer_name} on ${new Date(full.signed_at).toISOString()} · code sent to ${full.otp_contact ?? '-'} · device: ${String(full.signer_device ?? '-').slice(0, 90)}`, 48, Math.min(y + 20, 800));
     p.text(`Reference ${full.reference} · SHA-256 of the signed text: ${full.body_sha256}`, 48, Math.min(y + 34, 814));
@@ -638,12 +648,13 @@ function SignedViewer({ applicantId, doc, onClose }) {
           <>
             <pre className="m-0 whitespace-pre-wrap font-[Georgia,serif] text-[14px] leading-[1.6] bg-[#fafbff] border border-[#e1e4ee] rounded-[6px] p-4">{full.body}</pre>
             {full.signature_png && <img src={full.signature_png} alt={`Signature of ${full.signer_name}`} className="max-h-[90px] self-start" />}
+            {full.countersign && <div className="flex flex-col gap-1 text-[13px]"><span>For Franchise Titan:</span><img src={full.countersign.signature_png} alt={`Signature of ${full.countersign.signer_name}`} className="max-h-[90px] self-start" /><span>{full.countersign.signer_name} · {fmtDateTime(full.countersign.signed_at)}</span></div>}
             <div className="text-[12px] text-[#5b6278] flex flex-col gap-1 border-t border-[#e1e4ee] pt-3">
               <span><b>Signature record</b> · {full.signer_name} · {fmtDateTime(full.signed_at)}</span>
               <span>Code sent to {full.otp_contact ?? '—'} · IP {full.signer_ip ?? '—'} · {String(full.signer_device ?? '').slice(0, 80)}</span>
               <span>Reference {full.reference} · SHA-256 {String(full.body_sha256 ?? '').slice(0, 24)}… (locked: a change makes a new version)</span>
             </div>
-            <button type="button" onClick={pdf} className="self-start min-h-[40px] px-4 rounded-[6px] border border-[#cfd4e2] bg-white text-[13px] font-bold cursor-pointer">Download PDF</button>
+            <button type="button" onClick={pdf} className="self-start min-h-[40px] px-4 rounded-[6px] border border-[#cfd4e2] bg-white text-[#161a2b] text-[13px] font-bold cursor-pointer">Download PDF</button>
           </>
         )}
       </div>
@@ -656,6 +667,7 @@ function SubmitBar({ data, stage, onDone }) {
   const [error, setError] = useState('');
   const sub = stage.submission;
   const missing = stage.items.filter((i) => !i.done);
+  if (['orientation', 'training'].includes(stage.key) && sub?.state !== 'submitted' && missing.length) return <Notice type="info">{sub?.state === 'returned' ? `Returned by Admin: ${sub.remarks}. Correct the log in Activities; saving it sends the stage back to Admin.` : 'Nothing to submit here: completing the session in Activities sends this stage to Admin.'}</Notice>;
   if (sub?.state === 'submitted') return <Notice type="info">Submitted {fmtDateTime(sub.submitted_at)}. Admin reviews the whole stage once; you will be notified.</Notice>;
   const submit = async () => {
     setBusy(true); setError('');
@@ -677,6 +689,14 @@ function ReviewBox({ data, stage, onDone }) {
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const left = data.review?.unopened ?? 0;
+  // Stage 5: Admin signs the applicant's e-signed agreement for Franchise Titan before approving.
+  const agreement = stage.key === 'payment' ? data.signed.find((d) => d.kind === 'agreement' && d.method === 'esign') : null;
+  const unsigned = Boolean(agreement) && !agreement.countersigned_at;
+  const [signature, setSignature] = useState(null);
+  const countersign = async () => {
+    setBusy('sign'); setError('');
+    try { const r = await api.post(`/pipeline/applicants/${data.id}/countersign`, { signature }); setSignature(null); onDone(r.message); } catch (e) { setError(firstValidationMessage(e)); } finally { setBusy(''); }
+  };
   const decide = async (decision) => {
     setBusy(decision); setError('');
     try {
@@ -684,7 +704,7 @@ function ReviewBox({ data, stage, onDone }) {
       onDone(r.message);
     } catch (e) { setError(firstValidationMessage(e)); } finally { setBusy(''); }
   };
-  const label = { orientation: 'attendance', application: 'application', loi_site: 'LOI & site', payment: 'agreement & payments', training: 'training' }[stage.key];
+  const label = { orientation: 'attendance', application: 'application', loi_site: 'LOI & site', payment: 'agreement', training: 'training' }[stage.key];
   return (
     <div className="border border-[#6366f1]/60 rounded-[8px] bg-panel p-[16px_18px] flex flex-col gap-3">
       <div className="flex justify-between items-center gap-2 flex-wrap"><b className="text-[15px] text-text">Admin review · {stage.label}</b>
@@ -697,12 +717,20 @@ function ReviewBox({ data, stage, onDone }) {
           {visited === 'yes' && <input type="date" value={visitedOn} onChange={(e) => setVisitedOn(e.target.value)} className="min-h-[36px] px-2 rounded-[6px] border border-input-line bg-input-bg text-text" />}
         </div>
       )}
+      {unsigned && (
+        <div className="flex flex-col gap-2 p-[14px] rounded-[8px] border border-line bg-surface-subtle">
+          <b className="text-[14px] text-text">Sign for Franchise Titan</b>
+          <span className="text-[12.5px] text-muted">Your signature is added below the applicant's on the agreement. Needed before you approve.</span>
+          <SignaturePad height={120} onChange={setSignature} />
+          <Button variant="primary" className="w-max" busy={busy === 'sign'} disabled={!signature} onClick={countersign}>Sign the agreement</Button>
+        </div>
+      )}
       <label className="flex flex-col gap-[6px] text-[12px] font-semibold text-muted">Remarks (required for Return or Reject)
         <textarea rows={2} value={remarks} onChange={(e) => setRemarks(e.target.value)} placeholder="e.g. The front photo is blurry; please retake it." className="border border-input-line rounded-[6px] bg-input-bg text-text text-[14px] p-[10px_12px] resize-y" />
       </label>
       {error && <span className="text-[12.5px] text-[#ef4444]">{error}</span>}
       <div className="flex gap-2 flex-wrap">
-        <Button variant="approve" className="flex-1" busy={busy === 'approve'} disabled={left > 0} onClick={() => decide('approve')}>Approve {label}</Button>
+        <Button variant="approve" className="flex-1" busy={busy === 'approve'} disabled={left > 0 || unsigned} onClick={() => decide('approve')}>Approve {label}</Button>
         <Button variant="return" busy={busy === 'return'} onClick={() => decide('return')}>Return to Sales</Button>
         <Button variant="reject" busy={busy === 'reject'} onClick={() => decide('reject')}>Reject</Button>
       </div>
@@ -715,6 +743,7 @@ function Activation({ data, isAdmin, onDone }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const sent = Boolean(data.franchisee?.invite_sent_at);
+  const cleared = data.clearance?.done !== false;
   const create = async () => {
     setBusy(true); setError('');
     try { const r = await api.post(`/pipeline/applicants/${data.id}/activate`, { redirect_to: `${window.location.origin}/reset-password` }); onDone(r.message); } catch (e) { setError(firstValidationMessage(e)); } finally { setBusy(false); }
@@ -733,13 +762,13 @@ function Activation({ data, isAdmin, onDone }) {
         </div>
       </Card>
       <Card className={sent ? 'border-[#d97706]/50' : 'border-[#6366f1]/50'}>
-        <SectionTitle right={<span className={`text-[12px] font-bold ${sent ? 'text-[#d97706]' : 'text-[#6366f1]'}`}>{data.stage === 'active' ? 'Active' : sent ? 'Invite sent · waiting for the franchisee' : 'Ready to create'}</span>}>Franchisee account</SectionTitle>
+        <SectionTitle right={<span className={`text-[12px] font-bold ${sent ? 'text-[#d97706]' : 'text-[#6366f1]'}`}>{data.stage === 'active' ? 'Active' : sent ? 'Invite sent · waiting for the franchisee' : cleared ? 'Ready to create' : 'Waiting for the payment clearance'}</span>}>Franchisee account</SectionTitle>
         <div className="grid grid-cols-2 md:grid-cols-4 gap-2">{track.map(([t, w], i) => (
           <span key={t} className="flex flex-col gap-[5px]"><span className="h-[5px] rounded-[3px]" style={{ background: w !== '—' && !(i === 0 && !data.branch) ? '#22c55e' : 'var(--border)' }} /><span className="text-[12px] font-semibold text-text">{t}</span><span className="text-[11px] text-muted">{w}</span></span>
         ))}</div>
         <span className="text-[12.5px] text-muted">{sent ? 'The franchisee gets an email to set their own password. They become an Active franchisee when they sign in; the branch workspace (inventory, supply requests) opens for them.' : 'Creating the branch also makes the franchisee account and emails a sign-in invite. Admin never sees or sets the password.'}</span>
         {error && <span className="text-[12.5px] text-[#ef4444]">{error}</span>}
-        {isAdmin && !sent && <Button variant="primary" className="w-max" busy={busy} onClick={create}>Create branch and send invite</Button>}
+        {isAdmin && !sent && <Button variant="primary" className="w-max" busy={busy} disabled={!cleared} onClick={create}>Create branch and send invite</Button>}
         {isAdmin && sent && data.stage !== 'active' && <Link to="/users" className="text-[13px] font-semibold text-accent">Resend the invite from Users</Link>}
       </Card>
     </>

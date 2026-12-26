@@ -214,6 +214,8 @@ test('Franchisee activation waits for the invite: Approved until accepted, then 
   );
   // The signed agreement is the activation gate.
   await q(`insert into applicant_requirements (applicant_id, requirement_key, stage, status, data, submitted_at, reviewed_at) values ($1, 'franchise_agreement', 'activation', 'accepted', '{}', now(), now())`, [a.id]);
+  assert.match(firstError(await call('POST', `/applicants/${a.id}/portal-user`, { token: admin, body: { email: 'waiting.franchisee@example.test' } })), /payment clearance/);
+  await q(`insert into payment_clearances (applicant_id, paid_on, or_number, state) values ($1::bigint, current_date, 'OR-' || $1::bigint, 'confirmed') on conflict do nothing`, [a.id]);
   const invited = await call('POST', `/applicants/${a.id}/portal-user`, { token: admin, body: { email: 'waiting.franchisee@example.test' } });
   assert.equal(invited.status, 201, JSON.stringify(invited.json));
   const before = (await call('GET', `/applicants/${a.id}`, { token: admin })).json.data;

@@ -1,5 +1,5 @@
 // The redesign sample data (local dev and the live demo) walks every applicant through the API in the
-// current stage order: Orientation → Application → LOI & Site → Agreement & Payment.
+// current stage order: Orientation → Application → LOI & Site → Franchise Agreement.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { setup } from '../support/harness.ts';

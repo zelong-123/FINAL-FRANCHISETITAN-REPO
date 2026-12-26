@@ -12,12 +12,13 @@ import { notifyRoles, notifyUser } from '../services/notifications.ts';
 import { applicantJson } from '../services/applicantModel.ts';
 import { fileRef, logEvent, logStageChange } from '../services/applicantStage.ts';
 import {
-  ACTIVITY_ORDER, activityDone, activityLabel, isSchedulable, NOT_SCHEDULABLE, scheduledChecked, setAgainTarget, TRACKED_ACTIVITY_MILESTONES,
+  ACTIVITY_ORDER, activityDone, bookableSql, activityLabel, isSchedulable, NOT_SCHEDULABLE, scheduledChecked, setAgainTarget, TRACKED_ACTIVITY_MILESTONES,
 } from '../services/pipeline.ts';
 import { syncActivity, syncApplicantAttendance, updateActivity } from '../services/schedule/sync.ts';
 import * as rules from '../services/schedule/rules.ts';
-import { acquireDayLocks, longDateTime, parseLocal, TRACKED_TYPES, VENUE_OPTIONS } from '../services/schedule/rules.ts';
-import { assertActivityAllowed, saveActivity } from '../services/schedule/activities.ts';
+import { longDateTime, parseLocal, TRACKED_TYPES, VENUE_OPTIONS } from '../services/schedule/rules.ts';
+import { saveActivity } from '../services/schedule/activities.ts';
+import { decideRequest } from '../services/schedule/notices.ts';
 import { assertAssignedSales, notifyAssignedSales, requireReason } from '../services/accountability.ts';
 import { scheduleJson } from './applicants.ts';
 import {
@@ -25,6 +26,7 @@ import {
   recordView, unviewedDocuments,
 } from '../services/orientationTasting.ts';
 import { assertFilesOpened } from '../services/documentViews.ts';
+import { attendedUntil, checklist, stageOf, submissionOf, submitStage } from '../services/redesign/stages.ts';
 
 export const activityRoutes = new Hono<AppEnv>();
 const MODEL = 'App\\Models\\ActivitySchedule';
@@ -162,6 +164,17 @@ activityRoutes.get('/activities/grouped', viewers, async (c) => {
   return ok(c, [...groups.values()].filter((g) => !g.applicant_id || !hidden.has(g.applicant_id)));
 });
 
+/** The Applicant list of the Schedule activity form: only those who can be booked for this activity now. */
+activityRoutes.get('/activities/bookable', staff, async (c) => {
+  const type = c.req.query('activity_type');
+  if (type !== 'orientation' && type !== 'training') fail('activity_type', 'Choose an activity.');
+  const sales = roleName(c) === 'sales';
+  return ok(c, await c.get('deps').db.query(
+    `select applicants.id, applicants.applicant_code, applicants.full_name, applicants.status, applicants.stage, applicants.milestones, applicants.preferred_brand_id
+     from applicants where ${bookableSql(type as 'orientation' | 'training')} ${sales ? 'and applicants.assigned_sales_user_id = $1' : ''} order by lower(applicants.full_name), applicants.id`,
+    sales ? [c.get('user').id] : []));
+});
+
 activityRoutes.get('/activities/session-preview', viewers, async (c) => {
   const { db } = c.get('deps');
   const v = await validate(db, c.req.query(), {
@@ -198,6 +211,7 @@ activityRoutes.post('/activities', staff, async (c) => {
   const applicantId = Number(v.applicant_id);
   const [applicant] = await db.query(`select * from applicants where id = $1`, [applicantId]);
   if (!isSchedulable(applicant)) fail('applicant_id', NOT_SCHEDULABLE);
+  if (roleName(c) === 'sales') await assertAssignedSales(c, applicant);
   const window = rules.resolveWindow(parseLocal(v.starts_at), v.duration_minutes ?? null, v.ends_at ?? null, v.activity_type);
   const sessionKey = await resolveSessionKey(db, v, window.starts_at, applicant.preferred_brand_id);
   await rules.assertCapacity(db, v.activity_type, window.starts_at, applicant.preferred_brand_id, null, sessionKey);
@@ -212,15 +226,12 @@ activityRoutes.post('/activities', staff, async (c) => {
     await rules.assertNoOtherActiveSchedule(tx, applicantId);
     await rules.assertNoConflict(tx, applicantId, window.starts_at, window.ends_at);
     return saveActivity(tx, null, {
-      applicant_id: applicantId, activity_type: v.activity_type, title: v.title, ...window, venue: v.venue ?? null, meeting_link: v.meeting_link ?? null,
+      applicant_id: applicantId, activity_type: v.activity_type, title: v.title, ...window, venue: v.venue ?? rules.MAIN_OFFICE, meeting_link: null,
       assigned_to_user_id: v.assigned_to_user_id ?? applicant.assigned_sales_user_id ?? null, session_key: sessionKey, participants: normalizeParticipants(v.participants ?? []), status: 'confirmed',
-      scheduled_by_user_id: user.id, approval_status: roleName(c) === 'sales' ? 'pending_admin' : 'immediate',
+      scheduled_by_user_id: user.id, approval_status: 'immediate', // the assigned Sales user sets the schedule; it is official at once
     }, user);
   });
   if (applicant.user_id) await notifyUser(db, applicant.user_id, 'schedule_created', 'Activity scheduled', `${activity.title} is scheduled for ${longDateTime(new Date(activity.starts_at))}.`, { activity_id: activity.id });
-  if (activity.approval_status === 'pending_admin') {
-    await notifyRoles(db, ['admin'], 'schedule_pending_approval', 'Activity awaiting approval', `Activity #${activity.id} for ${applicant.applicant_code} (${applicant.full_name}) is awaiting approval.`, { activity_id: activity.id, applicant_id: applicantId });
-  }
   await audit(c, db, 'activity.created', { type: MODEL, id: activity.id }, null, activity);
   return ok(c, await withPeople(db, activity.id), 'Activity scheduled.', 201);
 });
@@ -239,7 +250,7 @@ activityRoutes.post('/applicants/:applicant/activities/set-again', staff, async 
     meeting_link: ['nullable', 'string', 'max:500'], assigned_to_user_id: ['nullable', 'exists:users,id'], participants: ['nullable', 'array'],
   });
   const window = rules.resolveWindow(parseLocal(v.starts_at), v.duration_minutes ?? null, v.ends_at ?? null, firstTarget);
-  const isSales = roleName(c) === 'sales';
+  if (roleName(c) === 'sales') await assertAssignedSales(c, applicant);
   await rules.assertCapacity(db, firstTarget, window.starts_at, applicant.preferred_brand_id);
   const activity = await db.tx(async (tx) => {
     const [locked] = await tx.query(`select * from applicants where id = $1 for update`, [id]);
@@ -250,17 +261,14 @@ activityRoutes.post('/applicants/:applicant/activities/set-again', staff, async 
     await rules.assertNoDuplicate(tx, id, activityLabel(target), window.starts_at);
     await rules.assertNoConflict(tx, id, window.starts_at, window.ends_at);
     return saveActivity(tx, null, {
-      applicant_id: id, activity_type: target, title: activityLabel(target), ...window, venue: v.venue ?? null, meeting_link: v.meeting_link ?? null,
+      applicant_id: id, activity_type: target, title: activityLabel(target), ...window, venue: v.venue ?? rules.MAIN_OFFICE, meeting_link: null,
       participants: normalizeParticipants(v.participants ?? []), status: 'confirmed', assigned_to_user_id: v.assigned_to_user_id ?? locked.assigned_sales_user_id ?? null, scheduled_by_user_id: user.id,
-      approval_status: isSales ? 'pending_admin' : 'immediate',
+      approval_status: 'immediate',
     }, user);
   });
   if (applicant.user_id) await notifyUser(db, applicant.user_id, 'schedule_created', 'Activity scheduled', `${activity.title} is scheduled for ${longDateTime(new Date(activity.starts_at))}.`, { activity_id: activity.id });
-  if (activity.approval_status === 'pending_admin') {
-    await notifyRoles(db, ['admin'], 'schedule_pending_approval', 'Next activity awaiting approval', `Activity #${activity.id} for ${applicant.applicant_code} (${applicant.full_name}) is awaiting approval.`, { activity_id: activity.id, applicant_id: id });
-  }
   await audit(c, db, 'activity.set_again', { type: MODEL, id: activity.id }, null, activity);
-  return ok(c, await withPeople(db, activity.id), isSales ? 'Next activity requested; awaiting Admin approval.' : 'Next activity scheduled.', 201);
+  return ok(c, await withPeople(db, activity.id), 'Next activity scheduled.', 201);
 });
 
 activityRoutes.get('/activities/:activity', viewers, async (c) => {
@@ -292,6 +300,7 @@ async function adjust(c: Context<AppEnv>) {
   const loaded = await load(c);
   const { applicant } = loaded;
   const activity = stripRelation(loaded);
+  if (roleName(c) === 'sales') await assertAssignedSales(c, applicant);
   if (applicant?.archived_at || activity.approval_status === 'rejected' || !['pending', 'confirmed'].includes(activity.status)) fail('status', 'Only an ongoing schedule can be adjusted.');
   delete v.status;
   const nextType = v.activity_type ?? activity.activity_type;
@@ -308,18 +317,6 @@ async function adjust(c: Context<AppEnv>) {
   await rules.assertCapacity(db, nextType, window.starts_at, applicant?.preferred_brand_id ?? null, activity.id, String(activity.session_key ?? ''));
   await rules.assertNoDuplicate(db, activity.applicant_id, v.title ?? activity.title, window.starts_at, activity.id);
 
-  if (roleName(c) === 'sales') {
-    // A Sales adjustment is only a proposal; the rules are checked on the proposed values now and again on approval.
-    await db.tx(async (tx) => {
-      await acquireDayLocks(tx, [window.starts_at, activity.starts_at]);
-      await assertActivityAllowed(tx, { ...activity, ...(v.activity_type ? { activity_type: v.activity_type } : {}), ...('venue' in v ? { venue: v.venue } : {}), ...window, assigned_to_user_id: assigned }, user);
-    });
-    const proposal = { ...v, starts_at: rules.iso8601(window.starts_at), ends_at: rules.iso8601(window.ends_at), duration_minutes: window.duration_minutes, _previous_approval_status: activity.approval_status };
-    const saved = await db.tx((tx) => saveActivity(tx, activity, { proposed_changes: proposal, approval_status: 'pending_admin' }, user));
-    await notifyRoles(db, ['admin'], 'schedule_pending_approval', 'Schedule adjustment awaiting approval', `Activity #${activity.id} has a proposed adjustment.`, { activity_id: activity.id });
-    await audit(c, db, 'activity.adjustment_requested', { type: MODEL, id: activity.id }, activity, saved);
-    return ok(c, await plain(db, activity.id), 'Adjustment requested; awaiting Admin approval.');
-  }
   const saved = await db.tx((tx) => saveActivity(tx, activity, {
     ...v, ...window, assigned_to_user_id: assigned, proposed_changes: null, approval_status: 'immediate',
     participants: 'participants' in v ? normalizeParticipants(v.participants ?? []) : activity.participants,
@@ -464,9 +461,6 @@ activityRoutes.post('/activities/:activity/complete', role('sales'), async (c) =
  * Orientation & Tasting) or Did Not Attend with a reason. No photo or sheet is uploaded; Admin
  * verifies the log in the stage review. Nothing is marked Did Not Attend automatically.
  */
-/** How long after a session ENDS its attendance can still be logged as Attended. After that it is
- * "Log overdue": only Did Not Attend (with a reason) is accepted, then the applicant is rescheduled. */
-export const LOG_WINDOW_MS = 60 * 60_000;
 
 // Only the applicant's assigned Sales user logs attendance; Admin verifies it in the stage review.
 activityRoutes.post('/activities/:activity/log', role('sales'), async (c) => {
@@ -491,8 +485,8 @@ activityRoutes.post('/activities/:activity/log', role('sales'), async (c) => {
   const attended = ['yes', 'true', '1'].includes(String(v.attended));
   const type = activity.activity_type;
   const endsAt = activity.ends_at ? new Date(activity.ends_at) : new Date(startsAt.getTime() + Number(activity.duration_minutes ?? 0) * 60_000);
-  if (attended && now.getTime() > endsAt.getTime() + LOG_WINDOW_MS) {
-    fail('attended', 'This session is Log overdue (more than 1 hour after it ended). Log it as Did Not Attend with a reason, then adjust the schedule.');
+  if (attended && activity.review_status !== 'returned' && now.getTime() > attendedUntil(endsAt).getTime()) {
+    fail('attended', 'This session is Log overdue: Attended could be logged until the end of the next working day. Log it as Did Not Attend with a reason, then adjust the schedule.');
   }
   let changes: Row;
   if (attended) {
@@ -515,13 +509,34 @@ activityRoutes.post('/activities/:activity/log', role('sales'), async (c) => {
     if (attended && type === 'orientation') await tx.query(`update applicants set preferred_brand_id = $1 where id = $2 and brand_locked_at is null`, [changes.selected_brand_id, applicant.id]);
     await logEvent(tx, applicant, attended ? 'activity_completed' : 'activity_no_show', user.id, { activity_id: activity.id, activity_type: type },
       attended ? changes.result_notes : changes.no_show_reason, { step: type, new_values: { status: changes.status, attended, selected_brand_id: changes.selected_brand_id ?? null } });
+    // Attended completes the stage's checklist, so the log is also the submission: one save for Sales.
+    if (attended) {
+      const [current] = await tx.query(`select * from applicants where id = $1`, [applicant.id]);
+      if (stageOf(current) === type && (await submissionOf(tx, current.id, type))?.state !== 'submitted' && (await checklist(tx, current, type)).every((i) => i.done)) await submitStage(tx, current, user);
+    }
     return row;
   });
+  if (!attended) {
+    const [{ n }] = await db.query(`select count(*)::int as n from activity_schedules where applicant_id = $1 and activity_type = $2 and status = 'no_show'`, [applicant.id, type]);
+    if (n >= 2) await notifyRoles(db, ['admin'], 'repeated_no_show', 'Missed more than once', `${applicant.full_name} (${applicant.applicant_code}) did not attend ${activityLabel(type)} ${n} times. Decide with Sales whether to continue.`, { applicant_id: applicant.id }, user);
+  }
   await notifyRoles(db, ['admin'], 'applicant_activity_completed', attended ? 'Attendance logged' : 'Did Not Attend logged',
     `${activityLabel(type)} for ${applicant.applicant_code}: ${attended ? 'Attended' : `Did Not Attend (${changes.no_show_reason})`}.`, { applicant_id: applicant.id, activity_id: activity.id }, user);
   await audit(c, db, attended ? 'activity.logged_attended' : 'activity.logged_not_attended', { type: MODEL, id: activity.id }, activity, saved);
-  return ok(c, await plain(db, activity.id), attended ? 'Logged as Attended. Admin verifies it in the stage review.' : 'Logged as Did Not Attend. Reschedule or cancel it.');
+  return ok(c, await plain(db, activity.id), attended ? 'Logged as Attended and sent to Admin to verify.' : 'Logged as Did Not Attend. Reschedule or cancel it.');
 });
+
+// The applicant asked for another schedule (services/schedule/notices.ts): the assigned Sales user decides.
+for (const decision of ['approve', 'decline'] as const) {
+  activityRoutes.post(`/activities/:activity/schedule-request/${decision}`, role('sales'), async (c) => {
+    const { db } = c.get('deps');
+    const loaded = await load(c);
+    await assertAssignedSales(c, loaded.applicant);
+    await decideRequest(db, Number(loaded.id), c.get('user'), decision === 'approve', String((await readInput(c)).reason ?? '').trim());
+    await audit(c, db, `activity.schedule_request_${decision === 'approve' ? 'approved' : 'declined'}`, { type: MODEL, id: loaded.id }, null, null);
+    return ok(c, await plain(db, loaded.id), decision === 'approve' ? 'Approved. The schedule was moved and the applicant is told by email.' : 'Declined. The schedule stays and the applicant is told by email.');
+  });
+}
 
 /** Admin reviewed the proof and notes: Attended (the milestone is saved) — the second half of Done. */
 activityRoutes.post('/activities/:activity/attended', admin, async (c) => {

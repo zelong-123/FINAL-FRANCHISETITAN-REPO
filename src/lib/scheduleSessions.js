@@ -35,7 +35,7 @@ export const STATUS_COLORS = {
   merged: '#6b7488',
 };
 
-export const VENUE_OPTIONS = ['Main Office (In-person)', 'Virtual'];
+export const VENUE_OPTIONS = ['Main Office (In-person)'];
 
 export const NO_BRAND_PREFERENCE = 'Itakda muna ang brand preference ng applicant.';
 

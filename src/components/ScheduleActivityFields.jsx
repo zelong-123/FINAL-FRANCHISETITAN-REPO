@@ -222,17 +222,6 @@ export default function ScheduleWindowFields({ form, setForm, onError, smart = n
           {VENUE_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
         </select>
       </Field>
-
-      {form.venue === 'Virtual' && (
-        <Field label="Meeting link" full hint="Optional — paste the video-call link for the applicants.">
-          <input
-            type="url"
-            value={form.meeting_link}
-            placeholder="https://meet.example.com/session"
-            onChange={(event) => setForm({ ...form, meeting_link: event.target.value })}
-          />
-        </Field>
-      )}
     </>
   );
 }

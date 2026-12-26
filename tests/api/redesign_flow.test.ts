@@ -1,6 +1,6 @@
 // Redesigned flow, end to end through the API: public inquiry -> contact log -> endorse -> applicant
 // -> Orientation & Tasting log + review -> LOI & Site (site, photos, Applicant link with emailed code,
-// e-signed LOI) -> review (files must be opened) -> Agreement & Payment. Order since Dec 2026: Application
+// e-signed LOI) -> review (files must be opened) -> Franchise Agreement. Order since Dec 2026: Application
 // (form, PhilSys QR) before LOI & Site; the agreement is signed at stage 5.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -60,11 +60,13 @@ test('public form: validated, duplicate-safe, confirmation emailed', async () =>
 });
 
 test('endorse needs a logged contact; Admin creates the applicant at Orientation', async () => {
-  const early = await call('POST', `/inquiries/${inquiryId}/endorse`, { token: marketing, body: { flow: 'redesign', endorsed_to_user_id: salesUser.id } });
+  const early = await call('POST', `/inquiries/${inquiryId}/endorse`, { token: marketing, body: { flow: 'redesign' } });
   assert.equal(early.status, 422, JSON.stringify(early.json));
   const logged = await call('POST', `/inquiries/${inquiryId}/follow-ups`, { token: marketing, body: { channel: 'viber', outcome: 'reached', notes: 'Invited to the orientation; he is interested.', contacted_at: new Date(Date.now() - 3600_000).toISOString() } });
   assert.ok([200, 201].includes(logged.status), JSON.stringify(logged.json));
-  const endorsed = await call('POST', `/inquiries/${inquiryId}/endorse`, { token: marketing, body: { flow: 'redesign', endorsed_to_user_id: salesUser.id } });
+  const toSales = await call('POST', `/inquiries/${inquiryId}/endorse`, { token: marketing, body: { flow: 'redesign', endorsed_to_user_id: salesUser.id } });
+  assert.equal(toSales.status, 422, 'Marketing cannot assign a Sales user');
+  const endorsed = await call('POST', `/inquiries/${inquiryId}/endorse`, { token: marketing, body: { flow: 'redesign' } });
   assert.equal(endorsed.status, 200, JSON.stringify(endorsed.json));
   const made = await call('POST', `/inquiries/${inquiryId}/convert`, { token: admin, body: { flow: 'redesign', assigned_sales_user_id: salesUser.id } });
   assert.equal(made.status, 201, JSON.stringify(made.json));
@@ -207,12 +209,12 @@ test('LOI & Site review: Admin must open every file first', async () => {
   assert.equal((await q(`select stage from applicants where id = $1`, [applicantId]))[0].stage, 'payment');
 });
 
-test('Agreement & Payment (stage 5): the agreement is signed on its own link before the payments', async () => {
+test('Franchise Agreement (stage 5): signed on its own link; the payment is not part of the stage', async () => {
   let record = await call('GET', `/pipeline/applicants/${applicantId}`, { token: sales });
   let current = record.json.data.stages.find((s: any) => s.state === 'current');
   assert.equal(current.key, 'payment');
-  assert.equal(current.label, 'Agreement & Payment');
-  assert.deepEqual(current.items.map((i: any) => [i.key, i.done]), [['agreement', false], ['payments', current.items[1].done]]);
+  assert.equal(current.label, 'Franchise Agreement');
+  assert.deepEqual(current.items.map((i: any) => [i.key, i.done]), [['agreement', false]]);
   const { token, session } = await openLink();
   const tasks = await pub('GET', `/public/links/${token}/tasks`, undefined, session);
   assert.deepEqual(tasks.json.data.tasks.map((t: any) => t.key), ['agreement']);
@@ -247,7 +249,7 @@ test('sessions: live statuses, no automatic Did Not Attend; Sales logs after the
   const future = await mk(24, 27);
   const live = await mk(-1, 2);
   const ended = await mk(-2, -0.5);
-  const overdue = await mk(-50, -48);
+  const overdue = await mk(-200, -198);
   const list = await call('GET', '/pipeline/sessions', { token: sales });
   assert.equal(list.status, 200, JSON.stringify(list.json));
   const status = (id: number) => list.json.data.rows.find((r: any) => r.id === id)?.live_status;
@@ -271,6 +273,9 @@ test('stage 7: Admin creates the branch and sends the invite; accepting makes an
   await q(`update applicants set stage = 'activation', status = 'approved' where id = $1`, [applicantId]);
   const bySales = await call('POST', `/pipeline/applicants/${applicantId}/activate`, { token: sales });
   assert.equal(bySales.status, 403);
+  const unpaid = await call('POST', `/pipeline/applicants/${applicantId}/activate`, { token: admin, body: {} });
+  assert.match(JSON.stringify(unpaid.json.errors), /payment clearance/);
+  await q(`insert into payment_clearances (applicant_id, paid_on, or_number, state) values ($1::bigint, current_date, 'OR-' || $1::bigint, 'confirmed') on conflict do nothing`, [applicantId]);
   const sent = await call('POST', `/pipeline/applicants/${applicantId}/activate`, { token: admin, body: { redirect_to: 'http://localhost:5173/reset-password' } });
   assert.equal(sent.status, 200, JSON.stringify(sent.json));
   const [f] = await q(`select invite_sent_at, user_id from franchisees where applicant_id = $1`, [applicantId]);
@@ -327,11 +332,11 @@ test('walk-in: saved, the visit logged as the contact (no notes, no next date), 
   const made = await call('POST', '/inquiries', { token: marketing, body: { lead_name: 'Rico Walkin', first_name: 'Rico', last_name: 'Walkin', phone: '09175550999', source: 'walk_in', preferred_brand_id: brand.id } });
   assert.equal(made.status, 201, JSON.stringify(made.json));
   const id = made.json.data.id;
-  const bare = await call('POST', `/inquiries/${id}/follow-ups`, { token: marketing, body: { channel: 'in_person', outcome: 'rescheduled', notes: '', contact_log: true, next_follow_up_at: '2099-01-01T09:00:00+08:00' } });
+  const bare = await call('POST', `/inquiries/${id}/follow-ups`, { token: marketing, body: { channel: 'in_person', outcome: 'reached', notes: '', contact_log: true, next_follow_up_at: '2099-01-01T09:00:00+08:00' } });
   assert.equal(bare.status, 201, JSON.stringify(bare.json));
   const [fu] = await q(`select notes, next_follow_up_at from follow_ups where followable_type = 'inquiry' and followable_id = $1`, [id]);
   assert.equal(fu.next_follow_up_at, null, 'a contact log never stores a future follow-up');
-  const endorsed = await call('POST', `/inquiries/${id}/endorse`, { token: marketing, body: { flow: 'redesign', endorsed_to_user_id: salesUser.id } });
+  const endorsed = await call('POST', `/inquiries/${id}/endorse`, { token: marketing, body: { flow: 'redesign' } });
   assert.equal(endorsed.status, 200, JSON.stringify(endorsed.json));
   assert.equal((await q(`select status from franchise_inquiries where id = $1`, [id]))[0].status, 'endorsed');
 });

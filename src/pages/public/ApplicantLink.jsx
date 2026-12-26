@@ -1,6 +1,6 @@
 // What the applicant sees on the Applicant link (no account): a code emailed to them, then only the
 // current stage's tasks — the application form and valid ID (stage 3), the LOI (stage 4) or the franchise
-// agreement (stage 5). Works on phone and computer. Canvas: "Applicant link".
+// agreement (stage 5), or the proof of payment (its own link). Works on phone and computer. Canvas: "Applicant link".
 import React, { useCallback, useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { PublicShell } from './InquireForm';
@@ -11,6 +11,10 @@ const box = 'w-full max-w-[640px] bg-white border border-[#e1e4ee] rounded-[18px
 const input = 'min-h-[46px] px-3 rounded-[10px] border border-[#cfd4e2] bg-white text-[#161a2b] text-[15px] w-full';
 const primary = 'min-h-[48px] px-6 rounded-[12px] border-0 bg-[#4f46e5] text-white text-[15px] font-extrabold cursor-pointer disabled:opacity-50';
 const ghost = 'min-h-[44px] px-4 rounded-[12px] border border-[#cfd4e2] bg-white text-[#161a2b] text-[14px] font-bold cursor-pointer';
+const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila' }).format(new Date());
+/** The latest birthdate of somebody who is 18 today. */
+const adultMax = () => { const [y, ...rest] = today().split('-'); return [Number(y) - 18, ...rest].join('-'); };
+const stageText = (info) => (info.stage_number ? `Stage ${info.stage_number} of 7: ${info.stage_label}` : info.stage_label);
 const Err = ({ e }) => (e ? <div role="alert" className="text-[13.5px] text-[#991b1b] bg-[#fee2e2] rounded-[10px] px-3 py-2">{e}</div> : null);
 
 export default function ApplicantLink() {
@@ -36,6 +40,7 @@ export default function ApplicantLink() {
       {view === 'tasks' && <Tasks info={info} call={call} open={setView} />}
       {view === 'loi' && <SignDocument kind="loi" call={call} back={() => setView('tasks')} />}
       {view === 'agreement' && <SignDocument kind="agreement" call={call} back={() => setView('tasks')} />}
+      {view === 'clearance' && <ProofOfPayment call={call} back={() => setView('tasks')} />}
       {(view === 'form' || view === 'id') && <ApplicationForm call={call} start={view} back={() => setView('tasks')} />}
       <span className="text-[11.5px] text-[#7a8199]">Link expires {new Date(info.expires_at).toLocaleDateString('en-PH', { month: 'long', day: 'numeric', year: 'numeric' })} · Sales contact: {info.sales?.name ?? '—'}{info.sales?.phone ? ` · ${info.sales.phone}` : ''}</span>
     </PublicShell>
@@ -58,7 +63,7 @@ function CodeStep({ info, token, onVerified }) {
   return (
     <form className={box} onSubmit={verify}>
       <h1 className="m-0 text-[22px] font-extrabold">Hi {info.first_name}</h1>
-      <p className="m-0 text-[14px] text-[#5b6278]">{info.brand ? `${info.brand} franchise · ` : ''}Stage {info.stage_number} of 7: {info.stage_label}. To keep your details private, we send a 6-digit code to {info.email}.</p>
+      <p className="m-0 text-[14px] text-[#5b6278]">{info.brand ? `${info.brand} franchise · ` : ''}{stageText(info)}. To keep your details private, we send a 6-digit code to {info.email}.</p>
       <Err e={error} />
       {!sent ? <button type="button" className={primary} disabled={busy} onClick={send}>{busy ? 'Sending…' : 'Email me the code'}</button> : (
         <>
@@ -81,17 +86,18 @@ function Tasks({ info, call, open }) {
   const [sentQ, setSentQ] = useState(false);
   useEffect(() => { call('/tasks').then((r) => setData(r.data)).catch((e) => setError(e.message)); }, [call]);
   const left = data?.tasks.filter((t) => !t.done && t.by !== 'sales').length ?? 0;
-  const go = (t) => open(t.key === 'loi' ? 'loi' : t.key === 'agreement' ? 'agreement' : t.key === 'id' ? 'id' : 'form');
+  const go = (t) => open(t.key === 'clearance' ? 'clearance' : t.key === 'loi' ? 'loi' : t.key === 'agreement' ? 'agreement' : t.key === 'id' ? 'id' : 'form');
   return (
     <div className={box}>
-      <h1 className="m-0 text-[22px] font-extrabold">{left ? `Hi ${info.first_name}, ${left} thing${left > 1 ? 's' : ''} to do` : `Thank you, ${info.first_name}!`}</h1>
-      <p className="m-0 text-[14px] text-[#5b6278]">Stage {info.stage_number} of 7: {info.stage_label}.{!left && ' Everything here is done. Your Sales contact will tell you what comes next.'}</p>
+      <h1 className="m-0 text-[22px] font-extrabold">{!data || left ? `Hi ${info.first_name}${left ? `, ${left} thing${left > 1 ? 's' : ''} to do` : ''}` : `Thank you, ${info.first_name}!`}</h1>
+      <p className="m-0 text-[14px] text-[#5b6278]">{stageText(info)}.{data && !left && ' Everything here is done. Your Sales contact will tell you what comes next.'}</p>
       <Err e={error} />
+      {data?.returned && <div className="text-[14px] text-[#92400e] bg-[#fef3c7] rounded-[10px] px-3 py-2"><b>Please correct this:</b> {data.returned}</div>}
       {data?.tasks.map((t) => (
         <div key={t.key} className={`flex items-center justify-between gap-3 flex-wrap rounded-[12px] border px-[14px] py-3 ${t.done ? 'border-[#bbf7d0] bg-[#f0fdf4]' : 'border-[#c7d2fe] bg-[#eef0ff]'}`}>
           <span className="flex flex-col gap-[2px]"><b className="text-[14px]">{t.label}</b><span className="text-[12.5px] text-[#5b6278]">{t.done ? 'Done' : t.locked ? 'After the application form' : t.detail ?? 'To do'}</span></span>
           {!t.done && t.by !== 'sales' && <button type="button" className={primary} disabled={t.locked} onClick={() => go(t)}>Start</button>}
-          {t.done && t.key !== 'site' && <button type="button" className={ghost} onClick={() => go(t)}>View</button>}
+          {t.done && !['site', 'clearance'].includes(t.key) && <button type="button" className={ghost} onClick={() => go(t)}>View</button>}
         </div>
       ))}
       <details className="text-[13px]"><summary className="cursor-pointer font-semibold text-[#4f46e5]">Something is wrong, or I have a question</summary>
@@ -153,6 +159,34 @@ function SignDocument({ kind, call, back }) {
   );
 }
 
+function ProofOfPayment({ call, back }) {
+  const [form, setForm] = useState({ paid_on: '', or_number: '' });
+  const [files, setFiles] = useState([]);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const send = async () => {
+    setBusy(true); setError('');
+    const body = new FormData();
+    Object.entries(form).forEach(([k, v]) => body.set(k, v));
+    files.forEach((f) => body.append('file[]', f));
+    try { await call('/clearance', { method: 'POST', body }); back(); } catch (e) { setError(Object.values(e.errors ?? {})[0]?.[0] ?? e.message); } finally { setBusy(false); }
+  };
+  return (
+    <div className={box}>
+      <button type="button" className="self-start bg-transparent border-0 text-[#4f46e5] text-[13px] font-semibold cursor-pointer p-0" onClick={back}>← Back</button>
+      <h1 className="m-0 text-[22px] font-extrabold">Proof of payment</h1>
+      <p className="m-0 text-[14px] text-[#5b6278]">Send the receipt of your final payment. Your Sales contact checks it. No payment is made on this page.</p>
+      <L label="Date you completed the payment"><input type="date" max={today()} className={input} value={form.paid_on} onChange={(e) => setForm({ ...form, paid_on: e.target.value })} /></L>
+      <L label="OR or AR number on the receipt"><input className={input} maxLength={60} value={form.or_number} onChange={(e) => setForm({ ...form, or_number: e.target.value })} /></L>
+      <L label="Photo or PDF of the receipt (up to 3)">
+        <input type="file" multiple accept="image/png,image/jpeg,application/pdf" onChange={(e) => setFiles([...e.target.files].slice(0, 3))} />
+      </L>
+      <Err e={error} />
+      <button type="button" className={primary} disabled={busy || !form.paid_on || !form.or_number.trim() || !files.length} onClick={send}>{busy ? 'Sending…' : 'Send'}</button>
+    </div>
+  );
+}
+
 const PH_PHONE = /^09\d{9}$/;
 const L = ({ label, children }) => <label className="flex flex-col gap-[6px] text-[13px] font-semibold">{label}{children}</label>;
 function ApplicationForm({ call, start, back }) {
@@ -204,7 +238,7 @@ function Section({ k, form, call, onSave }) {
   const saveButton = (disabled = false) => <button type="button" className={primary} disabled={disabled} onClick={save}>Save and continue</button>;
   switch (k) {
     case 'personal': return (<div className="flex flex-col gap-3"><b>Personal details · {form.prefill.full_name}</b>
-      <L label="Birthdate"><input type="date" className={input} value={v.birthdate} onChange={(e) => set('birthdate', e.target.value)} /></L>
+      <L label="Birthdate"><input type="date" max={adultMax()} className={input} value={v.birthdate} onChange={(e) => set('birthdate', e.target.value)} /></L>
       <L label="Civil status"><select className={input} value={v.civil_status} onChange={(e) => set('civil_status', e.target.value)}><option value="">Choose</option>{['Single', 'Married', 'Widowed', 'Separated'].map((o) => <option key={o}>{o}</option>)}</select></L>
       <L label="Nationality"><input className={input} value={v.nationality} onChange={(e) => set('nationality', e.target.value)} /></L>
       <L label="Occupation"><input className={input} value={v.occupation} onChange={(e) => set('occupation', e.target.value)} /></L>{saveButton()}</div>);
@@ -291,7 +325,7 @@ function ValidId({ form, call, onDone }) {
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
           <select className={input} value={typed.id_type} onChange={(e) => setTyped({ ...typed, id_type: e.target.value })}>{form.options.id_types.filter((t) => !t.startsWith('PhilSys') && t !== 'ePhilID').map((t) => <option key={t}>{t}</option>)}</select>
           {[['id_number', 'ID number as printed'], ['last_name', 'Last name'], ['first_name', 'First name'], ['middle_name', 'Middle name']].map(([kk, ph]) => <input key={kk} className={input} placeholder={ph} value={typed[kk]} onChange={(e) => setTyped({ ...typed, [kk]: e.target.value })} />)}
-          <input type="date" className={input} value={typed.birthdate} onChange={(e) => setTyped({ ...typed, birthdate: e.target.value })} />
+          <input type="date" aria-label="Birthdate" max={adultMax()} className={input} value={typed.birthdate} onChange={(e) => setTyped({ ...typed, birthdate: e.target.value })} />
         </div>
       )}
       {msg && <span className="text-[13px] text-[#92400e]">{msg}</span>}

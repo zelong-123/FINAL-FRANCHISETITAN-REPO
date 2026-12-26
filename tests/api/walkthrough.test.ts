@@ -63,10 +63,11 @@ test('one applicant from inquiry to Active Franchisee — every wrong step is bl
   const inquiry = okay('create inquiry', await call('POST', '/inquiries', { token: marketing, body: lead }), 201).data;
   blocked('duplicate phone without a reason', await call('POST', '/inquiries', { token: marketing, body: { ...lead, first_name: 'Demo2' } }), 409);
   blocked('follow-up with too-short notes', await call('POST', `/inquiries/${inquiry.id}/follow-ups`, { token: marketing, body: { channel: 'call', outcome: 'reached', notes: 'ok' } }));
-  assert.equal(okay('follow-up', await call('POST', `/inquiries/${inquiry.id}/follow-ups`, { token: marketing, body: { channel: 'call', outcome: 'reached', notes: 'Sent the brochure and price list.' } }), 201).data.inquiry.status, 'contacted');
+  assert.equal(okay('follow-up', await call('POST', `/inquiries/${inquiry.id}/follow-ups`, { token: marketing, body: { channel: 'call', outcome: 'reached', notes: 'Sent the brochure and price list.' } }), 201).data.inquiry.status, 'new');
   okay('endorse', await call('POST', `/inquiries/${inquiry.id}/endorse`, { token: marketing, body: {} }));
 
   // ---- Conversion (Admin) ----
+  await pg.query(`update franchise_inquiries set email = coalesce(email, 'lead' || id || '@example.test'), email_confirmed_at = now() where id = $1`, [inquiry.id]);
   blocked('convert without a Sales user', await call('POST', `/inquiries/${inquiry.id}/convert`, { token: admin, body: {} }));
   const applicant = okay('convert', await call('POST', `/inquiries/${inquiry.id}/convert`, { token: admin, body: { assigned_sales_user_id: firstSalesUser.id } }), 201).data;
   const id = applicant.id;
@@ -100,7 +101,7 @@ test('one applicant from inquiry to Active Franchisee — every wrong step is bl
   okay('Set Schedule', await call('POST', `${path}/set-schedule`, { token: admin, body: {} }));
 
   // ---- Scheduled Activities ----
-  const book = async (type: string, title: string) => okay(`book ${type}`, await call('POST', '/activities', { token: admin, body: { applicant_id: id, activity_type: type, title, starts_at: slot(), duration_minutes: 60, venue: 'Virtual' } }), 201).data.id;
+  const book = async (type: string, title: string) => okay(`book ${type}`, await call('POST', '/activities', { token: admin, body: { applicant_id: id, activity_type: type, title, starts_at: slot(), duration_minutes: 60, venue: 'Main Office (In-person)' } }), 201).data.id;
   const orientation = await book('orientation', 'Orientation/Tasting');
   const tastingForm = (o: any = {}) => orientationForm({ brandId: brand.id, overrides: { handler_name: 'Walk Sales Two' }, ...o });
   blocked('Complete before the scheduled start', await call('POST', `/activities/${orientation}/complete`, { token: sales, form: tastingForm() }));
@@ -112,7 +113,7 @@ test('one applicant from inquiry to Active Franchisee — every wrong step is bl
   const submitted = okay('Complete Orientation/Tasting', await call('POST', `/activities/${orientation}/complete`, { token: sales, form: tastingForm({ attendance: 2 }) })).data;
   blocked('Sales verifies its own completion', await call('POST', `/activities/${orientation}/attended`, { token: sales }), 403);
   blocked('Verify before opening every file', await call('POST', `/activities/${orientation}/attended`, { token: admin }));
-  blocked('Training before Orientation/Tasting is verified', await call('POST', '/activities', { token: admin, body: { applicant_id: id, activity_type: 'training', title: 'Training', starts_at: slot(), duration_minutes: 60, venue: 'Virtual' } }));
+  blocked('Training before Orientation/Tasting is verified', await call('POST', '/activities', { token: admin, body: { applicant_id: id, activity_type: 'training', title: 'Training', starts_at: slot(), duration_minutes: 60, venue: 'Main Office (In-person)' } }));
   blocked('the retired Brand Confirmation', await call('POST', `${path}/brand-confirmation`, { token: sales, body: { final_brand_id: brand.id, confirmation_method: 'in_person', confirmed_on: '2026-11-01', notes: 'Not a step any more.' } }));
   await viewAll(call, admin, orientation, submitted.proof_documents);
   okay('Verify Orientation/Tasting', await call('POST', `/activities/${orientation}/attended`, { token: admin }));

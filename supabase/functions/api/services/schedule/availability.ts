@@ -5,7 +5,7 @@
 import type { Db, Row } from '../../lib/db.ts';
 import { activityLabel } from '../pipeline.ts';
 import {
-  brandReasons, capacityReason, evaluate, facilityReason, handlerAvailabilityReasons, isLive, liveSessions, SESSION_RELATIONS,
+  brandReasons, capacityReason, evaluate, facilityReason, handlerAvailabilityReasons, heldSeats, isLive, liveSessions, SESSION_RELATIONS,
 } from './conflict.ts';
 import {
   addMinutes, atLocal, capacityOf, DEFAULT_DURATION, formatRange, iso8601, isoDay, localDay, monthDay, occupancyLabel, scheduleWindow, endByReason, weekdayMonthDay,
@@ -84,6 +84,8 @@ export async function availability(db: Db, applicant: Row | null, type: string, 
   const own = handlerId === null ? [] : await db.query(
     `select s.id, s.start_at, s.end_at, s.status, s.max_capacity, s.activity_type,
        (select count(*)::int from schedule_session_participants p where p.session_id = s.id and p.attendance_status not in ('cancelled', 'removed')) as taken,
+       (select coalesce(jsonb_agg(jsonb_build_object('name', a.full_name, 'brand', (select b.name from brands b where b.id = a.preferred_brand_id), 'no_show', p.attendance_status = 'no_show') order by a.full_name), '[]'::jsonb)
+          from schedule_session_participants p join applicants a on a.id = p.applicant_id where p.session_id = s.id and p.attendance_status not in ('cancelled', 'removed')) as people,
        (select count(*)::int from schedule_session_participants p where p.session_id = s.id and p.attendance_status = 'no_show') as no_shows
      from schedule_sessions s where s.handler_id = $1 and s.activity_type = $2 and s.status in ('pending', 'confirmed', 'completed') and s.start_at >= $3 and s.start_at < $4
      order by s.start_at`,
@@ -97,6 +99,7 @@ export async function availability(db: Db, applicant: Row | null, type: string, 
     // The session being adjusted is ignored everywhere, including its dot: its own day stays free.
     const mine = own.filter((s) => !ignore.includes(Number(s.id)) && localDay(new Date(s.start_at)) === day).map((s) => ({
       id: s.id, start_at: iso8601(s.start_at), end_at: iso8601(s.end_at), status: s.status, time: formatRange(new Date(s.start_at), new Date(s.end_at)),
+      people: s.people, status_label: STATUS_LABEL[s.status] ?? s.status,
       occupancy: occupancyLabel(Number(s.taken), capacityOf(s)),
       no_show_count: Number(s.no_shows ?? 0), did_not_attend: Number(s.no_shows ?? 0) > 0,
     }));
@@ -154,7 +157,7 @@ export async function joinableSessions(db: Db, applicant: Row, type: string, act
   );
   const sessions: Row[] = [];
   for (const s of rows) {
-    const taken = (s.active_participants ?? []).length;
+    const taken = (s.active_participants ?? []).length + await heldSeats(db, s.id);
     const capacity = capacityOf(s);
     let reason: string | null = null;
     if (!isLive(s)) reason = `This session is ${STATUS_LABEL[s.status] ?? s.status}.`;

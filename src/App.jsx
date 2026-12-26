@@ -12,7 +12,6 @@ import { BRANCH_LOGIN_PATH, IS_BRANCH_PORTAL, IS_STAFF_PORTAL, WRONG_PORTAL_MESS
 import { ChatProvider } from './context/ChatContext';
 import AppShell from './layout/AppShell';
 import Dashboard from './pages/Dashboard';
-import Inquiries from './pages/Inquiries';
 import InquiryHistory from './pages/InquiryHistory';
 import Applicants from './pages/Applicants';
 import PipelineApplicants from './pages/PipelineApplicants';
@@ -21,6 +20,7 @@ import ApplicationDetailPage from './pages/ApplicationDetailPage';
 import InquiriesBoard from './pages/InquiriesBoard';
 import InquireForm, { InquireConfirm } from './pages/public/InquireForm';
 import ApplicantLink from './pages/public/ApplicantLink';
+import MySchedule from './pages/public/MySchedule';
 import Activities from './pages/Activities';
 import SessionsBoard from './pages/SessionsBoard';
 import Users from './pages/Users';
@@ -116,6 +116,7 @@ export default function App() {
             <Route path="/inquire" element={<InquireForm />} />
             <Route path="/inquire/confirm/:token" element={<InquireConfirm />} />
             <Route path="/link/:token" element={<ApplicantLink />} />
+            <Route path="/my-schedule/:token" element={<MySchedule />} />
             {!IS_STAFF_PORTAL && (
               <>
                 <Route path="/branch-login" element={<BranchLogin />} />
@@ -140,7 +141,7 @@ export default function App() {
                   <Route element={<RouteGuard path="/sales-dashboard" />}><Route path="/sales-dashboard" element={<Dashboard />} /></Route>
                   <Route element={<RouteGuard path="/logistics-dashboard" />}><Route path="/logistics-dashboard" element={<Dashboard />} /></Route>
                   <Route element={<RouteGuard path="/franchisee-dashboard" />}><Route path="/franchisee-dashboard" element={<Dashboard />} /></Route>
-                  <Route element={<RouteGuard path="/inquiries" />}><Route path="/inquiries" element={<InquiriesBoard />} /><Route path="/inquiries/older" element={<Inquiries />} /><Route path="/marketing-inquiries" element={<Navigate to="/inquiries" replace />} /></Route>
+                  <Route element={<RouteGuard path="/inquiries" />}><Route path="/inquiries" element={<InquiriesBoard />} /><Route path="/inquiries/older" element={<Navigate to="/inquiries" replace />} /><Route path="/marketing-inquiries" element={<Navigate to="/inquiries" replace />} /></Route>
                   <Route element={<RouteGuard path="/applicants" />}><Route path="/applicants" element={<StaffOr staff={<PipelineApplicants />} other={<Applicants />} />} /><Route path="/applicants/older" element={<Applicants />} /><Route path="/applicants/:id" element={<ApplicantRecord />} /><Route path="/applicants/:id/detail" element={<ApplicationDetailPage />} /></Route>
                   <Route element={<RouteGuard path="/activities" />}><Route path="/activities" element={<StaffOr staff={<SessionsBoard />} other={<Activities />} />} /><Route path="/activities/older" element={<Activities />} /></Route>
                   <Route element={<RouteGuard path="/schedule" />}><Route path="/schedule" element={<ScheduleRedirect />} /></Route>

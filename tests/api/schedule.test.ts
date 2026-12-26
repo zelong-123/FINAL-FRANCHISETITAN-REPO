@@ -88,7 +88,7 @@ test('H1 applicant twice and H2 the same Sales user needs a 1-hour gap, with sug
   const a = await schedulable();
   const b = await schedulable();
   const start = slot(12, '10:00');
-  await call('POST', '/schedule-sessions', { token: admin, body: session([a], start, { handler_id: salesUser.id, venue: 'Virtual' }) });
+  await call('POST', '/schedule-sessions', { token: admin, body: session([a], start, { handler_id: salesUser.id, venue: 'Main Office (In-person)' }) });
   const same = await call('POST', '/schedule-sessions/evaluate', { token: admin, body: session([b], start, { handler_id: salesUser.id }) });
   assert.equal(same.json.data.status, 'blocked', 'the same Sales user never has two overlapping sessions');
   assert.match(same.json.data.reasons.join(), /already has Orientation\/Tasting 10:00–11:00 AM on [A-Z][a-z]{2} \d{1,2}\. Next free start: 12:00 PM \(1-hour gap\)\./);
@@ -136,10 +136,10 @@ test('H7 the handler is the assigned Sales user; different Sales users may overl
 
   // Activities API: the handler defaults to the assigned Sales user; another handler is refused.
   const viaActivity = await schedulable();
-  const wrongHandler = await call('POST', '/activities', { token: admin, body: { applicant_id: viaActivity, activity_type: 'orientation', title: 'Orientation/Tasting', starts_at: slot(18, '09:00'), duration_minutes: 60, venue: 'Virtual', assigned_to_user_id: otherUser.id } });
+  const wrongHandler = await call('POST', '/activities', { token: admin, body: { applicant_id: viaActivity, activity_type: 'orientation', title: 'Orientation/Tasting', starts_at: slot(18, '09:00'), duration_minutes: 60, venue: 'Main Office (In-person)', assigned_to_user_id: otherUser.id } });
   assert.equal(wrongHandler.status, 422);
   assert.match(JSON.stringify(wrongHandler.json), /assigned to another Sales user/);
-  const defaulted = await call('POST', '/activities', { token: admin, body: { applicant_id: viaActivity, activity_type: 'orientation', title: 'Orientation/Tasting', starts_at: slot(18, '09:00'), duration_minutes: 60, venue: 'Virtual' } });
+  const defaulted = await call('POST', '/activities', { token: admin, body: { applicant_id: viaActivity, activity_type: 'orientation', title: 'Orientation/Tasting', starts_at: slot(18, '09:00'), duration_minutes: 60, venue: 'Main Office (In-person)' } });
   assert.equal(defaulted.status, 201, JSON.stringify(defaulted.json));
   assert.equal(Number(defaulted.json.data.assigned_to_user_id), salesUser.id);
 });
@@ -165,16 +165,16 @@ test('H6 brand match and H5 capacity (Orientation/Tasting 5)', async () => {
   assert.notEqual(sixth.json.data.status, 'mergeable', 'a full session takes no one');
 });
 
-test('Sales sessions wait for Admin; merge, confirm, cancel and Set Again', async () => {
+test('Sales sessions are official at once; merge, confirm, cancel and Set Again', async () => {
   const a = await schedulable();
   const b = await schedulable();
   const start = slot(14, '09:00');
-  const first = (await call('POST', '/schedule-sessions', { token: admin, body: session([a], start, { handler_id: salesUser.id, venue: 'Virtual' }) })).json.data.session;
+  const first = (await call('POST', '/schedule-sessions', { token: admin, body: session([a], start, { handler_id: salesUser.id, venue: 'Main Office (In-person)' }) })).json.data.session;
   const pending = await call('POST', '/schedule-sessions', { token: sales, body: session([b], slot(14, '11:00'), { handler_id: salesUser.id, venue: 'Main Office (In-person)' }) });
   assert.equal(pending.status, 201, JSON.stringify(pending.json));
   const second = pending.json.data.session;
-  assert.equal(second.status, 'pending');
-  assert.equal((await q(`select approval_status from activity_schedules where applicant_id = $1`, [b]))[0].approval_status, 'pending_admin');
+  assert.equal(second.status, 'confirmed', 'the assigned Sales user sets the schedule');
+  assert.equal((await q(`select approval_status from activity_schedules where applicant_id = $1`, [b]))[0].approval_status, 'immediate');
 
   assert.equal((await call('POST', `/schedule-sessions/${second.id}/merge`, { token: sales, body: { target_session_id: first.id } })).status, 403);
   const drag = await call('POST', `/schedule-sessions/${second.id}/evaluate-drag`, { token: admin, body: { from: slot(14, '00:00'), to: slot(14, '23:00') } });
@@ -208,13 +208,13 @@ test('Sales sessions wait for Admin; merge, confirm, cancel and Set Again', asyn
   assert.equal((await q(`select live_key from activity_schedules where applicant_id = $1`, [b]))[0].live_key, null, 'a cancelled row gives up its slot');
 });
 
-test('Activities API: Sales booking waits for approval, the Complete and Attended halves, and order', async () => {
+test('Activities API: a Sales booking is official at once, the Complete and Attended halves, and order', async () => {
   const id = await schedulable();
-  const body = (hour: string, days = 15) => ({ applicant_id: id, activity_type: 'orientation', title: 'Orientation/Tasting', starts_at: slot(days, hour), duration_minutes: 60, venue: 'Virtual' });
+  const body = (hour: string, days = 15) => ({ applicant_id: id, activity_type: 'orientation', title: 'Orientation/Tasting', starts_at: slot(days, hour), duration_minutes: 60, venue: 'Main Office (In-person)' });
   const created = await call('POST', '/activities', { token: sales, body: body('09:00') });
   assert.equal(created.status, 201, JSON.stringify(created.json));
   const activity = created.json.data;
-  assert.equal(activity.approval_status, 'pending_admin');
+  assert.equal(activity.approval_status, 'immediate');
   assert.equal(activity.applicant.id, id);
   assert.equal((await q(`select count(*)::int c from schedule_session_participants where activity_schedule_id = $1`, [activity.id]))[0].c, 1, 'an activity write becomes a session seat');
 
@@ -223,19 +223,13 @@ test('Activities API: Sales booking waits for approval, the Complete and Attende
   const skip = await call('POST', '/activities', { token: admin, body: { ...body('13:00'), activity_type: 'training', title: 'Training' } });
   assert.match(skip.json.errors.activity_type[0], /comes after Orientation\/Tasting/);
 
-  assert.match((await call('POST', `/activities/${activity.id}/complete`, { token: sales, body: { result_notes: 'x', confirm_early: true } })).json.errors.status[0], /cannot be completed until it is approved/);
   assert.equal((await call('POST', `/activities/${activity.id}/approve`, { token: sales })).status, 403);
 
-  // A Sales adjustment is only a proposal until Admin approves it.
-  await call('POST', `/activities/${activity.id}/approve`, { token: admin });
+  // Sales moves its own booking without an approval.
   const adjust = await call('PUT', `/activities/${activity.id}`, { token: sales, body: { starts_at: slot(15, '11:00'), duration_minutes: 60 } });
   assert.equal(adjust.status, 200, JSON.stringify(adjust.json));
-  assert.equal(adjust.json.data.approval_status, 'pending_admin');
-  assert.equal(new Date(adjust.json.data.starts_at).getTime(), new Date(slot(15, '09:00')).getTime(), 'the time holds until approved');
-  await call('POST', `/activities/${activity.id}/reject`, { token: admin });
-  const reverted = await call('GET', `/activities/${activity.id}`, { token: admin });
-  assert.equal(reverted.json.data.approval_status, 'immediate', 'a rejected adjustment keeps the approved schedule');
-  assert.equal((await call('GET', `/activities/grouped?applicant_id=${id}&include_completed=1`, { token: admin })).json.data[0].activities.some((x: any) => x.approval_status === 'rejected'), true);
+  assert.equal(adjust.json.data.approval_status, 'immediate');
+  assert.equal(new Date(adjust.json.data.starts_at).getTime(), new Date(slot(15, '11:00')).getTime());
 
   // An unassigned applicant blocks every Sales action until Admin assigns a Sales user.
   await q(`update applicants set assigned_sales_user_id = null where id = $1`, [id]);
@@ -304,7 +298,7 @@ test('summary: counts by status and activity for a range; Sales sees only its ow
   const all = await call('GET', `/schedule-sessions/summary?${range}`, { token: admin });
   assert.equal(all.status, 200, JSON.stringify(all.json));
   assert.ok(all.json.data.status_counts.confirmed >= 1, 'Admin session is confirmed');
-  assert.ok(all.json.data.status_counts.pending >= 1, 'the other Sales user session waits as pending');
+  assert.ok(all.json.data.status_counts.confirmed >= 2, 'the other Sales user session is official too');
   assert.equal(all.json.data.activity_counts.orientation >= 2, true);
   assert.equal(all.json.data.status_counts.rescheduled !== undefined && all.json.data.status_counts.merged !== undefined, true, 'every stored status is listed, even at zero');
 

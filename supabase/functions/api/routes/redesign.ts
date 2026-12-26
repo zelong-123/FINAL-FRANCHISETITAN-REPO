@@ -18,10 +18,12 @@ import { followUpSettings } from '../services/followUp.ts';
 import { readLocation, formatLocation, branchNameFromSite } from '../services/psgc.ts';
 import { inviteAccount, inviteDelivery } from '../services/accounts.ts';
 import {
-  checklist, enterStage, latestActivity, latestSigned, REVIEWED_STAGES, sessionActions, sessionStatus, reviewFiles, reviewStage, SITE_PHOTOS, SITE_TYPES, siteState, STAGE_INFO, STAGES,
-  stageOf, submissionOf, submitStage, unopened, waitingOn, type Stage,
+  checklist, enterStage, assertNotInReview, isLateLog, latestActivity, latestSigned, loiOutdated, preload, REVIEWED_STAGES, sessionActions, sessionStatus, reviewFiles, reviewStage, SITE_PHOTOS, SITE_TYPES, siteState, STAGE_INFO, STAGES,
+  stageOf, submissionOf, submitStage, unopened, waitingOn, type Preload, type Stage,
 } from '../services/redesign/stages.ts';
-import { KIND_LABEL, preview, storeSigned } from '../services/redesign/documents.ts';
+import { logEvent } from '../services/applicantStage.ts';
+import { CLEARANCE_STAGES, clearanceOf, clearanceProofs, decideClearance, saveClearance } from '../services/redesign/clearance.ts';
+import { checkSignature, KIND_LABEL, preview, storeSigned } from '../services/redesign/documents.ts';
 import { maskEmail, newToken, sendEmail } from '../services/redesign/mailer.ts';
 
 export const redesignRoutes = new Hono<AppEnv>();
@@ -39,32 +41,29 @@ const editable = (a: Row) => {
 };
 const daysSince = (d: unknown) => (d ? Math.max(0, Math.floor((Date.now() - new Date(d as string).getTime()) / 86_400_000)) : 0);
 
-/** Each applicant's summary takes a few small queries; run them a few at a time (the pool has 4 connections)
- * instead of one after another, so the list loads in a fraction of the time. */
-const SUMMARY_CONCURRENCY = 4;
-async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
-  const out: R[] = new Array(items.length);
-  let next = 0;
-  const worker = async () => { while (next < items.length) { const i = next++; out[i] = await fn(items[i]); } };
-  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
-  return out;
+/** Many applicants at once: everything their rows need is loaded first in a handful of queries. */
+async function summaries(db: Db, rows: Row[], thresholds: Row): Promise<Row[]> {
+  if (!rows.length) return [];
+  const pre = await preload(db, rows);
+  return Promise.all(rows.map((a) => summary(db, a, thresholds, pre)));
 }
 
-/** The row shown in the list and the side panel. */
-async function summary(db: Db, a: Row, thresholds: Row): Promise<Row> {
+/** The row shown in the list and the side panel. Overdue and Stalled count the days in the current
+ * stage; a contact logged in that stage starts the count again (services/followUp.ts, same clock). */
+async function summary(db: Db, a: Row, thresholds: Row, pre?: Preload): Promise<Row> {
   const stage = stageOf(a);
-  const items = await checklist(db, a, stage);
-  const wait = await waitingOn(db, a, items);
-  const [last] = await db.query(`select max(contacted_at) as at from follow_ups where followable_type = 'applicant' and followable_id = $1`, [a.id]);
-  const lastUpdate = last?.at ?? a.stage_entered_at ?? a.created_at;
-  const idle = daysSince(lastUpdate);
-  const flag = ['active', 'activation'].includes(stage) || a.archived_at ? null
+  const items = await checklist(db, a, stage, pre);
+  const wait = await waitingOn(db, a, items, pre);
+  const contact = pre ? pre.contact.get(Number(a.id)) : (await db.query(`select max(contacted_at) as at from follow_ups where followable_type = 'applicant' and followable_id = $1`, [a.id]))[0]?.at;
+  const entered = a.stage_entered_at ?? a.created_at;
+  const idle = Math.min(daysSince(entered), contact ? daysSince(contact) : Infinity);
+  const flag = stage === 'active' || a.archived_at ? null
     : idle >= thresholds.stalled_days ? 'Stalled' : idle >= thresholds.overdue_days ? 'Overdue' : null;
-  const sub = REVIEWED_STAGES.includes(stage) ? await submissionOf(db, a.id, stage) : null;
+  const sub = REVIEWED_STAGES.includes(stage) ? await submissionOf(db, a.id, stage, pre) : null;
   return {
     id: a.id, code: a.applicant_code, name: a.full_name, email: a.email, phone: a.phone, brand: a.brand_name ?? null, brand_id: a.preferred_brand_id,
     sales: a.sales_name ?? null, sales_id: a.assigned_sales_user_id, stage, stage_label: STAGE_INFO[stage].label, stage_short: STAGE_INFO[stage].short,
-    stage_number: STAGE_INFO[stage].number, stage_index: STAGES.indexOf(stage), days_in_stage: daysSince(a.stage_entered_at ?? a.created_at),
+    stage_number: STAGE_INFO[stage].number, stage_index: STAGES.indexOf(stage), days_in_stage: daysSince(entered), days_as_applicant: daysSince(a.created_at),
     waiting_on: wait.who, next_action: wait.next, flag, idle_days: idle, submission: sub ? { state: sub.state, remarks: sub.remarks } : null,
     checklist: items, closed: Boolean(a.archived_at) || a.status === 'rejected',
   };
@@ -84,7 +83,7 @@ redesignRoutes.get('/pipeline/applicants', staff, async (c) => {
   if (q.q) { params.push(`%${String(q.q).trim()}%`); where.push(`(a.full_name ilike $${params.length} or a.applicant_code ilike $${params.length} or a.email ilike $${params.length} or a.phone ilike $${params.length})`); }
   const rows = await db.query(`${LIST_SQL} where ${where.join(' and ')} order by a.stage_entered_at asc nulls last, a.id`, params);
   const thresholds = await followUpSettings(db);
-  const all = await mapLimit(rows, SUMMARY_CONCURRENCY, (a) => summary(db, a, thresholds));
+  const all = await summaries(db, rows, thresholds);
   // Active franchisees live in the Franchisees view; "All" is everyone still in the pipeline.
   const counts: Row = { all: all.filter((r) => r.stage !== 'active').length };
   for (const s of STAGES) counts[s] = all.filter((r) => r.stage === s).length;
@@ -95,8 +94,9 @@ redesignRoutes.get('/pipeline/applicants', staff, async (c) => {
      from activity_schedules where (starts_at at time zone 'Asia/Manila')::date = $1::date and status in ('pending', 'confirmed') ${roleName(c) === 'sales' ? 'and assigned_to_user_id = $2' : ''}`,
     roleName(c) === 'sales' ? [today, c.get('user').id] : [today],
   );
+  // `everything=1` (Applicant monitoring): every row, so the page switches its stage tabs by itself.
   let list = all;
-  list = q.stage && q.stage !== 'all' ? list.filter((r) => r.stage === q.stage) : list.filter((r) => r.stage !== 'active');
+  if (!q.everything) list = q.stage && q.stage !== 'all' ? list.filter((r) => r.stage === q.stage) : list.filter((r) => r.stage !== 'active');
   if (q.waiting) list = list.filter((r) => (r.waiting_on ?? '').toLowerCase() === String(q.waiting).toLowerCase());
   if (q.flag) list = list.filter((r) => (r.flag ?? '').toLowerCase() === String(q.flag).toLowerCase());
   if (q.queue === 'me') list = list.filter((r) => r.waiting_on === me);
@@ -115,9 +115,9 @@ const describeLocked: Record<string, string[]> = {
   orientation: ['Orientation & Tasting booked in Scheduling', 'Attendance and chosen brand logged by Sales'],
   application: ['Application form filled in and e-signed by the applicant', 'One valid ID (PhilSys QR read automatically)'],
   loi_site: ['Signed Letter of Intent (e-sign link or paper copy)', 'Proposed site: PSGC address, type, floor area, 4 photos'],
-  payment: ['Franchise agreement e-signed by the applicant', 'Each required payment recorded with OR/AR or reference number and receipt, verified by Admin'],
+  payment: ['Franchise agreement e-signed by the applicant, then signed for Franchise Titan'],
   training: ['Crew training booked, attended and logged'],
-  activation: ['Branch created from the approved site', 'Franchisee invite accepted'],
+  activation: ['Payment clearance confirmed by Admin', 'Branch created from the approved site', 'Franchisee invite accepted'],
 };
 
 redesignRoutes.get('/pipeline/applicants/:applicant', staff, async (c) => {
@@ -141,7 +141,7 @@ redesignRoutes.get('/pipeline/applicants/:applicant', staff, async (c) => {
     });
   }
   const signed = await db.query(
-    `select id, kind, version, signer_name, signed_at, method, reference, otp_contact, signer_device, document_id,
+    `select id, kind, version, signer_name, signed_at, method, reference, otp_contact, signer_device, document_id, (select k.signed_at from agreement_countersigns k where k.signed_document_id = d.id) as countersigned_at,
        exists (select 1 from signed_document_views v where v.signed_document_id = d.id and v.user_id = $2) as opened_by_me
      from signed_documents d where applicant_id = $1 order by kind, version desc`, [a.id, c.get('user').id],
   );
@@ -180,13 +180,42 @@ redesignRoutes.get('/pipeline/applicants/:applicant', staff, async (c) => {
     inquiry: inquiry ? { ...inquiry, preferred_text: inquiry.no_preferred_location ? 'No location yet' : formatLocation(inquiry.preferred_location), contacts: inquiryContacts } : null, stages, signed,
     site: { ...(a.site ?? {}), photo_ids: a.site?.photos ?? {}, text: site.text, complete: site.complete, missing: site.missing, min_area: site.min, slots: SITE_PHOTOS, types: SITE_TYPES,
       photos: site.photos.map((p) => ({ ...p, opened_by_me: seen.some((s) => Number(s.document_id) === Number(p.id)) })),
-      nearby: await nearbyBranches(db, a) },
+      nearby: await nearbyBranches(db, a), same_site: await sameSite(db, a) },
+    clearance: CLEARANCE_STAGES.includes(current) || current === 'active' ? await clearanceView(c, a) : null, loi_outdated: loiOutdated(a), missed_sessions: await missedSessions(db, a.id),
     links, application: form ? { data: form.data, submitted_at: form.submitted_at, updated_at: form.updated_at } : null, valid_id: validId ?? null,
     follow_ups: followUps, history, franchisee: franchisee ?? null, branch: branch ?? null,
     branch_preview: { name: branchNameFromSite(a.brand_name, a.site?.location), address: site.text },
     review: { files: files.documents.length + files.signed.length, unopened: roleName(c) === 'admin' ? await unopened(db, a, current, Number(c.get('user').id)) : null },
   });
 });
+
+/** Sessions logged Did Not Attend, per activity: two or more is a pattern worth a talk. */
+const missedSessions = async (db: Db, applicantId: number): Promise<Row> => Object.fromEntries((await db.query(
+  `select activity_type, count(*)::int as n from activity_schedules where applicant_id = $1 and status = 'no_show' group by activity_type`, [applicantId])).map((r) => [r.activity_type, r.n]));
+
+async function clearanceView(c: Context<AppEnv>, a: Row): Promise<Row> {
+  const { db } = c.get('deps');
+  const state = await clearanceOf(db, a.id);
+  const proofs = await clearanceProofs(db, a.id);
+  const seen = proofs.length ? await db.query(`select document_id from activity_document_views where user_id = $1 and document_id = any($2::bigint[])`, [c.get('user').id, `{${proofs.map((p) => p.id).join(',')}}`]) : [];
+  return { ...state, files: proofs.map((p) => ({ ...p, opened_by_me: seen.some((s) => Number(s.document_id) === Number(p.id)) })) };
+}
+
+const plainText = (v: unknown) => String(v ?? '').toLowerCase().replace(/[^a-z0-9ñ]+/g, ' ').trim();
+/** Other open applicants (any brand) and branches at the same address: same barangay, same street text. */
+async function sameSite(db: Db, a: Row): Promise<Row[]> {
+  const loc = a.site?.location;
+  const street = plainText(loc?.street);
+  if (!loc?.city_code || !loc?.barangay || !street) return [];
+  const here = (l: Row | null) => plainText(l?.barangay) === plainText(loc.barangay) && plainText(l?.street) === street;
+  const others = await db.query(
+    `select a.applicant_code as code, a.site -> 'location' as location, (select name from brands b where b.id = a.preferred_brand_id) as brand from applicants a
+     where a.id <> $1 and a.archived_at is null and a.status <> 'rejected' and coalesce(a.stage, '') <> 'active' and a.site -> 'location' ->> 'city_code' = $2`, [a.id, loc.city_code]);
+  const branches = await db.query(
+    `select l.name, l.location, (select name from brands b where b.id = l.brand_id) as brand from franchise_locations l
+     where l.archived_at is null and l.is_active and coalesce(l.applicant_id, 0) <> $1 and l.location ->> 'city_code' = $2`, [a.id, loc.city_code]);
+  return [...others.filter((r) => here(r.location)).map((r) => ({ kind: 'applicant', name: r.code, brand: r.brand })), ...branches.filter((r) => here(r.location)).map((r) => ({ kind: 'branch', name: r.name, brand: r.brand }))];
+}
 
 /** Same-brand branches in the site's barangay and city (from the PSGC codes, not by distance). */
 async function nearbyBranches(db: Db, a: Row): Promise<Row | null> {
@@ -254,6 +283,7 @@ redesignRoutes.post('/pipeline/applicants/:applicant/site/photos/:slot', staff, 
   if (stageOf(a) !== 'loi_site') fail('stage', 'Site photos are added at the LOI & Site stage.');
   const slot = c.req.param('slot');
   if (!SITE_PHOTOS.some((p) => p.key === slot)) fail('slot', 'Unknown photo slot.');
+  await assertNotInReview(db, a, 'loi_site');
   const input = await readInput(c);
   const doc = await storeUpload(c, db, a, input.file, 'site_photo', false);
   const site: Row = { ...(a.site ?? {}), photos: { ...(a.site?.photos ?? {}), [slot]: doc.id } };
@@ -267,9 +297,13 @@ redesignRoutes.post('/pipeline/applicants/:applicant/loi/paper', staff, async (c
   editable(a);
   await assertAssignedSales(c, a);
   if (stageOf(a) !== 'loi_site') fail('stage', 'The LOI is added at the LOI & Site stage.');
+  await assertNotInReview(db, a, 'loi_site');
+  const address = formatLocation(a.site?.location);
+  if (!address) fail('location', 'Fill in the proposed site first: the LOI names it.');
   const input = await readInput(c);
   const doc = await storeUpload(c, db, a, input.file, 'loi_paper', true);
   const signed = await storeSigned(db, a, 'loi', '', { method: 'paper', document_id: doc.id, signer_name: a.full_name, reference: `LOI-${a.applicant_code ?? a.id}-paper` });
+  await db.query(`update applicants set site = coalesce(site, '{}'::jsonb) || $2::jsonb where id = $1`, [a.id, JSON.stringify({ loi_address: address })]);
   await audit(c, db, 'applicant.loi_paper_uploaded', { type: APPLICANT_MODEL, id: a.id }, null, { signed_document_id: signed.id, document_id: doc.id });
   return ok(c, signed, 'Signed LOI uploaded.');
 });
@@ -280,9 +314,23 @@ redesignRoutes.post('/pipeline/applicants/:applicant/links', staff, async (c) =>
   const a = await loadApplicant(c);
   editable(a);
   await assertAssignedSales(c, a);
-  const stage = stageOf(a);
-  if (!['application', 'loi_site', 'payment'].includes(stage)) fail('stage', 'Applicant links are for the Application, LOI & Site, and Agreement & Payment stages.');
-  if (stage === 'payment' && (await latestSigned(db, a.id, 'agreement'))) fail('stage', 'The franchise agreement is already signed.');
+  const body = await readInput(c);
+  const current = stageOf(a);
+  // `kind: clearance`: the applicant sends the proof of payment; possible from the signed agreement until the branch account.
+  const stage = (body.kind === 'clearance' ? 'clearance' : current) as 'application' | 'loi_site' | 'payment' | 'clearance';
+  let returned: string | null = null;
+  if (stage === 'clearance') {
+    if (!CLEARANCE_STAGES.includes(current) || (current === 'payment' && !(await latestSigned(db, a.id, 'agreement')))) fail('stage', 'The proof of payment is asked for after the franchise agreement is signed.');
+    const pay = await clearanceOf(db, a.id);
+    if (pay.done || pay.state === 'submitted') fail('stage', 'The payment clearance is already submitted.');
+  } else {
+    if (!['application', 'loi_site', 'payment'].includes(stage)) fail('stage', 'Applicant links are for the Application, LOI & Site, and Franchise Agreement stages.');
+    await assertNotInReview(db, a, stage);
+    const sub = await submissionOf(db, a.id, stage);
+    returned = sub?.state === 'returned' ? sub.remarks : null;
+    if (stage === 'payment' && !returned && (await latestSigned(db, a.id, 'agreement'))) fail('stage', 'The franchise agreement is already signed.');
+    if (stage === 'loi_site' && !formatLocation(a.site?.location)) fail('location', 'Fill in the proposed site first: the LOI names it.');
+  }
   if (!a.email) fail('email', 'The applicant has no email. Add it to the applicant first.');
   const [settings] = await db.query(`select link_expiry_days from pipeline_settings where id = 1`);
   const days = Number(settings?.link_expiry_days ?? 7);
@@ -291,13 +339,13 @@ redesignRoutes.post('/pipeline/applicants/:applicant/links', staff, async (c) =>
   const expires = new Date(Date.now() + days * 86_400_000);
   await db.query(`insert into applicant_links (applicant_id, stage, link_hash, email, expires_at, created_by_user_id) values ($1, $2, $3, $4, $5, $6)`,
     [a.id, stage, hash, a.email, expires, c.get('user').id]);
-  const origin = String((await readInput(c)).origin ?? c.req.header('origin') ?? '').replace(/\/+$/, '');
+  const origin = String(body.origin ?? c.req.header('origin') ?? '').replace(/\/+$/, '');
   const url = `${origin}/link/${token}`;
-  const what = { loi_site: 'sign your Letter of Intent', application: 'fill in your application form and add your valid ID', payment: 'sign your franchise agreement' }[stage as 'loi_site' | 'application' | 'payment'];
+  const what = { loi_site: 'sign your Letter of Intent', application: 'fill in your application form and add your valid ID', payment: 'sign your franchise agreement', clearance: 'send your proof of payment' }[stage];
   await sendEmail(db, {
     to: a.email, kind: 'applicant_link', related_type: 'applicant', related_id: a.id,
-    subject: `Franchise Titan: ${{ loi_site: 'sign your Letter of Intent', application: 'your application form', payment: 'sign your franchise agreement' }[stage as 'loi_site' | 'application' | 'payment']}`,
-    body: `Hi ${a.full_name},\n\nPlease open this private link to ${what}:\n${url}\n\nWhen you open it we email you a 6-digit code. The link expires on ${expires.toDateString()}.\nNo account or password is needed.\n\nFranchise Titan`,
+    subject: `Franchise Titan: ${{ loi_site: 'sign your Letter of Intent', application: 'your application form', payment: 'sign your franchise agreement', clearance: 'send your proof of payment' }[stage]}`,
+    body: `Hi ${a.full_name},\n\nPlease open this private link to ${what}:\n${url}\n${returned ? `\nPlease correct this first: ${returned}\n` : ''}\nWhen you open it we email you a 6-digit code. The link expires on ${expires.toDateString()}.\nNo account or password is needed.\n\nFranchise Titan`,
   });
   await audit(c, db, 'applicant.link_sent', { type: APPLICANT_MODEL, id: a.id }, null, { stage, email: a.email, expires_at: expires.toISOString() });
   return ok(c, { url, expires_at: expires, email: maskEmail(a.email) }, `Link emailed to ${a.email}. You can also send it by Viber.`);
@@ -312,8 +360,52 @@ redesignRoutes.get('/pipeline/applicants/:applicant/signed/:signed', staff, asyn
   if (roleName(c) === 'admin') {
     await db.query(`insert into signed_document_views (signed_document_id, user_id) values ($1, $2) on conflict do nothing`, [d.id, c.get('user').id]);
   }
-  return ok(c, { ...d, title: KIND_LABEL[d.kind], applicant_name: a.full_name, applicant_code: a.applicant_code });
+  const [countersign] = await db.query(`select signer_name, signature_png, signed_at from agreement_countersigns where signed_document_id = $1`, [d.id]);
+  return ok(c, { ...d, countersign: countersign ?? null, title: KIND_LABEL[d.kind], applicant_name: a.full_name, applicant_code: a.applicant_code });
 });
+
+/** Admin signs the applicant's signed agreement for Franchise Titan; needed before stage 5 is approved. */
+redesignRoutes.post('/pipeline/applicants/:applicant/countersign', admin, async (c) => {
+  const { db } = c.get('deps');
+  const a = await loadApplicant(c);
+  editable(a);
+  if (stageOf(a) !== 'payment') fail('stage', 'The agreement is signed at the Franchise Agreement stage.');
+  const agreement = await latestSigned(db, a.id, 'agreement');
+  if (!agreement || agreement.method !== 'esign') fail('stage', 'The applicant has not signed the agreement yet.');
+  const png = checkSignature((await readInput(c)).signature);
+  const user = c.get('user');
+  const [row] = await db.query(`insert into agreement_countersigns (signed_document_id, user_id, signer_name, signature_png) values ($1, $2, $3, $4) on conflict do nothing returning signed_at`, [agreement!.id, user.id, user.full_name, png]);
+  if (!row) fail('countersign', 'This agreement is already signed for Franchise Titan.');
+  await db.query(`insert into signed_document_views (signed_document_id, user_id) values ($1, $2) on conflict do nothing`, [agreement!.id, user.id]);
+  await logEvent(db, a, 'agreement_countersigned', user.id, {}, null);
+  await audit(c, db, 'applicant.agreement_countersigned', { type: APPLICANT_MODEL, id: a.id }, null, { signed_document_id: agreement!.id });
+  return ok(c, row, 'Signed for Franchise Titan.');
+});
+
+// ---- Payment clearance: one record, Sales submits, Admin confirms ----
+redesignRoutes.post('/pipeline/applicants/:applicant/clearance', staff, async (c) => {
+  const { db } = c.get('deps');
+  const a = await loadApplicant(c);
+  editable(a);
+  await assertAssignedSales(c, a);
+  const stage = stageOf(a);
+  if (stage === 'payment' && !(await latestSigned(db, a.id, 'agreement'))) fail('stage', 'The payment clearance is recorded after the franchise agreement is signed.');
+  await saveClearance(db, a, stage, await readInput(c), (file) => storeUpload(c, db, a, file, 'payment_clearance', true), c.get('user'));
+  await notifyRoles(db, ['admin'], 'clearance_submitted', 'Payment clearance to confirm', `${a.full_name} (${a.applicant_code}) is reported as fully paid. Open the proof and confirm it.`, { applicant_id: a.id }, c.get('user'));
+  return ok(c, await clearanceView(c, a), 'Submitted. Admin confirms it once.');
+});
+for (const decision of ['confirm', 'return'] as const) {
+  redesignRoutes.post(`/pipeline/applicants/:applicant/clearance/${decision}`, admin, async (c) => {
+    const { db } = c.get('deps');
+    const a = await loadApplicant(c);
+    editable(a);
+    const reason = String((await readInput(c)).reason ?? '').trim();
+    await db.tx((tx) => decideClearance(tx, a, c.get('user'), decision, reason));
+    await notifyAssignedSales(db, a, `clearance_${decision}`, decision === 'confirm' ? 'Payment clearance confirmed' : 'Payment clearance returned', `${a.full_name}: ${decision === 'confirm' ? 'fully paid.' : reason}`, {}, c.get('user'));
+    await audit(c, db, `applicant.clearance_${decision}`, { type: APPLICANT_MODEL, id: a.id }, null, { reason: reason || null });
+    return ok(c, await clearanceView(c, a), decision === 'confirm' ? 'Confirmed: fully paid.' : 'Returned to Sales.');
+  });
+}
 
 // ---- One submit and one review per stage ----
 redesignRoutes.post('/pipeline/applicants/:applicant/submit', staff, async (c) => {
@@ -321,6 +413,8 @@ redesignRoutes.post('/pipeline/applicants/:applicant/submit', staff, async (c) =
   const a = await loadApplicant(c);
   editable(a);
   await assertAssignedSales(c, a);
+  // Logging the attendance already submitted these two stages.
+  if (['orientation', 'training'].includes(stageOf(a)) && (await submissionOf(db, a.id, stageOf(a)))?.state === 'submitted') return ok(c, null, 'Already submitted. Admin verifies it.');
   await submitStage(db, a, c.get('user'));
   const stage = stageOf(a);
   await notifyRoles(db, ['admin'], 'stage_submitted', `${STAGE_INFO[stage].label} submitted`, `${a.full_name} (${a.applicant_code}) is ready for review.`, { applicant_id: a.id, stage }, c.get('user'));
@@ -352,6 +446,7 @@ redesignRoutes.post('/pipeline/applicants/:applicant/activate', admin, async (c)
   editable(a);
   if (stageOf(a) !== 'activation') fail('stage', 'Create the branch only after stages 2 to 6 are approved.');
   if (a.user_id) fail('applicant', 'The franchisee invite was already sent. Use Resend invite.');
+  if (!(await clearanceOf(db, a.id)).done) fail('clearance', 'The payment clearance must be confirmed before the branch account is created.');
   if (!a.email) fail('email', 'The applicant has no confirmed email for the invite.');
   const [taken] = await db.query(`select 1 from users where lower(email) = lower($1)`, [a.email]);
   if (taken) fail('email', `${a.email} already has an account. Contact the system administrator.`);
@@ -382,6 +477,7 @@ const SESSION_STATUS = sessionStatus; // one rule for the record checklist and t
 async function sessionRows(c: Context<AppEnv>, completed: { from: string; to: string } | null = null): Promise<Row[]> {
   const { db } = c.get('deps');
   const params: unknown[] = [];
+  params.push(c.get('user').id);
   let mine = '';
   if (roleName(c) === 'sales') { params.push(c.get('user').id); mine = `and a.assigned_sales_user_id = $${params.length}`; }
   let when = `and (s.starts_at > now() - interval '21 days' or (s.status in ('pending', 'confirmed') and s.starts_at < now()))`;
@@ -391,7 +487,12 @@ async function sessionRows(c: Context<AppEnv>, completed: { from: string; to: st
       and (s.starts_at at time zone 'Asia/Manila')::date between $${params.length - 1}::date and $${params.length}::date`;
   }
   const rows = await db.query(
-    `select s.id, s.applicant_id, s.activity_type, s.starts_at, s.ends_at, s.status, s.review_status, s.approval_status, s.venue, s.no_show_reason, s.session_key,
+    `select s.id, s.applicant_id, s.activity_type, s.starts_at, s.ends_at, s.status, s.review_status, s.approval_status, s.venue, s.no_show_reason, s.return_reason, s.session_key,
+       (select jsonb_build_object('start_at', n.requested_start_at, 'end_at', n.requested_end_at, 'message', n.request_message, 'hold_until', n.hold_expires_at, 'joins', n.requested_session_id is not null)
+          from schedule_notices n where n.activity_schedule_id = s.id and n.request_state = 'requested' order by n.id desc limit 1) as request,
+       (select count(*)::int from activity_schedules x where x.applicant_id = s.applicant_id and x.activity_type = s.activity_type and x.status = 'no_show') as missed,
+       case when s.news_at is not null and s.news_by_user_id is distinct from $1::bigint
+         and not exists (select 1 from activity_schedule_views v where v.activity_schedule_id = s.id and v.user_id = $1::bigint and v.seen_at >= s.news_at) then s.news_kind end as news,
        s.completed_at, a.full_name, a.applicant_code, a.stage, a.preferred_brand_id,
        exists (select 1 from activity_schedules x where x.applicant_id = s.applicant_id and x.activity_type = s.activity_type and x.id > s.id and x.status <> 'cancelled' and x.approval_status <> 'rejected') as rebooked,
        (select name from brands b where b.id = coalesce(s.selected_brand_id, a.preferred_brand_id)) as brand,
@@ -402,7 +503,9 @@ async function sessionRows(c: Context<AppEnv>, completed: { from: string; to: st
        ${when}
      order by s.starts_at ${completed ? 'desc' : ''}, s.id`, params,
   );
-  const out = rows.map((r) => ({ ...r, live_status: SESSION_STATUS(r), type_label: r.activity_type === 'orientation' ? 'Orientation & Tasting' : 'Crew training' }));
+  // News matters while the session is still ahead; the request of an applicant is for its Sales user.
+  const newsOf = (r: Row, status: string) => (['Scheduled', 'Awaiting approval'].includes(status) && (r.news !== 'request' || roleName(c) === 'sales') ? r.news : null);
+  const out = rows.map((r) => ({ ...r, news: newsOf(r, SESSION_STATUS(r)), live_status: SESSION_STATUS(r), late_log: isLateLog(r), type_label: r.activity_type === 'orientation' ? 'Orientation & Tasting' : 'Crew training' }));
   return completed ? out : out.filter((r) => r.live_status !== 'Verified');
 }
 
@@ -428,10 +531,24 @@ redesignRoutes.get('/pipeline/sessions', staff, async (c) => {
     overdue: rows.filter((r) => r.live_status === 'Log overdue').length,
     today: rows.filter((r) => dayOf(r.starts_at) === today).length,
     waiting_admin: rows.filter((r) => r.live_status === 'Waiting for Admin').length,
+    requests: rows.filter((r) => r.request && r.live_status === 'Scheduled').length,
     awaiting_approval: rows.filter((r) => r.live_status === 'Awaiting approval').length,
     did_not_attend: rows.filter((r) => r.live_status === 'Did Not Attend' && Date.now() - new Date(r.starts_at).getTime() < 7 * 86_400_000).length,
   };
   return ok(c, { rows, counts, server_time: new Date().toISOString() });
+});
+
+/** Opening a session in Activities: its blue dot goes away for this user, whatever they do next. */
+redesignRoutes.post('/pipeline/sessions/seen', staff, async (c) => {
+  const { db } = c.get('deps');
+  const ids = ((await readInput(c)).ids ?? []) as unknown[];
+  const list = (Array.isArray(ids) ? ids : []).map(Number).filter((n) => Number.isSafeInteger(n) && n > 0).slice(0, 50);
+  await db.query(
+    `insert into activity_schedule_views (activity_schedule_id, user_id)
+     select s.id, $1 from activity_schedules s join applicants a on a.id = s.applicant_id
+     where s.id = any($2::bigint[]) and ($3::boolean or a.assigned_sales_user_id = $1)
+     on conflict (activity_schedule_id, user_id) do update set seen_at = now()`, [c.get('user').id, `{${list.join(',')}}`, roleName(c) === 'admin']);
+  return ok(c, null);
 });
 
 redesignRoutes.get('/pipeline/sessions/summary', staff, async (c) => {
@@ -465,8 +582,8 @@ redesignRoutes.get('/pipeline/nav-counts', role('admin', 'sales', 'marketing'), 
     const rows = await db.query(`${LIST_SQL} where a.archived_at is null and a.status <> 'rejected' and coalesce(a.stage, '') <> 'active' ${mine}`, params);
     const thresholds = await followUpSettings(db);
     const mine2 = who === 'admin' ? 'Admin' : 'Sales';
-    counts.applicants = (await mapLimit(rows, SUMMARY_CONCURRENCY, (a) => summary(db, a, thresholds))).filter((r) => r.waiting_on === mine2).length;
-    counts.activities = (await sessionRows(c)).filter((r) => ['Needs log', 'Log overdue'].includes(r.live_status)
+    counts.applicants = (await summaries(db, rows, thresholds)).filter((r) => r.waiting_on === mine2).length;
+    counts.activities = (await sessionRows(c)).filter((r) => ['Needs log', 'Log overdue'].includes(r.live_status) || (who === 'sales' && r.request && r.live_status === 'Scheduled')
       || (who === 'admin' && ['Waiting for Admin', 'Awaiting approval'].includes(r.live_status))).length;
   }
   navCache.set(cacheKey, { at: Date.now(), data: counts });

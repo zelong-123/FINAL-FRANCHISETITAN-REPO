@@ -30,6 +30,7 @@ async function convertedApplicant(name: string) {
   const created = await call('POST', '/inquiries', { token: marketing, body: lead(name) });
   assert.equal(created.status, 201, JSON.stringify(created.json));
   await call('POST', `/inquiries/${created.json.data.id}/endorse`, { token: marketing, body: {} });
+  await q(`update franchise_inquiries set email = coalesce(email, 'lead' || id || '@example.test'), email_confirmed_at = now() where id = $1`, [created.json.data.id]);
   const converted = await call('POST', `/inquiries/${created.json.data.id}/convert`, { token: admin, body: { assigned_sales_user_id: salesUser.id } });
   assert.equal(converted.status, 201, JSON.stringify(converted.json));
   return converted.json.data;

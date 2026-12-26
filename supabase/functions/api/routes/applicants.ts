@@ -16,6 +16,7 @@ import { renameParticipantName } from '../services/scheduleNames.ts';
 import {
   APPLICANT_MODEL, applicantJson, loadApplicant, milestoneState, MILESTONES, QUALIFICATION_KEYS, REQUIRED_MILESTONES,
 } from '../services/applicantModel.ts';
+import { bookableSql } from '../services/pipeline.ts';
 import {
   ACTIVITY_ORDER, activityDone, activityDoneState, activityLabel, assertLoiCompletable, assertQualificationChecked, assertTransition, LOI_PENDING_BLOCK, loiPending,
   qualificationChecked, scheduledChecked, STAGE_ORDER, stageLabel, statusLabel, TRACKED_ACTIVITY_MILESTONES,
@@ -39,6 +40,7 @@ import { canSeeRequirementFiles, requirementsPayload } from './requirements.ts';
 import { accountAuditValues, cleanOptionalPhone } from '../services/credentials.ts';
 import { inviteAccount, inviteDelivery } from '../services/accounts.ts';
 import { activateFromInvite } from './redesign.ts';
+import { clearanceOf } from '../services/redesign/clearance.ts';
 import { STAGE_INFO, type Stage } from '../services/redesign/stages.ts';
 
 export const applicantRoutes = new Hono<AppEnv>();
@@ -128,7 +130,10 @@ applicantRoutes.get('/applicants', viewers, async (c) => {
     if (!(FOLLOW_UP_STATES as readonly string[]).includes(followUp)) fail('follow_up', 'Choose Overdue, Stalled or On hold.');
     f.add('fu.state = ?', followUp);
   }
-  if (boolParam(q.eligible_for_scheduling)) f.add(`applicants.status = 'scheduled'`);
+  if (boolParam(q.eligible_for_scheduling)) {
+    f.add(bookableSql(q.activity_type === 'training' ? 'training' : 'orientation'));
+    if (name === 'sales') f.add('applicants.assigned_sales_user_id = ?', user.id);
+  }
   if (q.brand_id) f.add('applicants.preferred_brand_id = ?', intParam(q.brand_id));
   if (q.assigned_sales_user_id === 'unassigned') f.add('applicants.assigned_sales_user_id is null');
   else if (q.assigned_sales_user_id) f.add('applicants.assigned_sales_user_id = ?', intParam(q.assigned_sales_user_id));
@@ -653,7 +658,7 @@ applicantRoutes.post('/applicants', admin, async (c) => {
     phone: ['nullable', 'string', 'max:50'],
     address: ['nullable', 'string'],
     preferred_brand_id: ['nullable', 'exists:brands,id'],
-    status: ['nullable', `in:${STATUSES}`],
+    status: ['nullable', 'in:converted'], // a new applicant starts at the first stage
     application_date: ['nullable', 'date'],
     notes: ['nullable', 'string'],
     assigned_sales_user_id: ['nullable', 'integer'],
@@ -1274,6 +1279,7 @@ applicantRoutes.post('/applicants/:applicant/portal-user', admin, async (c) => {
   if (a.status === 'approved') {
     await assertStageRequirements(db, a.id, 'activation');
     await assertTransition(db, a, 'active_franchisee', actor, 'Branch portal account invited.', true);
+    if (!(await clearanceOf(db, a.id)).done) fail('clearance', 'The payment clearance must be confirmed before the branch account is created.');
   }
   const [existing] = await db.query(`select user_id from franchisees where applicant_id = $1 limit 1`, [a.id]);
   if (existing?.user_id) fail('applicant', 'A franchise account is already linked to another portal account; contact an administrator.');

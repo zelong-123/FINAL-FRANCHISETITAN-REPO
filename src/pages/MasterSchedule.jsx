@@ -227,9 +227,8 @@ export default function MasterSchedule({ embedded = false, refreshKey = 0, sessi
       id: String(session.id),
       start: session.start_at,
       end: session.end_at,
-      // Dark pinned cards (EventBody); the status colour stays as the left edge accent only.
       // One stroke only: red replaces the status colour completely while an applicant did not attend.
-      backgroundColor: 'var(--surface-strong, #1f2533)',
+      backgroundColor: 'transparent',
       borderColor: didNotAttend ? DID_NOT_ATTEND_RED : color,
       classNames: ['ms-event', `is-${session.status}`, ...(didNotAttend ? ['is-did-not-attend'] : [])],
       // Only live sessions can be dragged (reschedule; Admin may also merge).
@@ -536,7 +535,8 @@ export default function MasterSchedule({ embedded = false, refreshKey = 0, sessi
             if (mode === 'month') return weekday;
             return <span>{weekday} <span className="font-mono tabular-nums">{arg.date.toLocaleDateString('en-US', { day: 'numeric', timeZone: 'Asia/Manila' })}</span></span>;
           }}
-          slotEventOverlap
+          slotEventOverlap={false}
+          eventMaxStack={mode === 'week' ? 2 : 4}
           nowIndicator
           navLinks={mode !== 'day'}
           dayMaxEvents={mode === 'month' ? 2 : false}
@@ -549,13 +549,9 @@ export default function MasterSchedule({ embedded = false, refreshKey = 0, sessi
             const { session, didNotAttend } = info.event.extendedProps;
             info.el.dataset.sessionId = info.event.id;
             info.el.title = eventTooltip(session, didNotAttend);
-            // Status accent on the left edge; a card with an applicant who did not attend is red all around.
+            // The whole card takes the status colour; red while an applicant did not attend.
             const edge = didNotAttend ? DID_NOT_ATTEND_RED : (STATUS_COLORS[session.status] || '#6b7488');
-            // Hairline around the card; the status colour is the thin left accent (red all around while
-            // an applicant did not attend: the pinned-session colour system is unchanged).
-            info.el.style.borderColor = didNotAttend ? edge : 'color-mix(in srgb, var(--border) 85%, transparent)';
-            info.el.style.borderLeftColor = edge;
-            info.el.style.setProperty('--fc-event-border-color', edge);
+            info.el.style.setProperty('--ms-tone', edge);
             eventEls.current.set(info.event.id, info.el);
           }}
           eventWillUnmount={(info) => {
@@ -564,7 +560,7 @@ export default function MasterSchedule({ embedded = false, refreshKey = 0, sessi
           eventDragStart={(info) => void onDragStart(info)}
           eventDragStop={onDragStop}
           eventDrop={onDrop}
-          eventContent={(info) => <EventBody session={info.event.extendedProps.session} didNotAttend={info.event.extendedProps.didNotAttend} isAdmin={isAdmin} menu={cardMenu} view={mode} />}
+          eventContent={(info) => <EventBody session={info.event.extendedProps.session} isAdmin={isAdmin} menu={cardMenu} view={mode} />}
         />
         </div>
         </div>
@@ -630,11 +626,6 @@ export default function MasterSchedule({ embedded = false, refreshKey = 0, sessi
 
 /** "9:00 AM – 11:00 AM" in Manila time — the schedule's own timezone. */
 const manilaTime = new Intl.DateTimeFormat('en-PH', { timeZone: 'Asia/Manila', hour: 'numeric', minute: '2-digit' });
-function sessionTime(startIso, endIso) {
-  if (!startIso) return '';
-  return `${manilaTime.format(new Date(startIso))} – ${endIso ? manilaTime.format(new Date(endIso)) : ''}`;
-}
-
 /** Hover tooltip: the whole story without opening the session. */
 function eventTooltip(session, didNotAttend = false) {
   return [
@@ -651,72 +642,63 @@ function eventTooltip(session, didNotAttend = false) {
 /** Red outline for a pinned session that has an applicant who did not attend (`sessionDidNotAttend`). */
 const DID_NOT_ATTEND_RED = '#ef4444';
 
-/** One card per session, by view: a one-line chip (Month), a compact card (Week), a full-width row (Day). */
-function EventBody({ session, didNotAttend = false, isAdmin, menu, view = 'week' }) {
+const initialsOf = (name) => String(name ?? '').trim().split(/\s+/).map((part) => part[0]).slice(0, 2).join('').toUpperCase();
+
+/** One circle per seat: the applicant's initials, or an empty ring. */
+function Seats({ session, taken, capacity }) {
+  return (
+    <span className="ms-seats" role="img" aria-label={`${taken} of ${capacity} applicants`}>
+      {Array.from({ length: Math.max(capacity, taken) }, (_, index) => {
+        const name = session.active_participants?.[index]?.applicant?.full_name;
+        const filled = index < taken;
+        return <i key={index} title={name} className={filled ? 'is-taken' : ''}>{filled ? initialsOf(name) || '•' : ''}</i>;
+      })}
+    </span>
+  );
+}
+
+/** The pinned session card: the whole card carries the status colour (stroke and tint; red while an
+ * applicant did not attend) and shows the applicants as circles. In a short or narrow slot it drops the
+ * brand and handler first, then the circles (container rules in tailwind.css), so nothing overlaps. */
+function EventBody({ session, isAdmin, menu, view = 'week' }) {
   const taken = session.participant_count ?? 0;
   const capacity = session.max_capacity ?? 5;
   const [menuOpen, setMenuOpen] = useState(false);
   const items = menu ? menu(session) : [];
   const label = activityLabel(session.activity_type);
+  const short = session.activity_type === 'orientation' ? 'Orientation' : session.activity_type === 'training' ? 'Training' : label;
   const brand = session.brand?.name || (session.activity_type === 'orientation' ? 'Any brand' : 'No brand');
   const handler = session.handler?.full_name || 'No handler';
-  const cancelled = session.status === 'cancelled';
-  const title = cancelled
-    ? <strong className="truncate line-through decoration-[1.5px] text-muted">{label}</strong>
-    : <strong className="truncate text-text">{label}</strong>;
+  const struck = session.status === 'cancelled' ? 'line-through decoration-[1.5px] opacity-70' : '';
 
-  // Month: one line, "9:00 AM · Orientation".
   if (view === 'month') {
     return (
-      <div className="ms-event-body ms-chip truncate text-[11.5px] leading-[1.35] text-text">
-        <span className="font-mono tabular-nums text-text-secondary">{session.start_at ? manilaTime.format(new Date(session.start_at)) : ''}</span>
-        {' · '}<span className={`font-semibold ${cancelled ? 'line-through text-muted' : ''}`}>{session.activity_type === 'orientation' ? 'Orientation' : session.activity_type === 'training' ? 'Training' : label}</span>
+      <div className="ms-event-body ms-chip">
+        <span className="ms-chip-line"><span className="tabular-nums">{session.start_at ? manilaTime.format(new Date(session.start_at)) : ''}</span> <b className={struck}>{short}</b></span>
+        <Seats session={session} taken={taken} capacity={capacity} />
       </div>
     );
   }
-
-  const menuButton = items.length > 0 && (
-    <button type="button" className="ms-card-menu-button flex-none w-[26px] h-[26px] grid grid-flow-col place-content-center gap-[3px] rounded-[6px] border-0 [background:transparent] hover:[background:rgba(255,255,255,0.08)]" aria-label="Session actions" aria-expanded={menuOpen} onClick={(event) => { event.stopPropagation(); setMenuOpen((open) => !open); }} onMouseDown={(event) => event.stopPropagation()}>
-      <i className="w-[3px] h-[3px] rounded-[50%] bg-text-secondary" /><i className="w-[3px] h-[3px] rounded-[50%] bg-text-secondary" /><i className="w-[3px] h-[3px] rounded-[50%] bg-text-secondary" />
-    </button>
-  );
-  const menuList = items.length > 0 && (
-    <ul className={`ms-card-menu absolute top-[34px] right-[6px] z-[5] grid gap-[2px] min-w-[160px] p-[5px] rounded-[8px] border border-line [background:var(--panel)] shadow-[0_10px_24px_rgba(0,0,0,0.45)] [list-style:none] m-0 origin-top-right transition-[opacity,transform] duration-150 ease-out ${menuOpen ? 'opacity-100 scale-100 pointer-events-auto' : 'opacity-0 scale-95 pointer-events-none'}`} role="menu" aria-hidden={!menuOpen} onMouseDown={(event) => event.stopPropagation()}>
-      {items.map((item) => (
-        <li key={item.label} role="none">
-          <button type="button" role="menuitem" className="w-full text-left p-[8px_10px] rounded-[6px] border-0 [background:transparent] text-text text-[12.5px] font-semibold hover:[background:var(--hover)]" onClick={(event) => { event.stopPropagation(); setMenuOpen(false); item.run(); }}>{item.label}</button>
-        </li>
-      ))}
-    </ul>
-  );
-  const merge = isAdmin && session.merge_suggested && <em className="ms-merge-badge flex-none p-[1px_6px] rounded-[5px] [background:color-mix(in_srgb,_var(--accent-2)_85%,_transparent)] text-[#fff] text-[10px] not-italic font-semibold">Merge</em>;
-
-  // Day: one full-width row (title, time · place · handler, status on the right).
-  if (view === 'day') {
-    return (
-      <div className="ms-event-body relative flex items-center gap-[12px] min-w-0 h-full p-[10px_14px] text-[13px]">
-        <span className="flex-1 min-w-0 flex flex-col gap-[3px]">
-          <span className="flex items-center gap-2 min-w-0">{title}<span className="truncate text-text-secondary">· {brand}</span>{merge}</span>
-          <span className="truncate text-[12px] text-text-secondary"><span className="font-mono tabular-nums">{sessionTime(session.start_at, session.end_at)}</span> · {session.venue || 'No venue'} · {handler} · <span className="font-mono tabular-nums">{taken}/{capacity}</span></span>
-        </span>
-        <span className="flex-none px-[9px] py-[3px] rounded-[6px] border border-line bg-surface-subtle text-[11.5px] font-semibold" style={{ color: didNotAttend ? DID_NOT_ATTEND_RED : (STATUS_COLORS[session.status] || 'var(--text-secondary)') }}>{didNotAttend ? 'Did not attend' : statusLabel(session.status)}</span>
-        {menuButton}
-        {menuList}
-      </div>
-    );
-  }
-
-  // Week: time and seats, title, brand · handler.
   return (
-    <div className="ms-event-body relative grid content-start gap-[3px] min-w-0 p-[7px_8px] text-[11.5px] leading-[1.3]">
-      <span className="flex items-center gap-[6px] min-w-0 pr-[26px] whitespace-nowrap">
-        <span className="ms-event-time truncate font-mono tabular-nums text-[11px] text-text-secondary">{sessionTime(session.start_at, session.end_at)}</span>
-        <span className="flex-none font-mono tabular-nums px-[5px] rounded-[4px] [background:rgba(255,255,255,.06)] text-[10.5px] text-text-secondary">{taken}/{capacity}</span>
-      </span>
-      <span className="flex items-center gap-[6px] min-w-0 text-[12px]">{title}{merge}</span>
-      <span className="ms-event-meta truncate text-[11px] text-muted">{brand} · {handler}</span>
-      <span className="absolute top-[4px] right-[3px]">{menuButton}</span>
-      {menuList}
+    <div className="ms-event-body ms-card">
+      <div className="ms-card-in">
+        <span className="ms-card-top"><span className="ms-event-time tabular-nums">{session.start_at ? manilaTime.format(new Date(session.start_at)) : ''}{session.end_at && <span className="ms-event-end"> – {manilaTime.format(new Date(session.end_at))}</span>}</span><span className="ms-card-count tabular-nums">{taken}/{capacity}</span></span>
+        <span className="ms-card-title"><strong className={struck}>{view === 'day' ? label : short}</strong>{isAdmin && session.merge_suggested && <em className="ms-merge-badge">Merge</em>}</span>
+        <span className="ms-event-meta">{brand} · {handler}{view === 'day' && session.venue ? ` · ${session.venue}` : ''}</span>
+        <Seats session={session} taken={taken} capacity={capacity} />
+      </div>
+      {items.length > 0 && (
+        <button type="button" className="ms-card-menu-button" aria-label="Session actions" aria-haspopup="menu" aria-expanded={menuOpen} onClick={(event) => { event.stopPropagation(); setMenuOpen((open) => !open); }} onMouseDown={(event) => event.stopPropagation()}><i /><i /><i /></button>
+      )}
+      {menuOpen && (
+        <ul className="ms-card-menu absolute top-[34px] right-[6px] z-[5] grid gap-[2px] min-w-[160px] p-[5px] rounded-[8px] border border-line-strong [background:var(--panel-3)] shadow-[0_10px_24px_rgba(0,0,0,0.45)] [list-style:none] m-0" role="menu" onMouseDown={(event) => event.stopPropagation()}>
+          {items.map((item) => (
+            <li key={item.label} role="none">
+              <button type="button" role="menuitem" className="w-full text-left p-[8px_10px] rounded-[6px] border-0 [background:transparent] text-text text-[12.5px] font-semibold hover:[background:var(--hover)]" onClick={(event) => { event.stopPropagation(); setMenuOpen(false); item.run(); }}>{item.label}</button>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }

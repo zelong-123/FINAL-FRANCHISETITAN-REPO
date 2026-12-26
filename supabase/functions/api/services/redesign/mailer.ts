@@ -21,24 +21,25 @@ export function parseFrom(from: string): { name: string; email: string } {
   return m ? { name: m[1].replace(/^"|"$/g, '') || 'Franchise Titan', email: m[2] } : { name: 'Franchise Titan', email: from.trim() };
 }
 
-async function deliver(provider: 'brevo' | 'resend', mail: { to: string; subject: string; body: string }) {
+async function deliver(provider: 'brevo' | 'resend', mail: { to: string; subject: string; body: string; html?: string }) {
   const from = env('MAIL_FROM')!;
   const res = provider === 'brevo'
     ? await fetch('https://api.brevo.com/v3/smtp/email', {
       method: 'POST',
       headers: { 'api-key': env('BREVO_API_KEY')!, accept: 'application/json', 'content-type': 'application/json' },
-      body: JSON.stringify({ sender: parseFrom(from), to: [{ email: mail.to }], subject: mail.subject, textContent: mail.body }),
+      body: JSON.stringify({ sender: parseFrom(from), to: [{ email: mail.to }], subject: mail.subject, textContent: mail.body, ...(mail.html ? { htmlContent: mail.html } : {}) }),
     })
     : await fetch('https://api.resend.com/emails', {
       method: 'POST',
       headers: { authorization: `Bearer ${env('RESEND_API_KEY')}`, 'content-type': 'application/json' },
-      body: JSON.stringify({ from, to: [mail.to], subject: mail.subject, text: mail.body }),
+      body: JSON.stringify({ from, to: [mail.to], subject: mail.subject, text: mail.body, ...(mail.html ? { html: mail.html } : {}) }),
     });
   if (!res.ok) throw new Error(`${provider} ${res.status}: ${(await res.text()).slice(0, 300)}`);
 }
 
-export async function sendEmail(db: Db, mail: { to: string; subject: string; body: string; kind: string; related_type?: string; related_id?: number }): Promise<Row> {
-  const provider = mailProvider();
+export async function sendEmail(db: Db, mail: { to: string; subject: string; body: string; html?: string; kind: string; related_type?: string; related_id?: number }): Promise<Row> {
+  // Reserved test domains (the demo people) exist nowhere: kept in the outbox, never sent.
+  const provider = /@(.+\.)?(example\.(com|net|org)|test|local)$|\.(test|local)$/i.test(mail.to) ? null : mailProvider();
   const [row] = await db.query(
     `insert into outbound_emails (to_email, subject, body, kind, related_type, related_id, provider) values ($1, $2, $3, $4, $5, $6, $7) returning *`,
     [mail.to, mail.subject, mail.body, mail.kind, mail.related_type ?? null, mail.related_id ?? null, provider ?? 'outbox'],

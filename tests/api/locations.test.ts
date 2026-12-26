@@ -75,7 +75,8 @@ test('no preferred City/Municipality saves as "No preferred location yet"; inqui
   assert.equal(inquiry.preferred_location, null);
   assert.equal(locationText(inquiry.preferred_location, inquiry.preferred_franchise_location, inquiry.no_preferred_location), 'No preferred location yet');
 
-  assert.equal((await call('POST', `/inquiries/${inquiry.id}/endorse`, { token: marketing, body: { endorsed_to_user_id: salesUser.id } })).status, 200);
+  assert.equal((await call('POST', `/inquiries/${inquiry.id}/endorse`, { token: marketing, body: {} })).status, 200);
+  await q(`update franchise_inquiries set email = coalesce(email, 'lead' || id || '@example.test'), email_confirmed_at = now() where id = $1`, [inquiry.id]);
   const converted = await call('POST', `/inquiries/${inquiry.id}/convert`, { token: admin, body: { assigned_sales_user_id: salesUser.id } });
   assert.equal(converted.status, 201);
   const applicantId = converted.json.data.id;

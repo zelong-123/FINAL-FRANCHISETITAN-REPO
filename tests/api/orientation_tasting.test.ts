@@ -49,7 +49,7 @@ async function applicant(status = 'scheduled', brandId = brandA.id) {
 }
 /** Booked by Admin, then moved into the past (the start has passed). */
 async function started(applicantId: number) {
-  const res = await call('POST', '/activities', { token: admin, body: { applicant_id: applicantId, activity_type: 'orientation', title: 'Orientation/Tasting', starts_at: nextSlot(), duration_minutes: 60, venue: 'Virtual' } });
+  const res = await call('POST', '/activities', { token: admin, body: { applicant_id: applicantId, activity_type: 'orientation', title: 'Orientation/Tasting', starts_at: nextSlot(), duration_minutes: 60, venue: 'Main Office (In-person)' } });
   assert.equal(res.status, 201, JSON.stringify(res.json));
   await q(`update activity_schedules set starts_at = now() - interval '90 minutes', ends_at = now() - interval '30 minutes' where id = $1`, [res.json.data.id]);
   return res.json.data.id as number;
@@ -59,7 +59,7 @@ const notes = (type: string, applicantId: number) => q(`select user_id from syst
 
 test('completion rules: only the assigned Sales user, not before the start, 1–10 attendance files, 1–2 brand documents, a brand', async () => {
   const id = await applicant();
-  const res = await call('POST', '/activities', { token: admin, body: { applicant_id: id, activity_type: 'orientation', title: 'Orientation/Tasting', starts_at: nextSlot(), duration_minutes: 60, venue: 'Virtual' } });
+  const res = await call('POST', '/activities', { token: admin, body: { applicant_id: id, activity_type: 'orientation', title: 'Orientation/Tasting', starts_at: nextSlot(), duration_minutes: 60, venue: 'Main Office (In-person)' } });
   const activity = res.json.data.id;
   assert.match((await complete(activity, orientationForm({ brandId: brandA.id }))).json.errors.complete[0], /^Available on/, 'not before the session start');
   await q(`update activity_schedules set starts_at = now() - interval '90 minutes', ends_at = now() - interval '30 minutes' where id = $1`, [activity]);
@@ -167,12 +167,12 @@ test('session rules on create and edit: 1-hour buffer for the same Sales user, T
   const b = await applicant();
   const day = nextSlot('09:00').slice(0, 10);
   const at = (h: string) => `${day}T${h}:00+08:00`;
-  const first = await call('POST', '/activities', { token: admin, body: { applicant_id: a, activity_type: 'orientation', title: 'Orientation/Tasting', starts_at: at('09:00'), duration_minutes: 120, venue: 'Virtual' } });
+  const first = await call('POST', '/activities', { token: admin, body: { applicant_id: a, activity_type: 'orientation', title: 'Orientation/Tasting', starts_at: at('09:00'), duration_minutes: 120, venue: 'Main Office (In-person)' } });
   assert.equal(first.status, 201, JSON.stringify(first.json));
-  const tooClose = await call('POST', '/activities', { token: admin, body: { applicant_id: b, activity_type: 'orientation', title: 'Orientation/Tasting', starts_at: at('11:30'), duration_minutes: 60, venue: 'Virtual', separate_session: true } });
+  const tooClose = await call('POST', '/activities', { token: admin, body: { applicant_id: b, activity_type: 'orientation', title: 'Orientation/Tasting', starts_at: at('11:30'), duration_minutes: 60, venue: 'Main Office (In-person)', separate_session: true } });
   assert.equal(tooClose.status, 422);
   assert.match(JSON.stringify(tooClose.json), /Next free start: 12:00 PM \(1-hour gap\)/);
-  const later = await call('POST', '/activities', { token: admin, body: { applicant_id: b, activity_type: 'orientation', title: 'Orientation/Tasting', starts_at: at('12:00'), duration_minutes: 60, venue: 'Virtual', separate_session: true } });
+  const later = await call('POST', '/activities', { token: admin, body: { applicant_id: b, activity_type: 'orientation', title: 'Orientation/Tasting', starts_at: at('12:00'), duration_minutes: 60, venue: 'Main Office (In-person)', separate_session: true } });
   assert.equal(later.status, 201, JSON.stringify(later.json));
   // Editing the later one back inside the buffer is refused too.
   const edit = await call('PUT', `/activities/${later.json.data.id}`, { token: admin, body: { starts_at: at('11:00'), duration_minutes: 60 } });
@@ -462,7 +462,7 @@ test('Activities & Schedules table: fully done people leave it; include_complete
   assert.equal(all.some((g: any) => g.applicant_id === done), true, 'Show completed brings them back');
   // A cancelled-only person (zero completed) is not listed either way.
   const cancelled = await applicant();
-  const c = await call('POST', '/activities', { token: admin, body: { applicant_id: cancelled, activity_type: 'orientation', title: 'Orientation/Tasting', starts_at: nextSlot(), duration_minutes: 60, venue: 'Virtual' } });
+  const c = await call('POST', '/activities', { token: admin, body: { applicant_id: cancelled, activity_type: 'orientation', title: 'Orientation/Tasting', starts_at: nextSlot(), duration_minutes: 60, venue: 'Main Office (In-person)' } });
   assert.equal((await call('DELETE', `/activities/${c.json.data.id}`, { token: admin })).status, 200);
   assert.equal((await call('GET', '/activities/grouped?include_completed=1', { token: admin })).json.data.some((g: any) => g.applicant_id === cancelled), false);
 });

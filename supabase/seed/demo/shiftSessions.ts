@@ -8,6 +8,7 @@
 //  - a session where someone is already logged (moving it would move their attendance too): its
 //    open bookings stay as the Needs log / Log overdue examples;
 //  - `keep`: applicants whose open session stays put (the redesign's Log overdue example).
+import { ACTIVE, demoEmail, LEADS, PIPELINE } from './people.ts';
 import type { Db, Row } from '../../functions/api/lib/db.ts';
 
 const DAY_MS = 24 * 3600_000;
@@ -57,27 +58,55 @@ export async function fixStageDates(db: Db) {
   return rows.length;
 }
 
-/** The demo's own examples of a follow-up that is late: they keep their dates (2 Overdue, 1 Stalled). */
-export const LATE_EXAMPLES = ['Ramon Del Rosario', 'Cristina Manalo', 'Wendy Chua'];
+/** The demo's own examples of a late follow-up, with their days in stage: Overdue is 7 to 13, Stalled is 14 or more. */
+export const LATE_EXAMPLES: Record<string, number> = { 'Ramon Del Rosario': 9, 'Cristina Manalo': 11, 'Wendy Chua': 16 };
 
-/** Demo data: an applicant is Overdue (7 days) or Stalled (14 days) when Sales logged no contact for that
- * long. The older demo logged its last contacts in November, so nearly every demo applicant turned late.
- * This adds one recent contact (Viber · Reached, within the last 2 days, by the assigned Sales user,
- * marked "demo data") to each open demo applicant that is late, except the LATE_EXAMPLES. Active
- * franchisees, closed applicants and applicants without a Sales user are left alone. */
-export async function freshenDemoContacts(db: Db, keep: string[] = LATE_EXAMPLES, lateAfterDays = 5) {
-  const kept = `{${keep.map((n) => `"${n.replace(/"/g, '')}"`).join(',')}}`;
-  const rows = await db.query(
-    `insert into follow_ups (followable_type, followable_id, user_id, actor_role, contacted_at, channel, outcome, notes)
-     select 'applicant', a.id, a.assigned_sales_user_id, 'sales', now() - ((a.id % 3) || ' days')::interval - interval '2 hours', 'viber', 'reached',
-       'Checked in with the applicant about the next step (demo data).'
+/** Demo data: Overdue and Stalled count the days in the current stage, and the older demo entered its
+ * stages in October and November, so nearly every applicant was late. Each open applicant gets a
+ * believable number of days in its stage (1 to 5, so nobody turns late on the day after), and the examples above get theirs, so the list shows
+ * a few late ones among many on time. Only `stage_entered_at` changes, never earlier than the day the
+ * applicant was created; an applicant already within its range is left alone, so running it twice
+ * changes nothing. Where two people share an example's name, the older record is the example. */
+export async function setDemoStageDays(db: Db): Promise<Row[]> {
+  const names = Object.keys(LATE_EXAMPLES);
+  const rows: Row[] = await db.query(
+    `select a.id, a.full_name, a.stage, a.created_at, coalesce(a.stage_entered_at, a.created_at) as entered, floor(extract(epoch from (now() - coalesce(a.stage_entered_at, a.created_at))) / 86400)::int as days,
+       (a.full_name = any($1::text[]) and a.id = (select min(x.id) from applicants x where x.full_name = a.full_name and x.archived_at is null)) as example
      from applicants a
-     where a.archived_at is null and coalesce(a.status, '') <> 'rejected' and a.stage is not null and a.stage <> 'active'
-       and a.assigned_sales_user_id is not null and not (a.full_name = any($1::text[]))
-       -- the same clock as Applicant monitoring: the last contact, else the day the stage was entered
-       and coalesce((select max(f.contacted_at) from follow_ups f where f.followable_type = 'applicant' and f.followable_id = a.id), a.stage_entered_at, a.created_at)
-           < now() - ($2 || ' days')::interval
-     returning followable_id`, [kept, String(lateAfterDays)],
+     where a.archived_at is null and coalesce(a.status, '') <> 'rejected' and a.stage is not null and a.stage <> 'active' order by a.id`,
+    [`{${names.map((n) => `"${n}"`).join(',')}}`],
   );
-  return rows.length;
+  const changed: Row[] = [];
+  for (const a of rows) {
+    const target = a.example ? LATE_EXAMPLES[a.full_name] : 1 + (Number(a.id) % 5);
+    const fine = a.example ? (target >= 14 ? a.days >= 14 && a.days <= 20 : a.days >= 7 && a.days <= 13) : a.days <= 5;
+    if (fine) continue;
+    const at = new Date(Math.max(Date.now() - target * DAY_MS - 3 * 3600_000, new Date(a.created_at).getTime()));
+    if (Math.abs(at.getTime() - new Date(a.entered).getTime()) < 3600_000) continue; // created too recently for more
+    await db.query(`update applicants set stage_entered_at = $2 where id = $1`, [a.id, at]);
+    changed.push({ id: a.id, name: a.full_name, stage: a.stage, from: a.days, to: Math.floor((Date.now() - at.getTime()) / DAY_MS) });
+  }
+  return changed;
+}
+
+/** The first demo data gave its invented people @gmail.com addresses, which could belong to real strangers,
+ * and the system now emails leads and applicants. They move to @demo.example.com (nothing is ever delivered
+ * there). Only an exact name + email match moves; accounts that sign in keep their email. */
+export async function moveDemoEmails(db: Db): Promise<number> {
+  let moved = 0;
+  for (const p of [...ACTIVE, ...PIPELINE, ...LEADS]) {
+    const name = `${p.first} ${p.last}`;
+    const from = demoEmail(p, 'gmail.com');
+    moved += (await db.query(`update franchise_inquiries set email = $1 where lead_name = $2 and lower(email) = $3 returning id`, [demoEmail(p), name, from])).length;
+    moved += (await db.query(`update applicants set email = $1 where full_name = $2 and lower(email) = $3 and user_id is null returning id`, [demoEmail(p), name, from])).length;
+  }
+  return moved;
+}
+
+/** Demo leads cannot open an email: the endorsed ones count as confirmed, so Admin can show Create applicant. */
+export async function confirmDemoEmails(db: Db): Promise<string[]> {
+  const rows = await db.query(
+    `update franchise_inquiries set email_confirmed_at = now() where status = 'endorsed' and archived_at is null and email_confirmed_at is null and email ilike '%example.com' returning lead_name`,
+  );
+  return rows.map((r) => String(r.lead_name));
 }

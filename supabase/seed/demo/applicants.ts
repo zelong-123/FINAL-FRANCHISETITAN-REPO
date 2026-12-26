@@ -4,7 +4,7 @@
 // sessions, the LOI with the Proposed site, the Payment Record, the approval and the activation.
 import type { Db, Row } from './common.ts';
 import { addDays, at, Batch, daysBetween, Ids, isWeekday, LAST_DAY, MODELS, nextWeekday, plusMinutes, prevWeekday, rng } from './common.ts';
-import { ACTIVE, BRAND_NAMES, type BrandKey, LEADS, type Person, PIPELINE } from './people.ts';
+import { demoEmail, ACTIVE, BRAND_NAMES, type BrandKey, LEADS, type Person, PIPELINE } from './people.ts';
 
 type Docs = Record<string, { path: string; name: string; mime: string; size: number }>;
 export interface PeopleContext { db: Db; ids: Ids; batch: Batch; docs: Docs; users: { admin: Row; sales: Row; herald: Row; marketing: Row }; brands: Record<BrandKey, number> }
@@ -37,7 +37,7 @@ export async function writePeople(ctx: PeopleContext) {
   const office = (day: string, hhmm: string) => at(isWeekday(day) ? day : nextWeekday(day), hhmm);
   const later = (d: Date, minutes: number) => plusMinutes(d, minutes);
   const phoneOf = (i: number) => `09${String(17 + (i % 3) * 10)}${String(4100000 + i * 7307).slice(-7)}`;
-  const emailOf = (p: Person) => `${p.first.split(' ')[0]}.${p.last.replace(/\s+/g, '')}@gmail.com`.toLowerCase().replace('ñ', 'n');
+  const emailOf = (p: Person) => demoEmail(p);
   let seq = 0;
 
   // ---------------------------------------------------------------- shared writers
@@ -472,14 +472,13 @@ export async function writePeople(ctx: PeopleContext) {
   // Leads still with Marketing.
   const byName = new Map(written.map((a) => [a.full_name, a]));
   for (const lead of LEADS) {
-    const row = await inquiry(lead, lead.status === 'contacted' ? 'contacted' : lead.status === 'endorsed' ? 'endorsed' : lead.status === 'rejected' ? 'rejected' : 'new');
+    const row = await inquiry(lead, lead.status === 'endorsed' ? 'endorsed' : lead.status === 'rejected' ? 'rejected' : 'new');
     const created = new Date(row.created_at);
     if (lead.followUps) {
       for (let i = 0; i < lead.followUps; i += 1) {
         const when = office(addDays(lead.inquiry, 1 + i * 3), r.time('10:00', '16:00'));
-        batch.add('follow_ups', { id: await ids.next('follow_ups'), followable_type: 'inquiry', followable_id: row.id, user_id: marketing.id, actor_role: 'marketing', contacted_at: when, channel: ['call', 'viber', 'text'][i % 3], outcome: i === lead.followUps - 1 ? 'reached' : 'no_answer',
-          notes: i === lead.followUps - 1 ? 'Sent the franchise brochure and the package list; will visit the office next week.' : 'No answer; left a message.', next_follow_up_at: office(addDays(lead.inquiry, 6 + i * 3), '10:00'), kind: 'contact', created_at: when });
-        if (i === 0) Object.assign(row, { status_changed_at: when, updated_at: when });
+        batch.add('follow_ups', { id: await ids.next('follow_ups'), followable_type: 'inquiry', followable_id: row.id, user_id: marketing.id, actor_role: 'marketing', contacted_at: when, channel: ['call', 'viber', 'text'][i % 3], outcome: 'reached',
+          notes: i === lead.followUps - 1 ? 'Sent the franchise brochure and the package list; will visit the office next week.' : 'Introduced the franchise; asked to be contacted again next week.', next_follow_up_at: office(addDays(lead.inquiry, 6 + i * 3), '10:00'), kind: 'contact', created_at: when });
       }
     }
     if (lead.status === 'endorsed') {

@@ -25,7 +25,7 @@ const [salesUser] = await q(`select id from users where email = $1`, [SALES]);
 const otherSalesEmail = 'second.sales@example.test';
 const otherSales = await createStaff(call, admin, { full_name: 'Second Sales', email: otherSalesEmail, phone: '09179990001', role: 'sales' });
 const [otherSalesUser] = await q(`select id from users where email = $1`, [otherSalesEmail]);
-const convert = (inquiryId: number, salesId = salesUser.id) => call('POST', `/inquiries/${inquiryId}/convert`, { token: admin, body: { assigned_sales_user_id: salesId } });
+const convert = async (inquiryId: number, salesId = salesUser.id) => { await pg.query(`update franchise_inquiries set email = coalesce(email, 'lead' || id || '@example.test'), email_confirmed_at = now() where id = $1`, [inquiryId]); return call('POST', `/inquiries/${inquiryId}/convert`, { token: admin, body: { assigned_sales_user_id: salesId } }); };
 
 test('inquiries: Marketing creates, role and visibility rules hold, search is case-insensitive', async () => {
   const bad = await call('POST', '/inquiries', { token: marketing, body: { ...lead('Viber Lead'), source: 'viber' } });
@@ -49,7 +49,8 @@ test('inquiries: Marketing creates, role and visibility rules hold, search is ca
 test('inquiries: archive, restore, purge keep their history and rules', async () => {
   const { json } = await call('POST', '/inquiries', { token: marketing, body: lead('Archive Me') });
   const id = json.data.id;
-  const archived = await call('POST', `/inquiries/${id}/archive`, { token: marketing });
+  assert.equal((await call('POST', `/inquiries/${id}/archive`, { token: marketing })).status, 422, 'a reason is required');
+  const archived = await call('POST', `/inquiries/${id}/archive`, { token: marketing, body: { reason: 'Test lead' } });
   assert.equal(archived.status, 200);
   assert.ok(archived.json.data.current_archive_log.archive_id > 10000);
   assert.equal((await call('GET', '/inquiries?archived=1', { token: marketing })).json.data.some((r: any) => r.id === id), true);
@@ -77,11 +78,12 @@ test('an endorsed inquiry shows an unread dot for the receiving admin until it i
 test('full pipeline: endorse, convert, qualify, schedule, LOI, payment, approve, activate', async () => {
   const { json } = await call('POST', '/inquiries', { token: marketing, body: { ...lead('Juan Dela Cruz'), preferred_franchise_location: '  Las   Pinas ' } });
   const inquiryId = json.data.id;
-  assert.equal((await call('POST', `/inquiries/${inquiryId}/endorse`, { token: marketing, body: { endorsed_to_user_id: salesUser.id } })).json.data.status, 'endorsed');
+  assert.equal((await call('POST', `/inquiries/${inquiryId}/endorse`, { token: marketing, body: {} })).json.data.status, 'endorsed');
   const again = await call('POST', `/inquiries/${inquiryId}/endorse`, { token: admin, body: {} });
   assert.equal(again.status, 403);
 
   // Conversion now needs an active Sales user: without one (or with a non-Sales account) it is refused.
+  await pg.query(`update franchise_inquiries set email = coalesce(email, 'lead' || id || '@example.test'), email_confirmed_at = now() where id = $1`, [inquiryId]);
   const noSales = await call('POST', `/inquiries/${inquiryId}/convert`, { token: admin, body: {} });
   assert.equal(noSales.status, 422);
   assert.match(noSales.json.errors.assigned_sales_user_id[0], /Choose the Sales user/);
@@ -354,7 +356,7 @@ test('a converted lead cannot be undone, and purge needs a reason', async () => 
   assert.equal((await call('POST', `/inquiries/${id}/unconvert`, { token: admin, body: {} })).status, 404);
   assert.equal((await q(`select count(*)::int c from applicants where inquiry_id = $1`, [id]))[0].c, 1);
 
-  await call('POST', `/inquiries/${id}/archive`, { token: admin });
+  await call('POST', `/inquiries/${id}/archive`, { token: admin, body: { reason: 'Duplicate record' } });
   assert.equal((await call('POST', `/archive/inquiries/${id}/purge`, { token: admin, body: { reason: 'Duplicate record' } })).status, 422);
   assert.equal((await q(`select count(*)::int c from franchise_inquiries where id = $1`, [id]))[0].c, 1);
 });

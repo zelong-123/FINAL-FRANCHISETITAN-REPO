@@ -28,7 +28,7 @@ function initialForm(mode, session, applicant) {
   if (mode === 'create') {
     return {
       applicant_ids: [], activity_type: 'orientation', brand_id: '', date: '', start: '', end: '',
-      handler_id: '', venue: '', remarks: '', max_capacity: '',
+      handler_id: '', venue: VENUE_OPTIONS[0], remarks: '', max_capacity: '',
     };
   }
   const start = splitManila(session.start_at);
@@ -41,7 +41,7 @@ function initialForm(mode, session, applicant) {
     start: start.time,
     end: end.time,
     handler_id: session.handler_id ? String(session.handler_id) : '',
-    venue: session.venue || '',
+    venue: VENUE_OPTIONS.includes(session.venue) ? session.venue : VENUE_OPTIONS[0],
     remarks: mode === 'edit' ? (session.remarks || '') : '',
     max_capacity: mode === 'edit' ? String(session.max_capacity) : '',
   };
@@ -104,7 +104,7 @@ export default function SessionForm({ mode = 'create', session = null, applicant
       setSearching(true);
       setSearchError('');
       try {
-        const response = await api.get('/applicants', { search: term, eligible_for_scheduling: 1, per_page: 20 });
+        const response = await api.get('/applicants', { search: term, eligible_for_scheduling: 1, activity_type: form.activity_type, per_page: 20 });
         if (ticket === searchNo.current) { setResults(response.data || []); setResultsTerm(term); }
       } catch (error) {
         if (ticket === searchNo.current) { setSearchError(firstValidationMessage(error)); setResultsTerm(term); }
@@ -113,7 +113,7 @@ export default function SessionForm({ mode = 'create', session = null, applicant
       }
     }, 300);
     return () => window.clearTimeout(timer);
-  }, [mode, search]);
+  }, [mode, search, form.activity_type]);
 
   // Close the suggestions when the click lands outside the picker.
   useEffect(() => {
@@ -269,7 +269,7 @@ export default function SessionForm({ mode = 'create', session = null, applicant
           disabled={baseDisabled || !evaluation.separate_allowed || (evaluation.warnings?.length > 0 && (!isAdmin || !overrideRemarks.trim()))}
           title={evaluation.separate_allowed ? undefined : (evaluation.separate_blockers || []).join(' ')}
           onClick={() => void save({ create_separate: true })}>
-          {isAdmin ? 'Create separate session' : 'Create separate session (Pending — Admin will review)'}
+          Create separate session
         </button>
       </>
     );
@@ -287,7 +287,7 @@ export default function SessionForm({ mode = 'create', session = null, applicant
       {joinButtons}
       <button type="button" className="primary-button [-webkit-tap-highlight-color:transparent] min-h-[42px] inline-flex items-center justify-center gap-2 p-[0_16px] border border-transparent rounded-[12px] text-[#fff] [background:linear-gradient(135deg,_var(--accent),_var(--accent-2))] [box-shadow:0_12px_28px_color-mix(in_srgb,_var(--accent)_20%,_transparent)] text-[12px] font-[760] tracking-[.01em] [transition:transform_.18s_ease,_box-shadow_.18s_ease,_filter_.18s_ease] [&:hover:not(:disabled)]:[transform:translateY(-2px)] [&:hover:not(:disabled)]:[box-shadow:0_17px_34px_color-mix(in_srgb,_var(--accent)_27%,_transparent)] [&:hover:not(:disabled)]:[filter:saturate(1.08)] later:[&:active:not(:disabled)]:[transform:translateY(0)]" disabled={baseDisabled || status === 'blocked' || warningBlocked}
         onClick={() => void save()}>
-        {saving ? 'Saving…' : mode === 'create' ? (isAdmin ? 'Save session' : 'Save (Pending — Admin will review)') : 'Save changes'}
+        {saving ? 'Saving…' : mode === 'create' ? 'Save session' : 'Save changes'}
       </button>
       </>
     );
@@ -307,7 +307,7 @@ export default function SessionForm({ mode = 'create', session = null, applicant
     >
       <div className="ms-form grid grid-cols-[repeat(2,_minmax(0,_1fr))] gap-[12px_14px] later-2:[&_.full]:col-span-full max-[681px]:later:grid-cols-[minmax(0,_1fr)]">
         {mode === 'create' ? (
-          <Field label="Applicants" full required hint="Only Qualified or Scheduling applicants are listed.">
+          <Field label="Applicants" full required hint="Only applicants who are ready for this activity are listed.">
             <div ref={pickerRef} className="relative">
               {/* Typable combobox: picked applicants are chips inside the box, the list hangs under it. */}
               <div
@@ -419,7 +419,6 @@ export default function SessionForm({ mode = 'create', session = null, applicant
         />
         <Field label="Venue">
           <select value={form.venue} onChange={(event) => set({ venue: event.target.value })}>
-            <option value="">Not set</option>
             {VENUE_OPTIONS.map((venue) => <option key={venue} value={venue}>{venue}</option>)}
           </select>
         </Field>
@@ -487,7 +486,7 @@ function EvaluationView({ evaluation, isAdmin, overrideRemarks, setOverrideRemar
               </li>
             ))}
           </ul>
-          {!isAdmin && <p className="text-muted text-[12px]">Admin lang ang puwedeng mag-merge. You can save a separate session (Admin will review it) or pick another time.</p>}
+          {!isAdmin && <p className="text-muted text-[12px]">Admin lang ang puwedeng mag-merge. You can save a separate session or pick another time.</p>}
           {!evaluation.separate_allowed && (evaluation.separate_blockers || []).map((reason) => <p key={reason} className="text-muted text-[12px]">Separate session: {reason}</p>)}
         </div>
       )}

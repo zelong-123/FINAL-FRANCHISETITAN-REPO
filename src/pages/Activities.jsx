@@ -46,6 +46,9 @@ import MasterSchedule from './MasterSchedule';
 import { activitiesView } from '../lib/navigation';
 import SectionTabs from '../components/redesign/SectionTabs';
 
+/** Same rule as the API (isSchedulable): older records at Orientation keep an earlier status. */
+const canBook = (a) => a.status === 'scheduled' || ((a.stage ?? 'orientation') === 'orientation' && ['new', 'converted', 'qualified'].includes(a.status));
+
 // Orientation and Product Tasting are one activity: Orientation/Tasting (stored key 'orientation').
 const activityTypes = ['orientation', 'training'];
 // The two tracked milestones get their own progress chart in the read panel.
@@ -247,7 +250,7 @@ const startSlotOf = (activity) => {
  * chosen activity (already done, prerequisite not done, already scheduled), or
  * '' when they are available.
  */
-function ActivityFormFields({ form, setForm, applicants, highlightApplicant, blockReason, editing, onError, lockedApplicantId = null, isAdmin = false, onJoined, onOpenMaster, onReassign }) {
+function ActivityFormFields({ form, setForm, applicants, highlightApplicant, blockReason, editing, onError, lockedApplicantId = null, isAdmin = false, onJoined, onOpenMaster, onReassign, onBookable }) {
   const hasActivity = Boolean(form.activity_type);
   const byId = (id) => applicants?.find((item) => String(item.id) === String(id));
 
@@ -255,9 +258,19 @@ function ActivityFormFields({ form, setForm, applicants, highlightApplicant, blo
   // applicant is listed and the picker is locked.
   // Editing (Adjust) keeps the activity and applicant fixed: only date, time, duration and venue change.
   const fixedPerson = Boolean(editing) || Boolean(lockedApplicantId);
-  const eligible = (applicants || []).filter((item) => !blockReason(item, form.activity_type)
-    && (!lockedApplicantId || String(item.id) === String(lockedApplicantId))
-    && (!editing || String(item.id) === String(form.applicant_id)));
+  // The API lists who can be booked for this activity now (right stage, not scheduled, not done).
+  const askList = hasActivity && !fixedPerson;
+  const bookable = useRemote(() => (askList ? api.get('/activities/bookable', { activity_type: form.activity_type }).then((r) => ({ type: form.activity_type, rows: r.data })) : Promise.resolve(null)), [askList, form.activity_type]);
+  const listReady = !askList || bookable.data?.type === form.activity_type;
+  const eligible = askList ? (listReady ? bookable.data.rows : [])
+    : (applicants || []).filter((item) => String(item.id) === String(lockedApplicantId || form.applicant_id));
+  useEffect(() => {
+    if (!askList || !listReady) return;
+    onBookable?.(bookable.data.rows);
+    // Picked for the other activity, or booked in the meantime: the choice is cleared.
+    setForm((current) => (current.applicant_id && !bookable.data.rows.some((item) => String(item.id) === String(current.applicant_id)) ? { ...current, applicant_id: '', attendee: '' } : current));
+  }, [bookable.data]); // eslint-disable-line react-hooks/exhaustive-deps
+  const sameName = new Set(eligible.map((item) => item.full_name).filter((name, i, all) => all.indexOf(name) !== i));
   // Smart scheduling: the picker, the live check and the Sessions panel look at the applicant's
   // assigned Sales user and the selected activity only.
   // Adjust (editing) keeps the picker too, so the free days/hours and the occupied ones guide the
@@ -304,11 +317,11 @@ function ActivityFormFields({ form, setForm, applicants, highlightApplicant, blo
     });
   };
 
-  const applicantHint = !(applicants || []).some((item) => item.status === 'scheduled')
-    ? 'No applicants are at the Scheduling stage. Admin moves a Qualified applicant there with Set Schedule.'
-    : !hasActivity
-      ? 'Select an activity first. Applicants with an active schedule for it are not available.'
-      : undefined;
+  const applicantHint = fixedPerson ? undefined
+    : !hasActivity ? 'Select an activity first.'
+      : bookable.error ? bookable.error
+        : listReady && !eligible.length ? `No applicant is ready for ${typeLabel} now: each one is already scheduled, done, or at another stage.`
+          : 'Only applicants who are ready for this activity are listed.';
 
   return (
     <>
@@ -332,8 +345,8 @@ function ActivityFormFields({ form, setForm, applicants, highlightApplicant, blo
           value={form.applicant_id}
           onChange={(e) => changeApplicant(e.target.value)}
         >
-          <option value="">{hasActivity ? 'Select applicant' : 'Select an activity first'}</option>
-          {eligible.map((applicant) => <option key={applicant.id} value={applicant.id}>{applicant.full_name}</option>)}
+          <option value="">{!hasActivity ? 'Select an activity first' : !listReady ? 'Loading applicants…' : eligible.length ? 'Select applicant' : 'No applicant is ready'}</option>
+          {eligible.map((applicant) => <option key={applicant.id} value={applicant.id}>{applicant.full_name}{sameName.has(applicant.full_name) ? ` · ${applicant.applicant_code}` : ''}</option>)}
           {/* Opened for one applicant before the list has loaded (or beyond its first page): keep that name. */}
           {fixedPerson && form.applicant_id && !eligible.some((item) => String(item.id) === String(form.applicant_id))
             && <option value={form.applicant_id}>{form.attendee || byId(form.applicant_id)?.full_name || 'Selected applicant'}</option>}
@@ -485,7 +498,13 @@ export default function Activities() {
   }, [role]);
 
   const groups = useMemo(() => remote.data?.groups || [], [remote.data?.groups]);
-  const applicants = useMemo(() => (remote.data?.applicants || []).filter((applicant) => applicant.status !== 'converted'), [remote.data?.applicants]);
+  // The first 100 applicants, plus everybody the Schedule activity form can pick.
+  const [bookableRows, setBookableRows] = useState([]);
+  const applicants = useMemo(() => {
+    const list = remote.data?.applicants || [];
+    const known = new Set(list.map((item) => item.id));
+    return [...list, ...bookableRows.filter((item) => !known.has(item.id))];
+  }, [remote.data?.applicants, bookableRows]);
 
   // Every person (used by the calendar and the read panel: full history).
   const currentGroups = useMemo(() => groups.map((group) => ({ ...group, current: currentActivity(group) })), [groups]);
@@ -565,9 +584,8 @@ export default function Activities() {
   const blockReason = (applicant, type) => {
     if (!applicant || !type || type === 'other') return '';
     if (editing && String(editing.applicant_id) === String(applicant.id)) return '';
-    // Only Scheduling-stage applicants can be booked: Admin's [Set Schedule]
-    // moves a Qualified applicant there first (the API enforces the same).
-    if (applicant.status !== 'scheduled') return 'Not at Scheduling stage';
+    // Only applicants at Orientation & Tasting or Training (the API enforces the same).
+    if (!canBook(applicant)) return 'Not at a stage with a session';
     if (completedKeys.has(`id:${applicant.id}|${type}`)
       || completedKeys.has(`name:${String(applicant.full_name).toLowerCase()}|${type}`)) {
       return 'Already scheduled';
@@ -814,7 +832,6 @@ export default function Activities() {
       starts_at: window.starts_at,
       duration_minutes: window.duration_minutes,
       venue: form.venue || null,
-      meeting_link: form.meeting_link?.trim() || null,
       participants,
       // Session choice: joining the existing session at this date/time, or a
       // separate one created beside it (same date/time, own capacity).
@@ -827,7 +844,7 @@ export default function Activities() {
       if (editing) {
         const applicant = applicants.find((item) => String(item.id) === String(ids[0]));
         await api.put(`/activities/${editing.id}`, buildPayload(applicant, ids[0], parseAttendees(form.attendee, applicant?.full_name)));
-        setSuccess(role === 'sales' ? 'Adjustment requested; awaiting Admin approval.' : 'Activity updated successfully.');
+        setSuccess('Schedule updated. The applicant is told by email.');
         closeForm();
         await remote.reload();
         setMasterRefreshKey((key) => key + 1);
@@ -1387,6 +1404,7 @@ export default function Activities() {
               onJoined={joinedSession}
               onOpenMaster={openInMasterSchedule}
               onReassign={reassignSales}
+              onBookable={setBookableRows}
             />
           </form>
         </Modal>

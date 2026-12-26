@@ -50,7 +50,7 @@ function completion(overrides: Record<string, string> = {}) {
 const label = (type: string) => ({ orientation: 'Orientation/Tasting', training: 'Training' } as any)[type];
 /** Admin books the activity, then its start time is moved into the past (time passes). */
 async function booked(applicantId: number, type: string) {
-  const res = await call('POST', '/activities', { token: admin, body: { applicant_id: applicantId, activity_type: type, title: label(type), starts_at: nextSlot(), duration_minutes: 60, venue: 'Virtual' } });
+  const res = await call('POST', '/activities', { token: admin, body: { applicant_id: applicantId, activity_type: type, title: label(type), starts_at: nextSlot(), duration_minutes: 60, venue: 'Main Office (In-person)' } });
   assert.equal(res.status, 201, JSON.stringify(res.json));
   await q(`update activity_schedules set starts_at = now() - interval '90 minutes', ends_at = now() - interval '30 minutes' where id = $1`, [res.json.data.id]);
   return res.json.data.id as number;
@@ -154,7 +154,7 @@ test('Brand Confirmation is retired; Training waits for Orientation/Tasting veri
   assert.match((await call('POST', `${path}/brand-confirmation/return`, { token: admin, body: { reason: 'Not needed any more.' } })).json.errors.brand_confirmation[0], retired);
 
   // Training cannot be scheduled before Orientation/Tasting is verified.
-  const trainingBody = () => ({ applicant_id: id, activity_type: 'training', title: 'Training', starts_at: nextSlot(), duration_minutes: 60, venue: 'Virtual' });
+  const trainingBody = () => ({ applicant_id: id, activity_type: 'training', title: 'Training', starts_at: nextSlot(), duration_minutes: 60, venue: 'Main Office (In-person)' });
   const early = await call('POST', '/activities', { token: admin, body: trainingBody() });
   assert.match(early.json.errors.activity_type[0], /Training comes after Orientation\/Tasting/);
   const orientation = await booked(id, 'orientation');
@@ -195,6 +195,7 @@ test('the selected brand replaces the applicant brand on Verify; the inquired br
 test('the inquiry edit cannot overwrite a locked brand; legacy applicants are locked and not blocked', async () => {
   const created = await call('POST', '/inquiries', { token: marketing, body: { lead_name: 'Lock Lead', first_name: 'Lock', last_name: 'Lead', phone: '09185551234', source: 'facebook', preferred_brand_id: brandA.id } });
   await call('POST', `/inquiries/${created.json.data.id}/endorse`, { token: marketing, body: {} });
+  await q(`update franchise_inquiries set email = coalesce(email, 'lead' || id || '@example.test'), email_confirmed_at = now() where id = $1`, [created.json.data.id]);
   const applicant = (await call('POST', `/inquiries/${created.json.data.id}/convert`, { token: admin, body: { assigned_sales_user_id: salesUser.id } })).json.data;
   await q(`update applicants set status = 'loi_submitted' where id = $1`, [applicant.id]);
   const edit = await call('PUT', `/inquiries/${created.json.data.id}`, {

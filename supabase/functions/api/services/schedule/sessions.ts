@@ -6,7 +6,7 @@ import { insertRow, updateRow, abort, RawError } from '../../lib/http.ts';
 import { logEvent } from '../applicantStage.ts';
 import { notifyUser } from '../notifications.ts';
 import { activityDone, activityLabel } from '../pipeline.ts';
-import { defaultHandlerId, evaluate, isAdmin, isLive, mergeReasons, SESSION_RELATIONS } from './conflict.ts';
+import { defaultHandlerId, evaluate, heldSeats, isAdmin, isLive, mergeReasons, SESSION_RELATIONS } from './conflict.ts';
 import { acquireDayLocks, addMinutes, iso8601, longDateTime, MINUTE, parseLocal, sessionCapacity } from './rules.ts';
 import { mirror, updateActivity } from './sync.ts';
 
@@ -61,7 +61,7 @@ function resolveChoice(evaluation: Row, data: Row, actor: Row) {
     if (!data.create_separate) {
       violation(admin
         ? 'An overlapping session can take these applicants. Choose "Add to existing session" or "Create separate session".'
-        : 'An overlapping session can take these applicants. Choose "Create separate session (Pending — Admin will review)" or another time.', [], evaluation);
+        : 'An overlapping session can take these applicants. Choose "Create separate session" or another time.', [], evaluation);
     }
     if (!evaluation.separate_allowed) violation('A separate session is not allowed here.', evaluation.separate_blockers, evaluation);
     declined = evaluation.merge_targets.map((t: Row) => t.session_id);
@@ -156,17 +156,13 @@ async function addApplicants(tx: Db, session: Row, ids: number[], actor: Row) {
   // Joining takes a seat in a session that already holds its facility: the facility limit is not re-counted.
   const evaluation = await evaluate(tx, {
     activity_type: session.activity_type, brand_id: session.brand_id, start_at: session.start_at, end_at: session.end_at, handler_id: session.handler_id, venue: session.venue,
-    applicant_ids: ids, existing_count: active.length, max_capacity: session.max_capacity, ignore_session_ids: [session.id], check_applicant_gates: true, check_window: false,
+    applicant_ids: ids, existing_count: active.length + await heldSeats(tx, session.id), max_capacity: session.max_capacity, ignore_session_ids: [session.id], check_applicant_gates: true, check_window: false,
     check_facility: false,
   }, actor, false);
   const reasons = [...evaluation.reasons];
   if (new Date(session.start_at).getTime() <= Date.now()) reasons.unshift('This session has already started.');
   for (const p of active.filter((r) => ids.includes(r.applicant_id))) reasons.push(`Applicant #${p.applicant_id} is already in this session.`);
   if (reasons.length) violation('This applicant cannot be added to the session.', reasons, evaluation);
-  if (!isAdmin(actor) && session.status === 'confirmed') {
-    await updateRow(tx, 'schedule_sessions', session.id, { status: 'pending' });
-    session.status = 'pending';
-  }
   for (const id of ids) {
     // Joining is scheduling: the stage history records it as 'scheduled', like a new session.
     await addApplicantToSession(tx, session, Number(id), actor, { context: { via: 'join' } });
@@ -197,7 +193,7 @@ export function createSession(db: Db, data: Row, actor: Row) {
     const choice = resolveChoice(evaluation, data, actor);
     const session = await createSessionRow(tx, {
       activity_type: proposal.activity_type, brand_id: evaluation.proposal.brand_id, start_at: parseLocal(evaluation.proposal.start_at), end_at: parseLocal(evaluation.proposal.end_at),
-      handler_id: evaluation.proposal.handler_id, venue: proposal.venue, meeting_link: data.meeting_link ?? null, status: isAdmin(actor) ? 'confirmed' : 'pending',
+      handler_id: evaluation.proposal.handler_id, venue: proposal.venue, meeting_link: data.meeting_link ?? null, status: 'confirmed',
       merge_suggested: choice.merge_suggested, max_capacity: proposal.max_capacity, remarks: data.remarks ?? null, created_by: actor.id,
     });
     await history(tx, session.id, 'created', null, snapshot(session), actor, data.remarks ?? null);
@@ -233,7 +229,7 @@ export function updateSession(db: Db, current: Row, data: Row, actor: Row, actio
     const saved = (await updateRow(tx, 'schedule_sessions', session.id, {
       brand_id: evaluation.proposal.brand_id, start_at: start, end_at: end, handler_id: evaluation.proposal.handler_id ?? handlerId, venue,
       meeting_link: 'meeting_link' in data ? data.meeting_link : session.meeting_link, max_capacity: capacity,
-      remarks: 'remarks' in data ? data.remarks : session.remarks, status: isAdmin(actor) ? session.status : 'pending',
+      remarks: 'remarks' in data ? data.remarks : session.remarks, status: session.status,
       merge_suggested: session.merge_suggested || choice.merge_suggested,
     }))!;
     await history(tx, session.id, action, before, snapshot(saved), actor, data.remarks ?? null);
@@ -303,6 +299,23 @@ async function placeInto(tx: Db, participant: Row, target: Row, actor: Row) {
   const { id: _id, created_at: _c, updated_at: _u, session_id: _s, applicant_id: _a, activity_schedule_id: _x, ...carry } = participant;
   // The callers log their own stage event ('merged', 'set_again').
   await addApplicantToSession(tx, target, Number(participant.applicant_id), actor, { activityId: isLiveActivity(record) ? scheduleId : null, fields: carry, event: null });
+}
+
+/** One booking moves to a seat in another live session (an approved request for another schedule). */
+export async function moveSeat(tx: Db, activityId: number, targetId: number, actor: Row): Promise<void> {
+  const [seat] = await tx.query(`select * from schedule_session_participants where activity_schedule_id = $1`, [activityId]);
+  if (!seat) violation('This schedule has no seat to move.');
+  const target = await lockRow(tx, targetId);
+  assertLive(target);
+  const taken = await activeParticipants(tx, target.id);
+  const evaluation = await evaluate(tx, {
+    activity_type: target.activity_type, brand_id: target.brand_id, start_at: target.start_at, end_at: target.end_at, handler_id: target.handler_id, venue: target.venue,
+    applicant_ids: [seat.applicant_id], existing_count: taken.length + await heldSeats(tx, target.id), max_capacity: target.max_capacity, ignore_session_ids: [target.id, seat.session_id], check_window: false, check_facility: false,
+  }, actor, false);
+  if (evaluation.reasons.length) violation('That session can no longer take this applicant.', evaluation.reasons, evaluation);
+  await placeInto(tx, seat, target, actor);
+  await history(tx, target.id, 'participant_added', null, { applicant_id: Number(seat.applicant_id), via: 'request' }, actor);
+  if (!(await activeParticipants(tx, seat.session_id)).length) await updateRow(tx, 'schedule_sessions', seat.session_id, { status: 'cancelled' });
 }
 
 export function mergeSessions(db: Db, sourceId: number, targetId: number, actor: Row, applicantIds: number[] | null = null) {
@@ -389,7 +402,7 @@ export async function setAgain(db: Db, current: Row, applicantId: number, data: 
     const choice = resolveChoice(evaluation, data, actor);
     const fresh = await createSessionRow(tx, {
       activity_type: session.activity_type, brand_id: session.brand_id, start_at: parseLocal(evaluation.proposal.start_at), end_at: parseLocal(evaluation.proposal.end_at),
-      handler_id: evaluation.proposal.handler_id, venue: proposal.venue, meeting_link: session.meeting_link, status: isAdmin(actor) ? 'confirmed' : 'pending',
+      handler_id: evaluation.proposal.handler_id, venue: proposal.venue, meeting_link: session.meeting_link, status: 'confirmed',
       merge_suggested: choice.merge_suggested, max_capacity: sessionCapacity(session.activity_type), remarks: data.remarks ?? null, created_by: actor.id,
     });
     await history(tx, fresh.id, 'created', null, { ...snapshot(fresh), split_from_session_id: session.id }, actor, 'Set Again');

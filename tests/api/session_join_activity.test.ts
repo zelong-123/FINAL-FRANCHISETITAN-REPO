@@ -31,7 +31,7 @@ async function applicant() {
   );
   return a.id as number;
 }
-const ot = (ids: number[], start: string, extra: any = {}) => ({ activity_type: 'orientation', start_at: start, end_at: plusHours(start, 2), applicant_ids: ids, handler_id: salesUser.id, venue: 'Virtual', ...extra });
+const ot = (ids: number[], start: string, extra: any = {}) => ({ activity_type: 'orientation', start_at: start, end_at: plusHours(start, 2), applicant_ids: ids, handler_id: salesUser.id, venue: 'Main Office (In-person)', ...extra });
 
 /** The invariant: an active seat in a live session has exactly one live activity, linked and matching the session. */
 async function assertLinked(applicantId: number, sessionId: number, state = 'scheduled') {
@@ -83,8 +83,8 @@ test('Remove, then add the same applicant again: the seat gets a fresh live reco
   assert.equal((await call('DELETE', `/schedule-sessions/${sessionId}/participants/${b}`, { token: admin, body: {} })).status, 200);
   const again = await call('POST', `/schedule-sessions/${sessionId}/participants`, { token: sales, body: { applicant_id: b } });
   assert.equal(again.status, 200, JSON.stringify(again.json));
-  const live = await assertLinked(b, sessionId, 'pending_admin');
-  assert.equal(live.approval_status, 'pending_admin', 'Sales on a Confirmed session: waits for Admin, as before');
+  const live = await assertLinked(b, sessionId);
+  assert.equal(live.approval_status, 'immediate', 'Sales joins its own applicant without an approval');
 });
 
 test('first join, Admin join from the Master Schedule form, and capacity counts agree with the records', async () => {

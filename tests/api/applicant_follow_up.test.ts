@@ -29,6 +29,7 @@ async function applicant(daysInStage: number, status = 'scheduled', extra: Recor
   const [a] = await q(`insert into applicants (${keys.join(', ')}) values (${keys.map((_, i) => `$${i + 1}`).join(', ')}) returning id`, Object.values(cols));
   await q(`insert into applicant_stage_histories (applicant_id, from_stage, to_stage, changed_by_user_id, changed_at, actor_role) values ($1, 'converted', $2, $3, $4, 'admin')`,
     [a.id, status, adminUser.id, ago(daysInStage)]);
+  await q(`update applicants set stage_entered_at = $2 where id = $1`, [a.id, ago(daysInStage)]);
   return Number(a.id);
 }
 const salesAction = (id: number, daysAgo: number) =>
@@ -60,7 +61,7 @@ test('Overdue at 7+ days and Stalled at 14+ days without a Sales update; a Sales
   assert.equal((await state(requested)).state, null);
 });
 
-test('not Overdue with an upcoming activity or while waiting for Admin review (silently, no state); Approved and closed are excluded', async () => {
+test('not Overdue with an upcoming activity or while waiting for Admin review (silently, no state); closed is excluded', async () => {
   const upcoming = await applicant(20);
   await q(`insert into activity_schedules (applicant_id, activity_type, title, starts_at, ends_at, status, approval_status, scheduled_by_user_id)
     values ($1, 'training', 'Training', now() + interval '2 days', now() + interval '2 days 2 hours', 'confirmed', 'immediate', $2)`, [upcoming, adminUser.id]);
@@ -82,7 +83,7 @@ test('not Overdue with an upcoming activity or while waiting for Admin review (s
 
   assert.equal((await state(await applicant(20, 'for_approval'))).state, null);
   assert.ok(firstError(await call('GET', '/applicants?follow_up=waiting_admin', { token: admin })), 'no Waiting on Admin filter');
-  assert.equal((await state(await applicant(20, 'approved'))).state, null, 'Approved (waiting for the franchisee) is not followed up');
+  assert.equal((await state(await applicant(20, 'approved'))).state, 'stalled', 'Approved: an invite nobody accepts is followed up too');
   const archived = await applicant(20, 'scheduled', { archived_at: new Date().toISOString() });
   assert.equal((await state(archived)).state, null);
 });
@@ -222,6 +223,7 @@ test('Send reminder: Admin only, Overdue/Stalled only, 1 per applicant per 24h, 
     select id, status, status, $2, now() + interval '1 second', 'sales', 'assessment_saved' from applicants where id = $1`, [bySales, salesUser.id]);
   assert.deepEqual([(await state(bySales)).state, (await state(bySales)).reminded], [null, false], 'a Sales update ends it');
   await q(`insert into applicant_stage_histories (applicant_id, from_stage, to_stage, changed_by_user_id, changed_at, actor_role) values ($1, 'converted', 'scheduled', $2, now() + interval '1 second', 'admin')`, [id, adminUser.id]);
+  await q(`update applicants set stage_entered_at = now() + interval '1 second' where id = $1`, [id]);
   assert.equal((await state(id)).reminded, false, 'a stage change ends it');
 
   // After 24 hours another reminder may be sent.

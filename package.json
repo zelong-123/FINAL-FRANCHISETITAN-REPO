@@ -15,6 +15,7 @@
     "import:mysql": "node --no-warnings --env-file-if-exists=.env scripts/import-mysql-dump.mjs",
     "users:create": "node --env-file=.env scripts/create-auth-users.mjs",
     "test:lib": "node --test src/lib/*.test.mjs",
+    "release": "node --no-warnings tools/release.mjs",
     "deploy:api": "node --no-warnings tools/deploy-api.mjs",
     "check:imports": "node tools/check-import-case.mjs",
     "demo:seed": "node --no-warnings supabase/seed/defense-demo.mjs",

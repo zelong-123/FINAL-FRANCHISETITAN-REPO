@@ -7,7 +7,7 @@ import { MILESTONES, QUALIFICATION_KEYS, REQUIRED_MILESTONES } from './applicant
 import { requiredPaymentsBlocker } from './requiredPayments.ts';
 import { loadRequirementRows } from './requirements.ts';
 
-export const NOT_SCHEDULABLE = 'Activities can only be scheduled for applicants at the Scheduling stage. Admin must click Set Schedule first.';
+export const NOT_SCHEDULABLE = 'Only applicants at Orientation & Tasting or Setup & Training can be scheduled.';
 export const LOI_PENDING_BLOCK = 'The LOI is still Pending. Upload the soft-copy image, mark it Verified and click [Complete] in the LOI section before moving to For Approval.';
 const STAGES = PIPELINE.stages as Record<string, { label: string }>;
 export const STAGE_ORDER = Object.keys(STAGES);
@@ -29,7 +29,20 @@ export const TRACKED_ACTIVITY_MILESTONES: Record<string, string> = {
 };
 export const ACTIVITY_ORDER = Object.keys(TRACKED_ACTIVITY_MILESTONES);
 
-export const isSchedulable = (a: Row) => !a.archived_at && a.status === 'scheduled';
+/** Older records at Orientation still carry a status from before the 7 stages: they are booked like the others. */
+export const isSchedulable = (a: Row) => !a.archived_at
+  && (a.status === 'scheduled' || ((a.stage ?? 'orientation') === 'orientation' && ['new', 'converted', 'qualified'].includes(a.status)));
+/** SQL: applicants who can be booked for this activity now: at its stage, with a Sales user, not scheduled
+ * and not done yet. The same rules as the save (gateReasons in schedule/conflict.ts). */
+export const bookableSql = (type: 'orientation' | 'training', a = 'applicants') => `(${a}.archived_at is null and ${a}.assigned_sales_user_id is not null
+  and ${type === 'orientation'
+    ? `coalesce(${a}.stage, 'orientation') = 'orientation' and ${a}.status in ('scheduled', 'new', 'converted', 'qualified')`
+    : `coalesce(${a}.stage, 'training') = 'training' and ${a}.status = 'scheduled' and coalesce((${a}.milestones ->> 'orientation_attended')::boolean, false)
+      and (exists (select 1 from activity_schedules d where d.applicant_id = ${a}.id and d.activity_type = 'orientation' and d.status = 'completed')
+        or exists (select 1 from schedule_session_participants p join schedule_sessions x on x.id = p.session_id where p.applicant_id = ${a}.id and x.activity_type = 'orientation' and p.attendance_status in ('completed', 'attended')))`}
+  and not coalesce((${a}.milestones ->> '${TRACKED_ACTIVITY_MILESTONES[type]}')::boolean, false)
+  and not exists (select 1 from activity_schedules o where o.applicant_id = ${a}.id and o.approval_status <> 'rejected'
+    and (o.status in ('pending', 'confirmed') or (o.activity_type = '${type}' and o.status not in ('cancelled', 'no_show')))))`;
 export const stageLabel = (stage: string | null) => STAGES[stage ?? '']?.label || String(stage ?? '').replace(/_/g, ' ');
 /** Orientation and Product Tasting are one activity: Orientation/Tasting (stored key 'orientation'). */
 export const activityLabel = (type: string) => (type === 'orientation' || type === 'product_tasting' ? 'Orientation/Tasting'

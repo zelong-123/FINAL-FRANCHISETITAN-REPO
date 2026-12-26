@@ -1,5 +1,5 @@
 // Stage order since Dec 2026: 3. Application before 4. LOI & Site; the franchise agreement at stage 5
-// (Agreement & Payment). The migration moves applicants of the redesigned flow that were at LOI & Site
+// (Franchise Agreement). The migration moves applicants of the redesigned flow that were at LOI & Site
 // back to the Application (keeping what they did); earlier-process applicants stay; an approved stage is
 // passed over later; earlier-process applicants at stage 5 count their agreement as an older record.
 import { test } from 'node:test';
@@ -32,7 +32,7 @@ const stageState = async (id: number, key: string) => {
   return r.json.data.stages.find((s: any) => s.key === key);
 };
 
-test('order: Application is stage 3, LOI & Site stage 4, Agreement & Payment stage 5', () => {
+test('order: Application is stage 3, LOI & Site stage 4, Franchise Agreement stage 5', () => {
   assert.deepEqual(STAGES.slice(0, 4), ['orientation', 'application', 'loi_site', 'payment']);
 });
 

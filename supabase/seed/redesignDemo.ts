@@ -53,10 +53,12 @@ export async function seedRedesignDemo(db: Db, api: Api, { tokenFor, origin = 'h
   const joy = await form('Joy', 'Navarro', 'La Pasta', 'Santa Rosa City', 'Balibago', 'Viber', '09171230003');
   await call('POST', `/inquiries/${joy}/follow-ups`, marketing, { channel: 'viber', outcome: 'reached', notes: 'Interested; asked about the orientation schedule.', contacted_at: new Date(Date.now() - 86_400_000).toISOString() });
   const paolo = await form('Paolo', 'Reyes', 'Daily Dash', 'Imus City', 'Anabu', 'Facebook', '09171230004');
-  await call('POST', `/inquiries/${paolo}/follow-ups`, marketing, { channel: 'call', outcome: 'no_answer', notes: 'No answer; will try Viber tomorrow.', contacted_at: new Date(Date.now() - 3 * 3600_000).toISOString() });
+  await call('POST', `/inquiries/${paolo}/follow-ups`, marketing, { channel: 'call', outcome: 'not_interested', notes: 'Chose another franchise for now.', contacted_at: new Date(Date.now() - 3 * 3600_000).toISOString() });
   const ana = await form('Ana', 'Lim', 'Kkopi', 'Dasmariñas City', 'Salitran', 'Referral', '09171230005');
-  await call('POST', `/inquiries/${ana}/follow-ups`, marketing, { channel: 'viber', outcome: 'reached', notes: 'Ready to attend; endorsing to Sales.', contacted_at: new Date(Date.now() - 2 * 86_400_000).toISOString() });
-  await call('POST', `/inquiries/${ana}/endorse`, marketing, { flow: 'redesign', endorsed_to_user_id: salesUser.id });
+  await call('POST', `/inquiries/${ana}/follow-ups`, marketing, { channel: 'viber', outcome: 'reached', notes: 'Ready to attend the orientation; endorsing to Admin.', contacted_at: new Date(Date.now() - 2 * 86_400_000).toISOString() });
+  await call('POST', `/inquiries/${ana}/endorse`, marketing, { flow: 'redesign' });
+
+  await q(`update franchise_inquiries set email_confirmed_at = created_at where id = $1`, [ana]);
 
   // Applicants, each walked to its stage through the API.
   const channels = ['Facebook', 'Viber', 'Referral', 'Walk-in', 'Email'];
@@ -64,16 +66,17 @@ export async function seedRedesignDemo(db: Db, api: Api, { tokenFor, origin = 'h
   const applicant = async (first: string, last: string, brandName: string, city: string, barangay: string, mobile: string) => {
     const id = await form(first, last, brandName, city, barangay, channels[next++ % channels.length], mobile);
     await call('POST', `/inquiries/${id}/follow-ups`, marketing, { channel: 'call', outcome: 'reached', notes: 'Talked about the franchise packages.', contacted_at: new Date(Date.now() - 10 * 86_400_000).toISOString() });
-    await call('POST', `/inquiries/${id}/endorse`, marketing, { flow: 'redesign', endorsed_to_user_id: salesUser.id });
+    await call('POST', `/inquiries/${id}/endorse`, marketing, { flow: 'redesign' });
+    await q(`update franchise_inquiries set email_confirmed_at = created_at where id = $1`, [id]);
     const made = await call('POST', `/inquiries/${id}/convert`, admin, { flow: 'redesign', assigned_sales_user_id: salesUser.id });
     return { id: Number(made.data.id), email: `${first}.${last}@example.com`.toLowerCase(), brandId: await brand(brandName), loc: await place(city, barangay, 'Ground floor near the main entrance') };
   };
   const session = async (a: { id: number }, type: string, hoursAgo: number) => (await q(
     `insert into activity_schedules (applicant_id, activity_type, title, starts_at, ends_at, status, scheduled_by_user_id, assigned_to_user_id, venue)
-     values ($1, $2, $3, now() - ($4 || ' hours')::interval, now() - ($4 || ' hours')::interval + interval '2 hours', 'confirmed', $5, $5, 'Head office') returning id`,
+     values ($1, $2, $3, now() - ($4 || ' hours')::interval, now() - ($4 || ' hours')::interval + interval '2 hours', 'confirmed', $5, $5, 'Main Office (In-person)') returning id`,
     [a.id, type, type === 'orientation' ? 'Orientation/Tasting' : 'Crew training', String(hoursAgo), salesUser.id]))[0].id;
   const orientationDone = async (a: { id: number; brandId: number }) => {
-    // Logged while it was fresh (the log window closes 1 hour after the end), then dated 3 days back.
+    // Logged while it was fresh (Attended closes at the end of the next working day), then dated 3 days back.
     const act = await session(a, 'orientation', 1.5);
     await call('POST', `/activities/${act}/log`, sales, { attended: 'yes', selected_brand_id: a.brandId });
     await q(`update activity_schedules set starts_at = now() - interval '72 hours', ends_at = now() - interval '70 hours' where id = $1`, [act]);
@@ -103,13 +106,13 @@ export async function seedRedesignDemo(db: Db, api: Api, { tokenFor, origin = 'h
   // Orientation: booked for tomorrow; another logged and waiting for Admin.
   const carlo = await applicant('Carlo', 'Mendoza', 'Daily Dash', 'Biñan City', 'Canlalay', '09171230011');
   await q(`insert into activity_schedules (applicant_id, activity_type, title, starts_at, ends_at, status, scheduled_by_user_id, assigned_to_user_id, venue)
-    values ($1, 'orientation', 'Orientation/Tasting', date_trunc('day', now() + interval '1 day') + interval '2 hours', date_trunc('day', now() + interval '1 day') + interval '4 hours', 'confirmed', $2, $2, 'Head office')`, [carlo.id, salesUser.id]);
+    values ($1, 'orientation', 'Orientation/Tasting', date_trunc('day', now() + interval '1 day') + interval '2 hours', date_trunc('day', now() + interval '1 day') + interval '4 hours', 'confirmed', $2, $2, 'Main Office (In-person)')`, [carlo.id, salesUser.id]);
   const pamela = await applicant('Pamela', 'Cruz', 'Daily Dash', 'Cabuyao City', 'Pulo', '09171230012');
   const pAct = await session(pamela, 'orientation', 2.5);
   await call('POST', `/activities/${pAct}/log`, sales, { attended: 'yes', selected_brand_id: pamela.brandId });
   await call('POST', `/pipeline/applicants/${pamela.id}/submit`, sales);
   const wendy = await applicant('Wendy', 'Chua', 'GoDo', 'Calamba City', 'Real', '09171230013');
-  await session(wendy, 'orientation', 30);
+  await session(wendy, 'orientation', 200); // past the next working day: the Log overdue example
 
   // Admin opens every file of the stage under review (ID photo, site photos, paper LOI, signed documents).
   const openAll = async (a: { id: number }) => {
@@ -175,8 +178,8 @@ export async function seedRedesignDemo(db: Db, api: Api, { tokenFor, origin = 'h
   const ramon = await applicant('Ramon', 'Aquino', 'Kkopi', 'Cabuyao City', 'Pulo', '09171230024');
   await orientationDone(ramon);
   await applicationDone(ramon, '09171230024', 'Brgy. Pulo, Cabuyao City, Laguna');
-  await call('POST', `/pipeline/applicants/${ramon.id}/links`, sales, { origin });
   await site(ramon, 2);
+  await call('POST', `/pipeline/applicants/${ramon.id}/links`, sales, { origin });
   const zaldy = await applicant('Zaldy', 'Ferrer', 'GoDo', 'Biñan City', 'Canlalay', '09171230022');
   await orientationDone(zaldy);
   await applicationDone(zaldy, '09171230022', 'Brgy. Canlalay, Biñan City, Laguna');

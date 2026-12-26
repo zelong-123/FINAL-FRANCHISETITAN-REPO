@@ -12,6 +12,8 @@ const AREAS = {
   branches: 'forecast_version',
 };
 
+const EVENT = 'herald:live-sync';
+
 function showBadge() {
   if (document.getElementById('herald-live-update')) return;
   const badge = document.createElement('div');
@@ -47,6 +49,8 @@ export function startLiveSync() {
       const { data } = await api.get('/sync-status', undefined, { timeout: 10000 });
       if (baseline && String(data[key] ?? '') !== String(baseline[key] ?? '')) pendingReload = true;
       baseline = data;
+      // A page that can refresh its own rows does so in place (useLiveRefresh); the rest reload.
+      if (pendingReload && !window.dispatchEvent(new CustomEvent(EVENT, { cancelable: true }))) { pendingReload = false; return; }
       if (pendingReload && !busyOnPage()) {
         showBadge();
         window.setTimeout(() => window.location.reload(), 350);

@@ -76,7 +76,7 @@ test('physical count: a franchisee batch writes balances, movements, count rows 
   // Worse status is reported, and "other" needs a note.
   const worse = await count(b, 'count-2', [{ material_id: mango, counted_quantity_milli: 1500, reason_code: 'other', note: 'Left out overnight' }]);
   assert.equal(worse.status, 201, JSON.stringify(worse.json));
-  assert.match(worse.json.message, /Mango Puree is now Low stock/);
+  assert.match(worse.json.message, /Mango Puree is now Low\b/);
   assert.equal((await q(`select reason from profittrack_material_movements where material_id = $1 and type = 'physical_count'`, [mango]))[0].reason, 'Other: Left out overnight');
 
   // The history list shows counts with their reason.
@@ -236,7 +236,7 @@ test('stock alerts: low / critical / out only, open request, is_new before and a
   assert.equal((await call('POST', '/branches/stock-alerts/seen', { token: b.token, body: {} })).status, 403);
 });
 
-test('stale data: from real counts only (profittrack_counts), older and newer than 3 days', async () => {
+test('stale data: from real counts only (profittrack_counts), older and newer than 7 days', async () => {
   const fresh = await branchAccount();
   const old = await branchAccount();
   const fake = await branchAccount();
@@ -245,7 +245,7 @@ test('stale data: from real counts only (profittrack_counts), older and newer th
   const f = await material(fake, 'Seeded Usage Only', 'kg', 10);
   await count(fresh, 'stale-fresh', [{ material_id: a, counted_quantity_milli: 10000 }]);
   await count(old, 'stale-old', [{ material_id: o, counted_quantity_milli: 10000 }]);
-  await q(`update profittrack_operations set occurred_at = now() - interval '5 days' where location_id = $1 and idempotency_key = 'stale-old'`, [old.id]);
+  await q(`update profittrack_operations set occurred_at = now() - interval '7 days' where location_id = $1 and idempotency_key = 'stale-old'`, [old.id]);
   // A bare physical_count movement (like the supply demo seed's usage history) is NOT a count.
   await q(`insert into profittrack_material_movements (location_id, material_id, type, quantity_delta_milli, reason, recorded_by_user_id, occurred_at) values ($1, $2, 'physical_count', -500, 'Used', $3, now())`, [fake.id, f, fake.user.id]);
 
@@ -254,12 +254,12 @@ test('stale data: from real counts only (profittrack_counts), older and newer th
   assert.ok(card(fresh.id).last_count_at);
   assert.equal(card(fresh.id).is_stale, false);
   assert.ok(card(old.id).last_count_at);
-  assert.equal(card(old.id).is_stale, true, 'older than 3 days');
+  assert.equal(card(old.id).is_stale, true, '7 days ago, the same day the page turns the text red');
   assert.equal(card(fake.id).last_count_at, null, 'a physical_count movement without a count row does not change the last count');
   assert.equal(card(fake.id).is_stale, true);
   const staleNow = overview.summary.stale_branches;
   assert.ok(staleNow >= 2);
-  assert.equal(overview.summary.stale_count_days, 3);
+  assert.equal(overview.summary.stale_count_days, 7);
   const s = overview.summary;
   assert.equal(s.live_branches + s.demo_branches + s.without_portal_account, s.active_branches, 'the Active branches breakdown adds up');
 

@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ADMIN, SALES, setup } from '../support/harness.ts';
 import { sessionActions, sessionStatus } from '../../supabase/functions/api/services/redesign/stages.ts';
-import { fixStageDates, freshenDemoContacts, shiftOpenSessions } from '../../supabase/seed/demo/shiftSessions.ts';
+import { fixStageDates, setDemoStageDays, shiftOpenSessions } from '../../supabase/seed/demo/shiftSessions.ts';
 
 const { pg, call, login } = await setup();
 const admin = await login(ADMIN);
@@ -33,13 +33,19 @@ const record = async (id: number) => {
   return r.json.data.stages.find((s: any) => s.key === 'orientation');
 };
 
-test('live status: the same rule everywhere (1 hour after the end → Log overdue)', () => {
+test('live status: the same rule everywhere (not logged by the end of the next working day → Log overdue)', () => {
   const now = Date.now();
   const row = (startMs: number, extra = {}) => ({ starts_at: new Date(startMs).toISOString(), ends_at: new Date(startMs + 2 * H).toISOString(), status: 'confirmed', approval_status: 'immediate', ...extra });
   assert.equal(sessionStatus(row(now + H)), 'Scheduled');
   assert.equal(sessionStatus(row(now - H)), 'In session');
   assert.equal(sessionStatus(row(now - 2.5 * H)), 'Needs log');
-  assert.equal(sessionStatus(row(now - 4 * H)), 'Log overdue');
+  assert.equal(sessionStatus(row(now - 4 * H)), 'Needs log', 'later the same day it can still be logged as Attended');
+  assert.equal(sessionStatus(row(now - 200 * H)), 'Log overdue');
+  assert.equal(sessionStatus(row(now - 200 * H, { review_status: 'returned' })), 'Needs log', 'returned by Admin: open again for Sales');
+  // Friday 9-11 AM, Manila: Attended until Monday night, not on Tuesday.
+  const friday = { starts_at: '2027-01-08T01:00:00Z', ends_at: '2027-01-08T03:00:00Z', status: 'confirmed', approval_status: 'immediate' };
+  assert.equal(sessionStatus(friday, Date.parse('2027-01-11T15:30:00Z')), 'Needs log');
+  assert.equal(sessionStatus(friday, Date.parse('2027-01-11T16:30:00Z')), 'Log overdue');
   assert.equal(sessionStatus(row(now - 4 * H, { status: 'no_show' })), 'Did Not Attend');
   assert.equal(sessionStatus(row(now - 4 * H, { status: 'completed' })), 'Waiting for Admin');
   assert.equal(sessionStatus(row(now + H, { approval_status: 'pending_admin' })), 'Awaiting approval');
@@ -51,7 +57,7 @@ test('record: no new booking while one is open; checklist and Pipeline agree', a
   let st = await record(id);
   assert.equal(st.session.can_book, true, 'nothing booked: Book shows');
 
-  const act = await book(id, Date.now() - 30 * H); // a past booking nobody logged
+  const act = await book(id, Date.now() - 200 * H); // a past booking nobody logged
   st = await record(id);
   assert.equal(st.session.status, 'Log overdue');
   assert.equal(st.session.can_book, false, 'an open booking hides Book in the Master schedule');
@@ -112,20 +118,38 @@ test('demo: days in stage of older-way rows count from their creation, not from 
   assert.equal(new Date((await q(`select stage_entered_at from applicants where id = $1`, [id]))[0].stage_entered_at).getTime(), new Date(before.stage_entered_at).getTime(), 'moved by the flow: unchanged');
 });
 
-test('demo: late applicants get one recent contact; the Overdue/Stalled examples and active franchisees stay as they are', async () => {
+test('Overdue and Stalled count the days in the current stage; a logged contact clears them; days as applicant count from creation', async () => {
+  const id = await person('Clock Person');
+  const row = async () => (await call('GET', '/pipeline/applicants?stage=all&everything=1', { token: admin })).json.data.rows.find((r: any) => r.id === id);
+  await q(`update applicants set created_at = now() - interval '60 days', stage_entered_at = now() - interval '3 days' where id = $1`, [id]);
+  let r = await row();
+  assert.deepEqual([r.days_in_stage, r.days_as_applicant, r.flag], [3, 60, null], 'old applicant, new stage: not late');
+  await q(`insert into follow_ups (followable_type, followable_id, user_id, actor_role, contacted_at, channel, outcome, notes) values ('applicant', $1, $2, 'sales', now() - interval '30 days', 'call', 'reached', 'Earlier stage')`, [id, salesUser.id]);
+  assert.equal((await row()).flag, null, 'a contact from an earlier stage does not make it late');
+  await q(`update applicants set stage_entered_at = now() - interval '9 days' where id = $1`, [id]);
+  assert.equal((await row()).flag, 'Overdue');
+  await q(`update applicants set stage_entered_at = now() - interval '15 days' where id = $1`, [id]);
+  assert.equal((await row()).flag, 'Stalled');
+  const one = (await call('GET', `/pipeline/applicants/${id}`, { token: admin })).json.data;
+  r = await row();
+  for (const k of ['flag', 'days_in_stage', 'days_as_applicant', 'waiting_on', 'next_action', 'checklist']) assert.deepEqual(r[k], one[k], `the list and the record agree on ${k}`);
+  assert.equal((await call('POST', `/applicants/${id}/follow-ups`, { token: sales, body: { channel: 'viber', outcome: 'reached', notes: '', contacted_at: new Date().toISOString(), contact_log: true } })).status, 201);
+  r = await row();
+  assert.deepEqual([r.flag, r.days_in_stage], [null, 15], 'the contact clears the flag; the days in stage stay');
+});
+
+test('demo: open applicants get 1 to 5 days in their stage, the examples stay Overdue and Stalled; running it again changes nothing', async () => {
   const late = await person('Late Demo');
-  await q(`update applicants set stage_entered_at = now() - interval '30 days' where id = $1`, [late]);
-  const example = await person('Ramon Del Rosario');
-  await q(`update applicants set stage_entered_at = now() - interval '30 days' where id = $1`, [example]);
+  await q(`update applicants set created_at = now() - interval '60 days', stage_entered_at = now() - interval '30 days' where id = $1`, [late]);
+  const ramon = await person('Ramon Del Rosario');
+  await q(`update applicants set created_at = now() - interval '60 days', stage_entered_at = now() - interval '40 days' where id = $1`, [ramon]);
   const recent = await person('Recent Demo');
-  const added = await freshenDemoContacts(db);
-  assert.ok(added >= 1);
-  const contacts = async (id: number) => (await q(`select contacted_at, notes from follow_ups where followable_type = 'applicant' and followable_id = $1`, [id]));
-  const [c] = await contacts(late);
-  assert.ok(Date.now() - new Date(c.contacted_at).getTime() < 3 * 24 * H, 'within the last 2 days');
-  assert.match(c.notes, /demo data/);
-  assert.equal((await contacts(example)).length, 0, 'the example stays late');
-  assert.equal((await contacts(recent)).length, 0, 'not late: nothing added');
-  const again = await freshenDemoContacts(db);
-  assert.equal((await contacts(late)).length, 1, `running it again adds nothing to the same applicant (${again})`);
+  await q(`update applicants set created_at = now() - interval '2 days', stage_entered_at = now() - interval '2 days' where id = $1`, [recent]);
+  const changed = await setDemoStageDays(db);
+  const days = async (id: number) => (await q(`select floor(extract(epoch from (now() - stage_entered_at)) / 86400)::int as d from applicants where id = $1`, [id]))[0].d;
+  assert.ok((await days(late)) >= 1 && (await days(late)) <= 5);
+  assert.equal(await days(ramon), 9);
+  assert.equal(await days(recent), 2, 'already in range: unchanged');
+  assert.ok(!changed.some((x: any) => Number(x.id) === Number(recent)));
+  assert.equal((await setDemoStageDays(db)).length, 0);
 });

@@ -172,6 +172,16 @@ export async function recomputeStatus(db: Db, sessionId: number, actorId: number
   }
 }
 
+/** Marks what changed in a schedule for the others: a blue dot in Activities until each of them opens it. */
+export async function noteNews(db: Db, before: Row | null, after: Row, actorId: number): Promise<void> {
+  if (!['orientation', 'training'].includes(after.activity_type) || !['pending', 'confirmed'].includes(after.status) || after.approval_status === 'rejected') return;
+  const at = (v: unknown) => new Date(v as string).getTime();
+  const kind = !before ? 'new'
+    : before.approval_status === 'pending_admin' && after.approval_status === 'immediate' ? 'approved'
+      : at(before.starts_at) !== at(after.starts_at) || at(before.ends_at) !== at(after.ends_at) ? 'moved' : null;
+  if (kind) await db.query(`update activity_schedules set news_kind = $2, news_at = now(), news_by_user_id = $3 where id = $1`, [after.id, kind, actorId]);
+}
+
 /** Create or update the activity_schedules row that mirrors a participant. */
 export async function mirror(db: Db, participant: Row, session: Row, actorId: number, extra: Row = {}): Promise<Row> {
   const start = new Date(session.start_at);
@@ -191,9 +201,14 @@ export async function mirror(db: Db, participant: Row, session: Row, actorId: nu
     ...extra,
   };
   const [current] = participant.activity_schedule_id ? await db.query(`select * from activity_schedules where id = $1`, [participant.activity_schedule_id]) : [];
-  if (current) return updateActivity(db, current, attributes);
+  if (current) {
+    const saved = await updateActivity(db, current, attributes);
+    await noteNews(db, current, saved, actorId);
+    return saved;
+  }
   const activity = await insertActivity(db, { ...attributes, status: 'confirmed', participants: [], scheduled_by_user_id: actorId });
   await db.query(`update schedule_session_participants set activity_schedule_id = $1 where id = $2`, [activity.id, participant.id]);
   participant.activity_schedule_id = activity.id;
+  await noteNews(db, null, activity, actorId);
   return activity;
 }
