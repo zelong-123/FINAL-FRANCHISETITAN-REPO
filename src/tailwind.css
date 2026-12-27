@@ -392,9 +392,6 @@
 @media (prefers-reduced-motion: reduce) { .ms-calendar .fc-event.ms-drop-mergeable { animation: none; } }
 @media (max-width: 640px) { .ms-calendar .fc { padding: 0 6px 8px; } }
 @media (max-width: 640px) { .ms-calendar .fc .fc-toolbar { justify-content: center; } }
-/* Master Schedule tab: let the page use the full width of the content area
-   (the default page-container caps it at 1640px with side padding). */
-.activities-page:has(.master-schedule.is-embedded) { width: 100%; max-width: none; padding-left: 12px; padding-right: 12px; }
 @media (max-width: 640px) { .ms-calendar .fc .fc-toolbar-title { flex: 1 1 100%; margin: 0; text-align: center; } }
 
 /* Master schedule, minimalist pass (Dec 2026): layered dark surfaces, hairline borders, sentence case,
@@ -931,9 +928,7 @@ td button:hover:not(:disabled) { color: var(--text); border-color: var(--border-
 
 /* Phones: tighter page padding, buttons stay tappable. */
 @media (max-width: 600px) {
-  .inquiries-page,
-  .applicant-pipeline-page,
-  .activities-page {
+  .inquiries-page {
     padding: 14px 10px 24px;
   }
 
@@ -1617,9 +1612,7 @@ td button:hover:not(:disabled) { color: var(--text); border-color: var(--border-
 
 /* Large TV screens: scale the whole page so it reads like a laptop. */
 @media (min-width: 2200px) {
-  .inquiries-page,
-  .applicant-pipeline-page,
-  .activities-page {
+  .inquiries-page {
     zoom: 1.2;
   }
 }

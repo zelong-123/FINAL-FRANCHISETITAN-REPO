@@ -6,7 +6,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { jsPDF } from 'jspdf';
-import { FaFileCsv, FaFileLines, FaFilePdf } from 'react-icons/fa6';
+import { FaChevronLeft, FaFileCsv, FaFileLines, FaFilePdf } from 'react-icons/fa6';
 import { api, fetchBlob, firstValidationMessage } from '../lib/api';
 import { LoadingState, Notice } from '../components/ApiUi';
 import { Button, Card, Chip, SectionTitle, fmtDate, fmtDateTime } from '../components/redesign/ui';
@@ -204,9 +204,8 @@ export default function ApplicationDetailPage() {
   const stateOf = (k) => rec.stages.find((s) => s.key === k)?.state;
 
   return (
-    <div className="page-container w-full max-w-[1680px] mx-auto box-border px-[14px] min-[861px]:pl-[34px] min-[861px]:pr-[20px] pt-[4px] pb-[24px] flex flex-col gap-[16px]">
+    <div className="page-container w-full max-w-[1680px] mx-auto box-border px-[14px] min-[861px]:pl-[34px] min-[861px]:pr-[20px] pt-[12px] pb-[24px] flex flex-col gap-[16px]">
       <SectionTabs set="applicants" />
-      <Link to="/applicants/older?tab=detail" className="text-[13px] font-semibold text-accent w-max">← Back to Application Detail</Link>
       <div className="flex flex-wrap justify-between items-center gap-3 p-[18px_20px] border border-line rounded-[16px] bg-panel">
         <div className="flex flex-col gap-1 min-w-0">
           <span className="text-[11px] font-extrabold tracking-[.1em] uppercase text-muted">Application detail · {rec.stage_label}</span>
@@ -217,6 +216,7 @@ export default function ApplicationDetailPage() {
           <Link to={`/applicants/${id}`}><Button variant="outline">Open full record</Button></Link>
           <Button variant="outline" onClick={csv}><FaFileCsv aria-hidden="true" /> CSV</Button>
           <Button variant="outline" onClick={pdf}><FaFilePdf aria-hidden="true" /> PDF</Button>
+          <Link to="/applicants/older?tab=detail" title="Back to Application Detail"><Button variant="outline"><FaChevronLeft aria-hidden="true" /> Back</Button></Link>
         </span>
       </div>
 
