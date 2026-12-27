@@ -16,12 +16,13 @@ const TONES = {
   warning: 'text-[color:var(--warning-text)] [border-color:color-mix(in_srgb,_var(--warning)_40%,_transparent)] [background:color-mix(in_srgb,_var(--warning)_11%,_transparent)]',
   success: 'text-success-text [border-color:color-mix(in_srgb,_var(--success)_40%,_transparent)] [background:color-mix(in_srgb,_var(--success)_11%,_transparent)]',
 };
-export function Chip({ tone = 'neutral', children, title, borderless = false, light = false }) {
-  return <span title={title} data-sk-block="" className={`inline-flex items-center gap-[5px] min-h-[22px] p-[2px_9px] ${borderless ? '' : 'border'} rounded-[999px] ${light ? 'text-[12px] font-[500]' : 'text-[11px] font-[720]'} whitespace-nowrap ${TONES[tone] || TONES.neutral}`}>{children}</span>;
+export function Chip({ tone = 'neutral', children, title, borderless = false }) {
+  return <span title={title} data-sk-block="" className={`inline-flex items-center gap-[5px] min-h-[22px] p-[2px_9px] ${borderless ? '' : 'border'} rounded-[999px] text-[11px] font-[720] whitespace-nowrap ${TONES[tone] || TONES.neutral}`}>{children}</span>;
 }
 
-export function UrgencyChip({ urgency, light = false }) {
-  return <Chip light={light} tone={URGENCY_TONE[urgency] || 'neutral'}>{urgencyLabel(urgency)}</Chip>;
+/** Urgency as plain text in its colour: no border, no background. */
+export function UrgencyText({ urgency }) {
+  return <span className={`text-[13px] whitespace-nowrap ${TONE_TEXT[URGENCY_TONE[urgency]] || TONE_TEXT.neutral}`}>{urgencyLabel(urgency)}</span>;
 }
 
 const STATUS_TONE = {

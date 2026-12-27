@@ -16,7 +16,7 @@ import useRemote from '../../lib/useRemote';
 import EstimateHint from '../supply/EstimateHint';
 import BranchReceiptModal from './BranchReceiptModal';
 import { ReasonModal } from '../supply/SupplyModals';
-import { Callout, Chip, UrgencyChip } from '../supply/supplyUi';
+import { Callout, Chip, UrgencyText } from '../supply/supplyUi';
 import { BTN_GHOST, BTN_SMALL, qty } from '../supply/supplyStyles';
 
 const NO_PICK = { product_id: '', quantity: '' };
@@ -111,7 +111,7 @@ function RequestCard({ request, preview, onEdit, onCancel, onReceive }) {
           <small className="block mt-[6px] text-[13px] text-[#98a2b8]">Requested {formatDate(request.submitted_at || request.created_at) || '—'} · Delivery {formatDate(date) || '—'}{request.confirmed_delivery_date ? ' (confirmed)' : ''}</small>
           {(request.urgency !== 'normal' || request.parent_request_number) && (
             <div className="mt-[9px] flex flex-wrap gap-[6px]">
-              {request.urgency !== 'normal' && <UrgencyChip urgency={request.urgency} />}
+              {request.urgency !== 'normal' && <UrgencyText urgency={request.urgency} />}
               {request.parent_request_number && <Chip>Backorder of {request.parent_request_number}</Chip>}
             </div>
           )}

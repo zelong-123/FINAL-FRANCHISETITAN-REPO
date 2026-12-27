@@ -26,7 +26,7 @@ import SupplySettingsModal from '../components/supply/SupplySettingsModal';
 import {
   ConfirmActionModal, FindingsModal, FulfillmentModal, ReasonModal, RequestDateModal, ResolveDiscrepancyModal, RestockDateModal, ShortageModal,
 } from '../components/supply/SupplyModals';
-import { Chip, StatusChip, Stepper, UrgencyChip } from '../components/supply/supplyUi';
+import { Chip, StatusChip, Stepper, UrgencyText } from '../components/supply/supplyUi';
 import { BTN_GHOST, BTN_PRIMARY, BTN_SMALL, TOOL, PANEL, branchLabel, waitingText } from '../components/supply/supplyStyles';
 import { useAuth } from '../context/AuthContext';
 
@@ -424,7 +424,7 @@ export default function SupplyRequests() {
                           <div className="text-muted text-[11.5px] [font-family:ui-monospace,monospace]">{r.request_number}</div>
                         </td>
                         <td><span className="text-text text-[13px] whitespace-nowrap">{items.count} item{items.count === 1 ? '' : 's'}</span></td>
-                        <td className="whitespace-nowrap"><UrgencyChip light urgency={r.urgency} /></td>
+                        <td className="whitespace-nowrap"><UrgencyText urgency={r.urgency} /></td>
                         <td><RequestedCell request={r} /></td>
                         <td><TargetCell request={r} /></td>
                         <td><ProgressCell request={r} /></td>
@@ -446,7 +446,7 @@ export default function SupplyRequests() {
                     <button type="button" className="w-full text-left [background:none] border-0 p-0 cursor-pointer" onClick={() => setDrawerId(r.id)}>
                       <div className="flex justify-between gap-2">
                         <div className="min-w-0"><div className="text-text text-[14px] font-[720]">{branchLabel(r.location)}</div><div className="text-muted text-[11px] [font-family:ui-monospace,monospace]">{r.request_number}</div></div>
-                        <UrgencyChip urgency={r.urgency} />
+                        <UrgencyText urgency={r.urgency} />
                       </div>
                       <div className="mt-[8px]"><ProgressCell request={r} /></div>
                       <div className="mt-[6px] flex justify-between gap-2 text-[12px]"><span className="text-muted">{items.count} item{items.count === 1 ? '' : 's'} · {items.first}</span><span className="text-right"><TargetCell request={r} /></span></div>

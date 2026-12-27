@@ -16,7 +16,7 @@ import { supplyStatusLabel } from '../../lib/supplyStatus';
 import useRemote from '../../lib/useRemote';
 import { Notice } from '../ApiUi';
 import SkeletonView from '../SkeletonView';
-import { Callout, Chip, KV, Section, StatusChip, Stepper, UrgencyChip } from './supplyUi';
+import { Callout, Chip, KV, Section, StatusChip, Stepper, UrgencyText } from './supplyUi';
 import { BTN_DANGER, BTN_GHOST, BTN_PRIMARY, BTN_SMALL, STAGES, qty, stageIndex, branchLabel, urgencyLabel } from './supplyStyles';
 
 const when = (value) => (value ? new Intl.DateTimeFormat('en-PH', { timeZone: 'Asia/Manila', month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(value)) : '—');
