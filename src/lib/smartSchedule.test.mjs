@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {
   calendarWeeks, dayTitle, dotSummary, formWindow, joinConfirmText, liveActions, masterScheduleLink, monthOfDate, shiftMonth, slotLabel,
 } from './smartSchedule.js';
-import { panelRange, sessionsInRange } from './masterScheduleDays.js';
+import { feedRange, panelRange, sessionsInRange } from './masterScheduleDays.js';
 
 test('calendar: Mon–Fri only, dots capped at 3 plus "+N", unavailable days carry the reason', () => {
   const days = [
@@ -83,4 +83,10 @@ test('Master Schedule panels count exactly the displayed range (day / shown week
   ];
   assert.deepEqual(sessionsInRange(sessions, panelRange('day', '2026-11-18', '2026-11-16', month)).map((s) => s.id), [1]);
   assert.deepEqual(sessionsInRange(sessions, panelRange('week', '2026-11-16', '2026-11-16', month)).map((s) => s.id), [1, 2], 'next week is not counted');
+});
+
+test('the loaded range covers the mini calendar month and the week on the chart', () => {
+  assert.deepEqual(feedRange('month', '2026-12-28', '2026-12-28', '2026-12'), { from: '2026-12-01T00:00:00+08:00', to: '2027-01-01T00:00:00+08:00' });
+  assert.deepEqual(feedRange('week', '2026-12-28', '2026-12-28', '2026-12'), { from: '2026-12-01T00:00:00+08:00', to: '2027-01-02T00:00:00+08:00' });
+  assert.deepEqual(feedRange('week', '2026-12-28', '2026-12-28', '2027-01'), { from: '2026-12-28T00:00:00+08:00', to: '2027-02-01T00:00:00+08:00' });
 });

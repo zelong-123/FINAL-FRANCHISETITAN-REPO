@@ -12,7 +12,7 @@ import { useAuth } from '../context/AuthContext';
 import { can } from '../lib/roleAccess';
 import SessionForm from '../components/schedule/SessionForm';
 import { MiniCalendar, MonthYearWheel, StatusPanel, WeekSidePanels } from '../components/schedule/MasterSchedulePanels';
-import { addDays, isOutsideHours, isWeekend, manilaToday, mondayOf, monthOf, panelCounts, panelRange, sessionsInRange, shiftBusinessDay, shiftMonth } from '../lib/masterScheduleDays';
+import { addDays, feedRange, isOutsideHours, isWeekend, manilaToday, mondayOf, monthOf, panelCounts, panelRange, sessionsInRange, shiftBusinessDay, shiftMonth } from '../lib/masterScheduleDays';
 import SessionDetail from '../components/schedule/SessionDetail';
 import DropDialog from '../components/schedule/DropDialog';
 import { ACTIVITY_TYPES, SESSION_STATUSES, STATUS_COLORS, activityLabel, formatSessionRange, sessionDidNotAttend, statusLabel } from '../lib/scheduleSessions';
@@ -116,32 +116,27 @@ export default function MasterSchedule({ embedded = false, refreshKey = 0, sessi
     void reloadRef.current();
   }, [refreshKey]);
 
-  const outsideHours = useMemo(() => sessions.filter(isOutsideHours), [sessions]);
   // Weekends are not on the calendar: on a Saturday or Sunday it shows the next working day and its week.
   const dayDate = isWeekend(viewDate) ? shiftBusinessDay(viewDate, 1) : viewDate;
   const pickDay = (date) => setViewDate(date);
 
   // Day is the default. The mode lives in the URL (?mode=day|week|month) so refresh and links keep it.
   const mode = ['day', 'week', 'month'].includes(searchParams.get('mode')) ? searchParams.get('mode') : 'day';
-  const setMode = (next) => { setWeekSlide('ms-cal-grid-next'); setSearchParams((params) => { params.set('mode', next); return params; }); };
+  const setMode = (next) => { setWeekSlide('ms-cal-grid-next'); if (next !== 'month') setMiniMonth(monthOf(dayDate)); setSearchParams((params) => { params.set('mode', next); return params; }); };
   const weekStart = mondayOf(dayDate);
+  // Week always shows Monday to Friday, whichever of its days was picked.
+  const chartDate = mode === 'week' ? weekStart : dayDate;
 
-  // Range: the displayed week in Week mode (ACTIVITIES panel), otherwise the displayed month (status panel).
+  // Range: the month of the mini calendar (for its dots) plus the days on the chart.
   // Must come after `mode` and `weekStart` are declared (reading them earlier throws at render time).
   useEffect(() => {
-    if (mode === 'week') {
-      setRange({ from: `${dayDate}T00:00:00+08:00`, to: `${addDays(weekStart, 5)}T00:00:00+08:00` });
-      return;
-    }
-    const from = `${miniMonth}-01T00:00:00+08:00`;
-    const next = new Date(from);
-    next.setMonth(next.getMonth() + 1);
-    setRange({ from, to: next.toISOString() });
-  }, [mode, dayDate, weekStart, miniMonth]);
+    const next = feedRange(mode, chartDate, weekStart, miniMonth);
+    setRange((current) => (current?.from === next.from && current?.to === next.to ? current : next));
+  }, [mode, chartDate, weekStart, miniMonth]);
   // Counts for the Day status panel and the Week ACTIVITIES + STATUS panels: exactly the displayed
   // range (the day, or the shown week days) with every filter. The summary endpoint answers; if it
   // is missing or fails, the counts come from the loaded list cut to the same range.
-  const summaryRange = useMemo(() => (range ? panelRange(mode, dayDate, weekStart, range) : null), [mode, dayDate, weekStart, range]);
+  const summaryRange = useMemo(() => (range ? panelRange(mode, chartDate, weekStart, range) : null), [mode, chartDate, weekStart, range]);
   const [summaryData, setSummaryData] = useState({ status: null, activity: null });
   useEffect(() => {
     if (!summaryRange) return undefined;
@@ -165,6 +160,7 @@ export default function MasterSchedule({ embedded = false, refreshKey = 0, sessi
     return () => { cancelled = true; };
   }, [summaryRange, filters.activity_type, filters.brand_id, filters.handler_id, filters.status, filters.merge_suggested, refreshKey]);
   const rangeSessions = useMemo(() => sessionsInRange(sessions, summaryRange), [sessions, summaryRange]);
+  const outsideHours = useMemo(() => rangeSessions.filter(isOutsideHours), [rangeSessions]);
   // Same fallback rule for both panels (see panelCounts): summary when it answered, else the loaded list.
   const statusCounts = useMemo(() => panelCounts(summaryData.status ? { status_counts: summaryData.status } : null, rangeSessions).status, [summaryData.status, rangeSessions]);
   const activityCounts = useMemo(() => panelCounts(summaryData.activity ? { activity_counts: summaryData.activity } : null, rangeSessions).activity, [summaryData.activity, rangeSessions]);
@@ -173,11 +169,15 @@ export default function MasterSchedule({ embedded = false, refreshKey = 0, sessi
   const shiftView = (step) => {
     setWeekSlide(step > 0 ? 'ms-cal-grid-next' : 'ms-cal-grid-prev');
     if (mode === 'month') setMiniMonth((current) => shiftMonth(current, step));
-    else if (mode === 'week') pickDay(addDays(weekStart, step * 7));
-    else pickDay(shiftBusinessDay(dayDate, step));
+    else {
+      // The mini calendar follows the chart to the month of the new day.
+      const next = mode === 'week' ? addDays(weekStart, step * 7) : shiftBusinessDay(dayDate, step);
+      pickDay(next);
+      setMiniMonth(monthOf(next));
+    }
   };
   // The calendar skips weekends: on a Saturday or Sunday the title names the Monday shown.
-  const shownDay = shiftBusinessDay(addDays(dayDate, -1), 1);
+  const shownDay = shiftBusinessDay(addDays(chartDate, -1), 1);
   const goToday = () => { pickDay(todayDate); setMiniMonth(monthOf(todayDate)); };
 
   const hasFilters = Boolean(filters.activity_type || filters.brand_id || filters.handler_id || filters.status || filters.merge_suggested);
@@ -502,7 +502,7 @@ export default function MasterSchedule({ embedded = false, refreshKey = 0, sessi
                   sessions={chartSessions}
                   onMonth={setMiniMonth}
                   plain
-                  activeWeekStart={dayDate}
+                  activeWeekStart={chartDate}
                   activeWeekEnd={addDays(weekStart, 6)}
                   onPickDate={(date) => { pickDay(date === dayDate ? weekStart : date); setMiniMonth(monthOf(date)); setCustomOpen(false); }}
                 >
@@ -519,9 +519,9 @@ export default function MasterSchedule({ embedded = false, refreshKey = 0, sessi
         <FullCalendar
           plugins={[dayGridPlugin, timeGridPlugin, interactionPlugin]}
           initialView={mode === 'month' ? 'dayGridMonth' : mode === 'week' ? 'timeGridWeek' : 'timeGridDay'}
-          initialDate={mode === 'month' ? `${miniMonth}-01` : mode === 'week' ? dayDate : dayDate}
-          visibleRange={mode === 'week' ? { start: dayDate, end: addDays(weekStart, 5) } : undefined}
-          key={`${mode}-${mode === 'month' ? miniMonth : dayDate}`}
+          initialDate={mode === 'month' ? `${miniMonth}-01` : chartDate}
+          visibleRange={mode === 'week' ? { start: weekStart, end: addDays(weekStart, 5) } : undefined}
+          key={`${mode}-${mode === 'month' ? miniMonth : chartDate}`}
           headerToolbar={false}
           weekends={false}
           slotMinTime="09:00:00"
@@ -569,7 +569,19 @@ export default function MasterSchedule({ embedded = false, refreshKey = 0, sessi
         )}
         </div>
         {mode !== 'month' && <aside className="lg:col-span-3 flex flex-col gap-[12px] min-w-0" aria-label="Schedule side panels">
-          {mode === 'week' ? <WeekSidePanels activityCounts={activityCounts} statusCounts={statusCounts} showCompleted={pinnedShown.completed} onToggleCompleted={() => togglePinned('completed')} /> : (
+          {mode === 'week' ? <>
+            <MiniCalendar
+              month={miniMonth}
+              selectedDate={dayDate}
+              todayDate={todayDate}
+              sessions={chartSessions}
+              onMonth={setMiniMonth}
+              activeWeekStart={weekStart}
+              activeWeekEnd={addDays(weekStart, 4)}
+              onPickDate={(date) => { pickDay(date); setMiniMonth(monthOf(date)); }}
+            />
+            <WeekSidePanels activityCounts={activityCounts} statusCounts={statusCounts} showCompleted={pinnedShown.completed} onToggleCompleted={() => togglePinned('completed')} />
+          </> : (
           <>
             <MiniCalendar
               month={miniMonth}

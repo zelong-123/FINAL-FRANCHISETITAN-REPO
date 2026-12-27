@@ -126,13 +126,27 @@ export function panelCounts(summary, sessions) {
 }
 
 /**
- * The range the side panels count: exactly what the chart shows. Day = that day; Week = the
- * displayed days (from the shown day to Friday); Month = the month range.
+ * The range the side panels count: exactly what the chart shows. Day = that day; Week = Monday
+ * to Friday (dayDate is then the Monday); Month = the month range.
  */
 export function panelRange(mode, dayDate, weekStart, monthRange) {
   if (mode === 'day') return { from: `${dayDate}T00:00:00+08:00`, to: `${addDays(dayDate, 1)}T00:00:00+08:00` };
   if (mode === 'week') return { from: `${dayDate}T00:00:00+08:00`, to: `${addDays(weekStart, 5)}T00:00:00+08:00` };
   return monthRange;
+}
+
+/**
+ * The range to load: the month of the mini calendar (its dots) and, in Day and Week, the days on the
+ * chart too, because the shown week can reach into another month.
+ */
+export function feedRange(mode, dayDate, weekStart, month) {
+  const monthRange = { from: `${month}-01T00:00:00+08:00`, to: `${shiftMonth(month, 1)}-01T00:00:00+08:00` };
+  if (mode === 'month') return monthRange;
+  const shown = panelRange(mode, dayDate, weekStart, monthRange);
+  return {
+    from: shown.from < monthRange.from ? shown.from : monthRange.from,
+    to: shown.to > monthRange.to ? shown.to : monthRange.to,
+  };
 }
 
 /** Sessions that overlap a { from, to } range (the list fallback of the panel counts). */
