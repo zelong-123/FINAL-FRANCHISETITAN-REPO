@@ -96,7 +96,8 @@ export default function SessionsBoard() {
   const needle = searchText.trim().toLowerCase();
   const matches = (s) => !needle || [s.label, s.venue, s.handler, s.brand, ...s.people.flatMap((p) => [p.full_name, p.applicant_code])]
     .some((v) => String(v ?? '').toLowerCase().includes(needle));
-  const visible = listLoading ? sessions : sessions.filter((s) => (type === 'all' || s.type === type) && matches(s)
+  // The samples of the loading view belong to nobody: they are never filtered by applicant.
+  const visible = listLoading ? (focusApplicant ? sessions.slice(0, 1) : sessions) : sessions.filter((s) => (type === 'all' || s.type === type) && matches(s)
     && (showDone || !queue || (queue === 'today' ? dayKey(s.starts_at) === today : queue === 'requests' ? toAnswer(s) : queue === 'Awaiting approval' ? s.people.some(toApprove) : s.people.some((p) => p.live_status === queue)))
     && (!focusApplicant || s.people.some((p) => p.applicant_id === focusApplicant)));
   // Sessions needing action first, then by day (completed: newest first); 10 a page, grouped by day.
@@ -193,7 +194,8 @@ export default function SessionsBoard() {
                   const on = selected?.key === s.key;
                   const mins = Math.round((new Date(s.ends_at) - new Date(s.starts_at)) / 60000);
                   // Opened for one applicant: the row names that applicant only.
-                  const shown = focusApplicant ? s.people.filter((p) => p.applicant_id === focusApplicant) : s.people;
+                  const own = focusApplicant ? s.people.filter((p) => p.applicant_id === focusApplicant) : [];
+                  const shown = own.length ? own : s.people;
                   return (
                     <button key={s.key} data-sk-open="" type="button" aria-pressed={on} onClick={() => setPicked(on ? null : s.key)}
                       className={`w-full text-left grid grid-cols-[minmax(0,2fr)_minmax(0,1.8fr)_minmax(0,1.5fr)_minmax(0,1.4fr)] gap-x-5 items-center px-5 py-[14px] border-0 border-b border-line cursor-pointer text-text ${on ? 'bg-surface-strong' : 'bg-transparent hover:bg-hover'}`}
