@@ -108,18 +108,19 @@ async function overdueCount(db: Db, f: Filter): Promise<number> {
   return rows.filter((r) => withWorkflow(r, today).overdue).length;
 }
 
-/** The two results Objective 3 is measured by, over the last 90 days: deliveries that arrived on or before the
+/** The two results Objective 3 is measured by, over the last 90 days (or, with `all`, whatever the filter selects): deliveries that arrived on or before the
  * confirmed date, and requests returned to the branch because of missing or wrong details. */
-async function performance(db: Db, f: Filter): Promise<Row> {
+async function performance(db: Db, f: Filter, all = false): Promise<Row> {
+  const recent = (expr: string) => (all ? '' : `${expr} > now() - interval '90 days' and`);
   const where = f.where ? `${f.where} and` : 'where';
   const [d] = await db.query(
     `select count(*)::int as delivered, count(*) filter (where (d.actual_delivered_at at time zone 'Asia/Manila')::date <= coalesce(sr.confirmed_delivery_date, sr.target_delivery_date))::int as on_time
-     from supply_requests sr join deliveries d on d.supply_request_id = sr.id ${where} d.actual_delivered_at > now() - interval '90 days' and coalesce(sr.confirmed_delivery_date, sr.target_delivery_date) is not null`, f.params);
+     from supply_requests sr join deliveries d on d.supply_request_id = sr.id ${where} ${recent('d.actual_delivered_at')} d.actual_delivered_at is not null and coalesce(sr.confirmed_delivery_date, sr.target_delivery_date) is not null`, f.params);
   const [r] = await db.query(
     `select count(*)::int as submitted, count(*) filter (where exists (select 1 from supply_request_status_histories h where h.supply_request_id = sr.id and h.to_status = 'returned'))::int as returned
-     from supply_requests sr ${where} sr.parent_request_id is null and coalesce(sr.submitted_at, sr.created_at) > now() - interval '90 days' and sr.status <> 'draft'`, f.params);
+     from supply_requests sr ${where} ${recent('coalesce(sr.submitted_at, sr.created_at)')} sr.parent_request_id is null and sr.status <> 'draft'`, f.params);
   const rate = (n: number, of: number) => (of ? Math.round((n / of) * 1000) / 10 : null);
-  return { days: 90, delivered: d.delivered, on_time: d.on_time, on_time_rate: rate(d.on_time, d.delivered), submitted: r.submitted, returned: r.returned, returned_rate: rate(r.returned, r.submitted) };
+  return { days: all ? null : 90, delivered: d.delivered, on_time: d.on_time, on_time_rate: rate(d.on_time, d.delivered), submitted: r.submitted, returned: r.returned, returned_rate: rate(r.returned, r.submitted) };
 }
 
 supplyRoutes.get('/supply-requests/stats', viewers, async (c) => {
@@ -181,6 +182,7 @@ supplyRoutes.get('/supply-requests/pipeline', role('admin', 'logistics'), async 
       branch_confirmation: { value: byStatus.delivered, meta: deliveredLatest ? `Latest: ${deliveredLatest}` : 'No deliveries pending' },
     },
     avg_cycle_time: avgCycle,
+    performance: await performance(db, f, true),
     rows: rows.map((sr) => {
       const days = Math.round(daysBetween(sr.created_at, sr.completed_at ?? new Date()) * 10) / 10;
       return {
@@ -281,6 +283,9 @@ async function listCandidates(c: Context<AppEnv>, db: Db, q: Record<string, stri
   });
 }
 
+/** How many requests wait on this user's role: the number of the "Needs my action" tab, for the nav. */
+export const supplyNeedsAction = async (c: Context<AppEnv>): Promise<number> => (await listCandidates(c, c.get('deps').db, {})).filter((r) => r.needs_my_action).length;
+
 function tabCounts(rows: Row[]) {
   const tabs: Row = { needs_action: rows.filter((r) => r.needs_my_action).length };
   for (const [key, statuses] of Object.entries(S.TABS)) tabs[key] = statuses ? rows.filter((r) => statuses.includes(r.status)).length : rows.length;
@@ -380,7 +385,7 @@ supplyRoutes.get('/supply-requests', viewers, async (c) => {
   const f = await scoped(c, db);
   return c.json({
     data,
-    meta: { performance: await performance(db, f), current_page: page, last_page: lastPage, per_page: size, total, from: total ? (page - 1) * size + 1 : null, to: total ? Math.min(page * size, total) : null, sort, ...counts },
+    meta: { current_page: page, last_page: lastPage, per_page: size, total, from: total ? (page - 1) * size + 1 : null, to: total ? Math.min(page * size, total) : null, sort, ...counts },
     links: { first: url(1), last: url(lastPage), prev: page > 1 ? url(page - 1) : null, next: page < lastPage ? url(page + 1) : null },
   });
 });

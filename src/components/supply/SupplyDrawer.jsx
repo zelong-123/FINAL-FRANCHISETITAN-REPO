@@ -14,7 +14,8 @@ import { printDeliveryReceipt } from '../../lib/deliveryReceipt';
 import { getSupplyActions, waitingLine } from '../../lib/supplyActions';
 import { supplyStatusLabel } from '../../lib/supplyStatus';
 import useRemote from '../../lib/useRemote';
-import { LoadingState, Notice } from '../ApiUi';
+import { Notice } from '../ApiUi';
+import SkeletonView from '../SkeletonView';
 import { Callout, Chip, KV, Section, StatusChip, Stepper, UrgencyChip } from './supplyUi';
 import { BTN_DANGER, BTN_GHOST, BTN_PRIMARY, BTN_SMALL, STAGES, qty, stageIndex, branchLabel, urgencyLabel } from './supplyStyles';
 
@@ -169,11 +170,28 @@ function ItemsTable({ request, staff }) {
   );
 }
 
-export default function SupplyDrawer({ requestId, role, onClose, onAction, onOpenRequest, reloadKey, busyKey = '' }) {
+/** The shape of the loading view: what the table already knows about the request, the rest as sample texts. */
+function sampleRequest(row) {
+  const base = row ?? { status: 'under_review', urgency: 'normal', owners: ['admin'], location: { name: 'Brand Branch City Name' }, items: [1, 2, 3].map((id) => ({ id, quantity_requested: 10, product: { name: 'Sample product name', unit: 'pack' } })) };
+  const at = '2026-01-01T09:00:00+08:00';
+  return {
+    status_history: ['submitted', 'review_started', 'submitted'].map((action) => ({ action, at, actor: { full_name: 'Sample name' }, actor_role: 'admin' })),
+    review_lines: base.items.map((i) => ({ item_id: i.id, available: 1200, unavailable: 0, branch_stock_status: 'ok', branch_stock_label: '120 packs, OK', days_covered: 12, suggested: 24 })),
+    delivery_address: 'Sample street, Barangay, City, Province', contact_number: '0917 000 0000', requested_by: { full_name: 'Sample name' }, submitted_at: at, created_at: at,
+    target_delivery_date: at, request_number: 'SR-2026-00000', ...base,
+    documents: [], delivery: base.delivery ? { ...base.delivery, documents: [] } : null, pending_shortage_report: null, pending_date_revision: null, parent: null, backorders: [], other_open_requests: [],
+  };
+}
+
+export default function SupplyDrawer({ requestId, role, onClose, onAction, onOpenRequest, reloadKey, busyKey = '', preview = null }) {
   const remote = useRemote(async () => (await api.get(`/supply-requests/${requestId}`)).data, [requestId, reloadKey]);
   const [error, setError] = useState('');
   const [itemsOpen, setItemsOpen] = useState(true);
-  const r = remote.data;
+  // Until the request arrives (also when another one is opened from here), the panel is drawn with the
+  // table's row of it and sample texts, as a loading view of the same shape.
+  const loaded = Number(remote.data?.id) === Number(requestId) ? remote.data : null;
+  const r = loaded ?? (remote.error ? null : sampleRequest(preview));
+  const Shape = loaded ? React.Fragment : SkeletonView;
   const staff = role === 'admin' || role === 'logistics';
 
   useEffect(() => {
@@ -206,9 +224,9 @@ export default function SupplyDrawer({ requestId, role, onClose, onAction, onOpe
   return createPortal(
     <div className="fixed inset-0 z-140" role="presentation">
       <div className="absolute inset-0 [background:rgba(2,_5,_12,_.6)] [backdrop-filter:blur(4px)] [animation:overlayFade_.18s_ease_both]" onClick={onClose} />
-      <aside role="dialog" aria-label={r ? `Request ${r.request_number}` : 'Request'} className="absolute top-0 right-0 bottom-0 w-[min(720px,_100%)] overflow-y-auto [overscroll-behavior:contain] border-l border-line-strong [background:var(--panel)] [box-shadow:var(--shadow-xl)] p-[22px] pt-[calc(22px_+_env(safe-area-inset-top,0px))] max-[520px]:p-[16px] [animation:drawerIn_.24s_cubic-bezier(.2,.8,.2,1)_both]">
+      <aside role="dialog" aria-label={loaded ? `Request ${r.request_number}` : 'Request'} aria-busy={!loaded && !remote.error} className="absolute top-0 right-0 bottom-0 w-[min(720px,_100%)] overflow-y-auto [overscroll-behavior:contain] border-l border-line-strong [background:var(--panel)] [box-shadow:var(--shadow-xl)] p-[22px] pt-[calc(22px_+_env(safe-area-inset-top,0px))] max-[520px]:p-[16px] [animation:drawerIn_.24s_cubic-bezier(.2,.8,.2,1)_both]">
         <style>{'@keyframes drawerIn{from{transform:translateX(40px);opacity:.4}to{transform:none;opacity:1}}'}</style>
-        {!r && <button type="button" aria-label="Close" className="absolute top-[14px] right-[14px] w-[44px] h-[44px] grid place-items-center border-0 rounded-[10px] bg-transparent text-muted cursor-pointer hover:text-text" onClick={onClose}><FaXmark aria-hidden="true" /></button>}
+        {!loaded && <button type="button" aria-label="Close" className="absolute top-[14px] right-[14px] z-20 w-[44px] h-[44px] grid place-items-center border-0 rounded-[10px] bg-transparent text-muted cursor-pointer hover:text-text" onClick={onClose}><FaXmark aria-hidden="true" /></button>}
         {remote.error && (
           <div className="clear-both pt-[8px]">
             <Notice type="error">{`This request could not be loaded. ${remote.error}`}</Notice>
@@ -216,10 +234,11 @@ export default function SupplyDrawer({ requestId, role, onClose, onAction, onOpe
           </div>
         )}
         <Notice type="error">{error}</Notice>
-        {!r ? (!remote.error && <div className="clear-both pt-[8px]"><LoadingState label="Loading request…" /></div>) : (
-          <>
+        {r && (
+          <Shape {...(loaded ? {} : { label: 'Loading request' })}>
+          <div data-sk-content="">
             <div className="sticky top-[-22px] z-[5] -mx-[22px] -mt-[22px] mb-[4px] px-[22px] pt-[22px] pb-[10px] [background:var(--panel)] max-[520px]:-mx-[16px] max-[520px]:px-[16px] max-[520px]:top-[-16px] max-[520px]:-mt-[16px] max-[520px]:pt-[16px]">
-              <button type="button" aria-label="Close" className="absolute top-[14px] right-[14px] z-10 w-[44px] h-[44px] grid place-items-center border-0 rounded-[10px] bg-transparent text-muted cursor-pointer hover:text-text" onClick={onClose}><FaXmark aria-hidden="true" /></button>
+              <button type="button" data-sk-skip="" aria-label="Close" className="absolute top-[14px] right-[14px] z-10 w-[44px] h-[44px] grid place-items-center border-0 rounded-[10px] bg-transparent text-muted cursor-pointer hover:text-text" onClick={onClose}><FaXmark aria-hidden="true" /></button>
               <div className="pr-[52px] text-muted text-[12px] [font-family:ui-monospace,monospace]">{r.request_number}</div>
               <div className="flex items-center gap-[10px]">
                 <h2 className="m-[4px_0_8px] text-text text-[24px] font-[700] leading-[1.2]">{branchLabel(r.location)}</h2>
@@ -429,7 +448,8 @@ export default function SupplyDrawer({ requestId, role, onClose, onAction, onOpe
                 })}
               </ol>
             </Section>
-          </>
+          </div>
+          </Shape>
         )}
       </aside>
     </div>,

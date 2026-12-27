@@ -1727,12 +1727,21 @@ td button:hover:not(:disabled) { color: var(--text); border-color: var(--border-
   font-size: 12.5px; font-weight: 600; cursor: pointer; transition: transform .2s var(--ease-ui), border-color .2s var(--ease-ui), color .2s var(--ease-ui), background-color .2s var(--ease-ui); }
 .cat-tab:hover { transform: scale(1.05); border-color: var(--primary); color: var(--text); }
 .cat-tab.is-on { border-color: var(--primary); background: var(--surface-strong); color: var(--text); }
+/* The number in a category tab: plain text in the colour of what it counts. */
+.cat-count { font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--muted); }
+.cat-count.is-danger { color: #f87171; }
+.cat-count.is-accent { color: #60a5fa; }
+.cat-count.is-success { color: #4ade80; }
 .cat-tab.is-done { border-color: #16a34a; background: rgba(34, 197, 94, .12); color: #4ade80; }
 @media (prefers-reduced-motion: reduce) { .cat-tab, .filter-box { transition: none; } .cat-tab:hover { transform: none; } }
 
 /* Loading views (components/SkeletonView.jsx): the real layout with its contents hidden, and a bar with a passing light over each. */
 .sk-shape tbody td { color: transparent !important; }
 .sk-shape tbody td *, .sk-shape [role='listitem'] * { visibility: hidden !important; }
+/* A side panel (data-sk-content): its lines and boxes stay, the words, icons and buttons are hidden. */
+.sk-shape [data-sk-content], .sk-shape [data-sk-content] * { -webkit-text-fill-color: transparent !important; }
+.sk-shape [data-sk-content] :is(button, svg, img, [data-sk-block], tbody td *) { visibility: hidden !important; }
+.sk-shape [data-sk-content] h3::before { visibility: hidden; }
 .sk-bar { position: absolute; overflow: hidden; background: color-mix(in srgb, var(--text) 9%, transparent); }
 .sk-bar::after { content: ''; position: absolute; inset: 0; transform: translateX(-100%); animation: sk-pass 1.5s ease-in-out infinite; animation-delay: calc(var(--sk-x, 0) * .4ms);
   background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--text) 20%, transparent), transparent); }

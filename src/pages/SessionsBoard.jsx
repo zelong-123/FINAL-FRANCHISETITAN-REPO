@@ -38,7 +38,7 @@ const dayKey = (d) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila'
 const dayLabel = (d) => manila({ weekday: 'short', month: 'short', day: 'numeric' }).format(new Date(d));
 const fullDate = (d) => manila({ month: 'short', day: 'numeric', year: 'numeric' }).format(new Date(d));
 const time = (d) => manila({ hour: 'numeric', minute: '2-digit' }).format(new Date(d));
-const field = 'min-h-[36px] px-2 rounded-[6px] border border-input-line bg-input-bg text-text text-[13px]';
+const field = 'min-h-[36px] px-2 rounded-[10px] border border-input-line bg-input-bg text-text text-[13px]';
 
 /** Ended, and somebody in it is not logged yet: the blue dot of the assigned Sales user. */
 const toComplete = (s) => s.people.some((p) => ['Needs log', 'Log overdue'].includes(p.live_status));
@@ -168,7 +168,7 @@ export default function SessionsBoard() {
           </span>
         )}
         {focusApplicant && <span className="inline-flex items-center gap-2 ml-2 text-[12.5px] text-muted">Showing one applicant only<Link to="/activities" onClick={() => setPicked(null)} className="font-semibold text-accent">Show everyone</Link></span>}
-        <label className="ml-auto flex-[0_1_420px] min-w-[240px] flex items-center gap-2 min-h-[38px] px-3 border border-input-line rounded-[6px] bg-input-bg text-muted text-[13px]">Search
+        <label className="ml-auto flex-[0_1_420px] min-w-[240px] flex items-center gap-2 min-h-[38px] px-3 border border-input-line rounded-[10px] bg-input-bg text-muted text-[13px]">Search
           <input aria-label="Search sessions" placeholder="Applicant, code, handler, place" value={searchText} onChange={(e) => setSearchText(e.target.value)} className="flex-1 min-w-0 border-0 bg-transparent text-text text-[14px] outline-none" />
         </label>
       </div>

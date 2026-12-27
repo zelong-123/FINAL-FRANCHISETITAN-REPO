@@ -15,7 +15,7 @@ import ContactLog, { CHANNEL_LABEL, OUTCOME_LABEL } from '../components/redesign
 import SectionTabs from '../components/redesign/SectionTabs';
 import PaymentClearance from '../components/redesign/PaymentClearance';
 import HistoryCard from '../components/redesign/HistoryCard';
-import { FaArrowRightArrowLeft, FaCameraRetro, FaCircleCheck, FaClipboardCheck, FaLock, FaRegCalendar, FaRegCalendarPlus, FaRegCircle, FaRegCircleDot, FaRegEye, FaRegImage, FaRegImages, FaRegPenToSquare } from 'react-icons/fa6';
+import { FaArrowRightArrowLeft, FaCameraRetro, FaCircleCheck, FaChevronLeft, FaClipboardCheck, FaLock, FaRegCalendar, FaRegCalendarPlus, FaRegCircle, FaRegCircleDot, FaRegEye, FaRegImage, FaRegImages, FaRegPenToSquare } from 'react-icons/fa6';
 
 const refCache = { ref: null, brgy: new Map() };
 const staffLocations = () => (refCache.ref ??= api.get('/ph-locations').then((r) => r.data));
@@ -73,9 +73,8 @@ export default function ApplicantRecord() {
   const selected = view === 'inquiry' ? 'inquiry' : shown?.key;
 
   return (
-    <div className="page-container w-full max-w-[1680px] mx-auto box-border px-[14px] min-[861px]:pl-[34px] min-[861px]:pr-[20px] pt-[4px] pb-[24px] flex flex-col gap-[16px]">
+    <div className="page-container w-full max-w-[1680px] mx-auto box-border px-[14px] min-[861px]:pl-[34px] min-[861px]:pr-[20px] pt-[12px] pb-[24px] flex flex-col gap-[16px]">
       <SectionTabs set="applicants" />
-      <Link to="/applicants" className="text-[12.5px] font-semibold text-muted hover:text-text w-max no-underline">← Applicants</Link>
       {toast && <div role="status" className="fixed bottom-5 right-5 z-50 px-4 py-3 rounded-[8px] bg-[#16a34a] text-white text-[14px] font-semibold shadow-xl">{toast}</div>}
 
       <header className="flex flex-wrap items-center justify-between gap-4">
@@ -96,6 +95,7 @@ export default function ApplicantRecord() {
             <button type="button" aria-expanded={noteOpen} onClick={() => setNoteOpen(!noteOpen)} className={`${BTN_OUTLINE} ${noteOpen ? 'border-[#6366f1]' : ''}`}><FaRegPenToSquare aria-hidden="true" /> Log note</button>
           )}
           {headerAction}
+          <Link to="/applicants" aria-label="Back to Applicants" title="Back to Applicants" className={BTN_OUTLINE}><FaChevronLeft aria-hidden="true" /> Back</Link>
         </div>
       </header>
 
@@ -457,7 +457,6 @@ function LoiSite({ data, canEdit, role, onChanged, reload }) {
                 [`${data.brand ?? 'Same-brand'} branches nearby`, nearby ? `${nearby.barangay || 'None'} in ${nearby.barangay_name} · ${nearby.city} in ${nearby.city_name}` : '—']].map(([k, v]) => (
                 <span key={k} className="flex flex-col gap-[3px]"><span className="text-[12px] font-semibold text-muted">{k}</span><span className="text-[13.5px] text-text">{v}</span></span>
               ))}
-              {data.applicant.site_visited !== null && data.applicant.site_visited !== undefined && <span className="text-[12.5px] text-muted sm:col-span-2">Site visited by the franchisor: {data.applicant.site_visited ? `Yes${data.applicant.site_visited_on ? ` · ${fmtDate(data.applicant.site_visited_on)}` : ''}` : 'Not recorded as visited'}</span>}
             </div>
           )}
         </div>
@@ -606,7 +605,7 @@ export function SignedRow({ data, doc, onOpened }) {
           <span className="flex flex-col gap-[2px] min-w-0"><b className="text-[13px] text-text">{{ loi: 'Letter of Intent', application: 'Application form', agreement: 'Franchise agreement' }[doc.kind]} · v{doc.version}</b>
             <span className="text-[11.5px] text-muted">{doc.method === 'esign' ? `E-signed ${fmtDateTime(doc.signed_at)} · code sent to ${doc.otp_contact ?? 'email'}` : `Paper copy uploaded ${fmtDateTime(doc.signed_at)}`}</span>
             {doc.countersigned_at && <span className="text-[11.5px] text-muted">Signed for Franchise Titan {fmtDateTime(doc.countersigned_at)}</span>}</span></span>
-        <span className="flex items-center gap-[10px]">{doc.opened_by_me !== undefined && <span className={`text-[11.5px] font-bold ${doc.opened_by_me ? 'text-[#16a34a]' : 'text-muted'}`}>{doc.opened_by_me ? 'Opened by you' : 'Not opened by you'}</span>}
+        <span className="flex items-center gap-[10px]">{doc.opened_by_me !== undefined && <span className={`text-[11.5px] font-bold ${doc.opened_by_me ? 'text-[#16a34a]' : 'text-muted'}`}>{doc.opened_by_me ? 'Opened' : 'Not opened'}</span>}
           <Button variant="outline" className="min-h-[36px]" onClick={() => (doc.method === 'paper' && doc.document_id ? openDocument(data.id, doc.document_id).then(() => onOpened?.()) : setOpen(true))}>Open</Button></span>
       </div>
       {open && <SignedViewer applicantId={data.id} doc={doc} onClose={() => { setOpen(false); onOpened?.(); }} />}
@@ -663,22 +662,64 @@ function SubmitBar({ data, stage, onDone }) {
   );
 }
 
+/** One file of the review, at full size. Loading it is what records it as opened by this Admin. */
+function ReviewFile({ applicantId, file, onLoaded }) {
+  const [state, setState] = useState({});
+  useEffect(() => {
+    let gone = false; let made = '';
+    const load = file.kind === 'signed'
+      ? api.get(`/pipeline/applicants/${applicantId}/signed/${file.id}`).then((r) => ({ doc: r.data }))
+      : fetchBlob(`/applicants/${applicantId}/documents/${file.id}/download`).then((blob) => { made = URL.createObjectURL(blob); return { url: made, pdf: blob.type === 'application/pdf' }; });
+    load.then((next) => { if (gone) { if (made) URL.revokeObjectURL(made); return; } setState(next); onLoaded(file); })
+      .catch((e) => { if (!gone) setState({ error: firstValidationMessage(e) }); });
+    return () => { gone = true; if (made) URL.revokeObjectURL(made); };
+  }, [applicantId, file.kind, file.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const wide = file.kind === 'signed' || state.pdf;
+  return (
+    <figure className={`m-0 min-w-0 flex flex-col gap-2 ${wide ? 'sm:col-span-2' : ''}`}>
+      <figcaption className="text-[13.5px] font-semibold text-text">{file.label}</figcaption>
+      {state.error ? <Notice type="error">{state.error}</Notice>
+        : state.doc ? <div className="rounded-[8px] bg-[#eef0f6] text-[#161a2b] p-3"><FormalDocument doc={state.doc} /></div>
+          : state.pdf ? <iframe src={state.url} title={file.label} className="w-full h-[70vh] rounded-[8px] border border-line bg-white" />
+            : state.url ? <a href={state.url} target="_blank" rel="noreferrer" title="Open at full size"><img src={state.url} alt={file.label} className="block w-full max-h-[440px] rounded-[8px] border border-line bg-[#0b0f19] object-contain" /></a>
+              : <span className={`ui-skeleton block w-full ${file.kind === 'signed' ? 'h-[420px]' : 'aspect-[16/10]'}`} role="status" aria-label={`Loading ${file.label}`} />}
+    </figure>
+  );
+}
+
+/** Every file of the stage in one window: seeing them here is enough to approve. */
+function ReviewFiles({ applicantId, title, files, error, busy, blocked, approveLabel, onApprove, onClose }) {
+  const [loaded, setLoaded] = useState({});
+  const key = (f) => `${f.kind}-${f.id}`;
+  const waiting = files.filter((f) => !loaded[key(f)]).length;
+  useEffect(() => { const onKey = (e) => { if (e.key === 'Escape') onClose(); }; window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey); }, [onClose]);
+  return createPortal(
+    <div className="fixed inset-0 z-[200] bg-black/70 grid place-items-center p-4" role="dialog" aria-modal="true" aria-label={`Files · ${title}`} onClick={onClose}>
+      <div className="w-full max-w-[940px] max-h-[92vh] flex flex-col border border-line rounded-[10px] bg-panel animate-[panel-in_.18s_ease-out]" onClick={(e) => e.stopPropagation()}>
+        <header className="flex items-center justify-between gap-3 p-[14px_20px] border-b border-line">
+          <span className="flex flex-col gap-[2px] min-w-0"><b className="text-[17px] text-text">{title}</b><span className="text-[12.5px] text-muted">{files.length} file{files.length === 1 ? '' : 's'} to review</span></span>
+          <button type="button" aria-label="Close" onClick={onClose} className="flex-none w-[34px] h-[34px] rounded-[6px] border-0 bg-transparent text-muted text-[22px] leading-none cursor-pointer hover:text-text hover:bg-hover">×</button>
+        </header>
+        <div className="min-h-0 overflow-y-auto p-[18px_20px] grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-5">
+          {files.map((f) => <ReviewFile key={key(f)} applicantId={applicantId} file={f} onLoaded={(x) => setLoaded((m) => ({ ...m, [key(x)]: true }))} />)}
+        </div>
+        <footer className="flex flex-wrap items-center justify-end gap-3 p-[14px_20px] border-t border-line">
+          {(error || blocked) && <span className={`mr-auto text-[12.5px] ${error ? 'text-[#ef4444]' : 'text-muted'}`}>{error || blocked}</span>}
+          <Button variant="outline" onClick={onClose}>Close</Button>
+          <Button variant="approve" busy={busy} disabled={waiting > 0 || Boolean(blocked)} title={waiting ? 'The files are still loading' : undefined} onClick={onApprove}>{approveLabel}</Button>
+        </footer>
+      </div>
+    </div>, document.body,
+  );
+}
+
 function ReviewBox({ data, stage, onDone, reload }) {
   const [remarks, setRemarks] = useState('');
-  const [visited, setVisited] = useState('');
-  const [visitedOn, setVisitedOn] = useState('');
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const left = data.review?.unopened ?? 0;
-  const files = data.review?.unopened_files ?? [];
-  // Opens a file from here: the same viewers as the sections above.
-  const [viewing, setViewing] = useState(null);
-  const openFile = (f) => {
-    const slot = data.site.slots.find((s) => Number(data.site.photo_ids?.[s.key]) === f.id);
-    if (f.kind === 'document' && !slot) { openDocument(data.id, f.id).then(reload); return; }
-    setViewing(slot ? { slot, photo: data.site.photos.find((p) => Number(p.id) === f.id) } : { doc: data.signed.find((d) => Number(d.id) === f.id) });
-  };
-  const closeFile = () => { setViewing(null); reload(); };
+  const files = data.review?.files ?? [];
+  const [showFiles, setShowFiles] = useState(false);
   // Stage 5: Admin signs the applicant's e-signed agreement for Franchise Titan before approving.
   const agreement = stage.key === 'payment' ? data.signed.find((d) => d.kind === 'agreement' && d.method === 'esign') : null;
   const unsigned = Boolean(agreement) && !agreement.countersigned_at;
@@ -690,7 +731,8 @@ function ReviewBox({ data, stage, onDone, reload }) {
   const decide = async (decision) => {
     setBusy(decision); setError('');
     try {
-      const r = await api.post(`/pipeline/applicants/${data.id}/review`, { decision, remarks, site_visited: visited || undefined, site_visited_on: visitedOn || undefined });
+      const r = await api.post(`/pipeline/applicants/${data.id}/review`, { decision, remarks });
+      setShowFiles(false);
       onDone(r.message);
     } catch (e) { setError(firstValidationMessage(e)); } finally { setBusy(''); }
   };
@@ -698,15 +740,10 @@ function ReviewBox({ data, stage, onDone, reload }) {
   return (
     <div className="border border-[#6366f1]/60 rounded-[8px] bg-panel p-[16px_18px] flex flex-col gap-3">
       <div className="flex justify-between items-center gap-2 flex-wrap"><b className="text-[15px] text-text">Admin review · {stage.label}</b>
-        <span className={`text-[12px] font-bold ${left ? 'text-[#d97706]' : 'text-[#16a34a]'}`}>{data.review.files ? (left ? `${left} file${left > 1 ? 's' : ''} not opened yet` : 'Every file opened') : 'No files to open'}</span></div>
-      {stage.key === 'loi_site' && (
-        <div className="flex flex-wrap gap-4 items-center text-[13px] text-text">
-          <span className="text-[12px] font-semibold text-muted">Site visited by the franchisor (optional)</span>
-          <label className="flex gap-[6px] items-center"><input type="radio" name="sv" checked={visited === 'yes'} onChange={() => setVisited('yes')} /> Yes</label>
-          <label className="flex gap-[6px] items-center"><input type="radio" name="sv" checked={visited === 'no'} onChange={() => setVisited('no')} /> Not yet</label>
-          {visited === 'yes' && <input type="date" value={visitedOn} onChange={(e) => setVisitedOn(e.target.value)} className="min-h-[36px] px-2 rounded-[6px] border border-input-line bg-input-bg text-text" />}
-        </div>
-      )}
+        <span className="flex items-center gap-[12px]">
+          {left > 0 && <span className="text-[12px] font-semibold text-[#d97706]">{left} not opened yet</span>}
+          {files.length > 0 ? <Button variant="outline" className="min-h-[36px]" onClick={() => setShowFiles(true)}><FaRegEye aria-hidden="true" /> Open files ({files.length})</Button> : <span className="text-[12px] text-muted">No files to open</span>}
+        </span></div>
       {unsigned && (
         <div className="flex flex-col gap-2 p-[14px] rounded-[8px] border border-line bg-surface-subtle">
           <b className="text-[14px] text-text">Sign for Franchise Titan</b>
@@ -718,17 +755,13 @@ function ReviewBox({ data, stage, onDone, reload }) {
       <label className="flex flex-col gap-[6px] text-[12px] font-semibold text-muted">Remarks (required for Return or Reject)
         <textarea rows={2} value={remarks} onChange={(e) => setRemarks(e.target.value)} placeholder="e.g. The front photo is blurry; please retake it." className="border border-input-line rounded-[6px] bg-input-bg text-text text-[14px] p-[10px_12px] resize-y" />
       </label>
-      {files.length > 0 && (
-        <div className="flex flex-wrap items-center gap-2 text-[12.5px] text-text-secondary">
-          <span>Open {files.length > 1 ? 'these files' : 'this file'} to approve:</span>
-          {files.map((f) => <button key={`${f.kind}-${f.id}`} type="button" onClick={() => openFile(f)} className="inline-flex items-center gap-[6px] min-h-[30px] px-[10px] rounded-[6px] border border-line-strong bg-transparent text-text text-[12.5px] font-semibold cursor-pointer hover:bg-hover"><FaRegEye aria-hidden="true" />{f.label}</button>)}
-        </div>
+      {showFiles && (
+        <ReviewFiles applicantId={data.id} title={stage.label} files={files} error={error} busy={busy === 'approve'} approveLabel={`Approve ${label}`}
+          blocked={unsigned ? 'Close this and sign for Franchise Titan first.' : ''} onApprove={() => decide('approve')} onClose={() => { setShowFiles(false); reload(); }} />
       )}
-      {viewing?.photo && <PhotoViewer applicantId={data.id} slot={viewing.slot} photo={viewing.photo} onClose={closeFile} />}
-      {viewing?.doc && <SignedViewer applicantId={data.id} doc={viewing.doc} onClose={closeFile} />}
-      {error && <span className="text-[12.5px] text-[#ef4444]">{error}</span>}
+      {error && !showFiles && <span className="text-[12.5px] text-[#ef4444]">{error}</span>}
       <div className="flex gap-2 flex-wrap">
-        <Button variant="approve" className="flex-1" busy={busy === 'approve'} disabled={left > 0 || unsigned} onClick={() => decide('approve')}>Approve {label}</Button>
+        <Button variant="approve" className="flex-1" busy={busy === 'approve'} disabled={unsigned} title={left > 0 ? 'Shows the files first' : undefined} onClick={() => (left > 0 ? setShowFiles(true) : decide('approve'))}>Approve {label}</Button>
         <Button variant="return" busy={busy === 'return'} onClick={() => decide('return')}>Return to Sales</Button>
         <Button variant="reject" busy={busy === 'reject'} onClick={() => decide('reject')}>Reject</Button>
       </div>

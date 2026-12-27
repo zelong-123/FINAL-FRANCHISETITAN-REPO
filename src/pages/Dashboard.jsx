@@ -714,6 +714,31 @@ function StageBreakdownPanel({ stages, loading, error }) {
   );
 }
 
+/** The two results of the supply process, for the requests of the chosen dates: how many arrived on time,
+ * and how many went back to the branch because of missing details (Logistics never sees those). */
+function SupplyPerformancePanel({ data, isAdmin, loading, error }) {
+  const p = data ?? {};
+  const rows = [
+    { label: 'On-time deliveries', rate: p.on_time_rate, of: p.delivered, detail: `${formatNumber(p.on_time)} of ${formatNumber(p.delivered)} arrived on or before the confirmed date`, none: 'No deliveries in these dates', good: Number(p.on_time_rate) >= 80 },
+    ...(isAdmin ? [{ label: 'Returned for incomplete details', rate: p.returned_rate, of: p.submitted, detail: `${formatNumber(p.returned)} of ${formatNumber(p.submitted)} requests went back to the branch`, none: 'No requests in these dates', good: Number(p.returned_rate) <= 20 }] : []),
+  ];
+  return (
+    <PanelShell chart title="Supply performance" subtitle="On-time deliveries and requests returned to the branch">
+      <PanelBody loading={loading} error={error}>
+        <div className={`grid gap-x-[40px] gap-y-[18px] p-[18px] ${isAdmin ? 'grid-cols-2 max-[760px]:grid-cols-1' : ''}`}>
+          {rows.map((r) => (
+            <div key={r.label} className="min-w-0 flex flex-col gap-[8px]">
+              <span className="flex items-baseline justify-between gap-3"><span className="text-text text-[13.5px] font-[600]">{r.label}</span><b className={`text-[22px] font-[700] leading-none tabular-nums ${!r.of ? 'text-muted' : r.good ? 'text-success-text' : 'text-warning-text'}`}>{r.of ? `${formatNumber(r.rate, 1)}%` : '—'}</b></span>
+              <span className="block h-[6px] overflow-hidden rounded-[3px] [background:var(--surface-strong)]" aria-hidden="true"><i className={`block h-full rounded-[3px] ${r.good ? '[background:var(--success)]' : '[background:var(--warning)]'}`} style={{ width: `${r.of ? Math.min(100, Number(r.rate)) : 0}%` }} /></span>
+              <span className="text-muted text-[12px]">{r.of ? r.detail : r.none}</span>
+            </div>
+          ))}
+        </div>
+      </PanelBody>
+    </PanelShell>
+  );
+}
+
 function FulfillmentTrendPanel({ rows, loading, error }) {
   return (
     <PanelShell chart title="Fulfillment trend" subtitle="Submitted vs completed supply requests per month">
@@ -758,7 +783,7 @@ function renderPanelList(panels, renderPanel) {
 const ADMIN_PANEL_GROUPS = {
   inquiries: ['inquiryAcquisition', 'inquirySource', 'applicantFunnel', 'followUpBySales', 'recentApplications'],
   operation: ['salesTrend', 'topBranches', 'insights'],
-  supply: ['stageChevrons', 'inventoryHealth', 'fulfillmentTrend', 'transactions'],
+  supply: ['stageChevrons', 'supplyPerformance', 'inventoryHealth', 'fulfillmentTrend', 'transactions'],
 };
 
 const ADMIN_TABS = [
@@ -956,6 +981,8 @@ function DashboardBody({ role, panels }) {
             avgCycleTime={pipeline.data?.avg_cycle_time}
           />
         );
+      case 'supplyPerformance':
+        return <SupplyPerformancePanel key="performance" data={pipeline.data?.performance} isAdmin={role === 'admin'} loading={pipeline.loading} error={pipeline.error} />;
       case 'stageBreakdown':
         return <StageBreakdownPanel key="stages" stages={pipeline.data?.stages} loading={pipeline.loading} error={pipeline.error} />;
       case 'fulfillmentTrend':

@@ -32,8 +32,8 @@ import { ACTIVITY_TYPES, SESSION_STATUSES, STATUS_COLORS, activityLabel, formatS
  * frame is dropped and the heading becomes a section heading.
  */
 /** Toolbar controls: compact, sentence case, hairline border on the input surface. */
-const TOOL_BUTTON = 'inline-flex items-center h-[34px] px-[12px] border border-line rounded-[8px] [background:var(--input-bg)] text-text text-[12.5px] font-semibold whitespace-nowrap cursor-pointer transition-colors hover:border-line-strong';
-const TOOL_SELECT = 'h-[34px] pl-[12px] pr-[30px] border border-line rounded-[8px] outline-none text-text text-[12.5px] font-semibold cursor-pointer [appearance:none] [background-color:var(--input-bg)] [background-image:var(--image-1)] [background-repeat:no-repeat] [background-position:right_10px_center] [background-size:13px] transition-colors hover:border-line-strong focus:border-accent';
+const TOOL_BUTTON = 'inline-flex items-center h-[34px] px-[12px] border border-line rounded-[10px] [background:var(--input-bg)] text-text text-[12.5px] font-semibold whitespace-nowrap cursor-pointer transition-colors hover:border-line-strong';
+const TOOL_SELECT = 'h-[34px] pl-[12px] pr-[30px] border border-line rounded-[10px] outline-none text-text text-[12.5px] font-semibold cursor-pointer [appearance:none] [background-color:var(--input-bg)] [background-image:var(--image-1)] [background-repeat:no-repeat] [background-position:right_10px_center] [background-size:13px] transition-colors hover:border-line-strong focus:border-accent';
 const NAV_BUTTON = 'inline-flex items-center justify-center min-w-[32px] border-0 [background:transparent] text-text-secondary text-[11px] cursor-pointer hover:text-text hover:[background:var(--hover)]';
 
 export default function MasterSchedule({ embedded = false, refreshKey = 0, sessionRequest = 0, actions = null }) {

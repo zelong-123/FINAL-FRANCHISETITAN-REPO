@@ -558,5 +558,12 @@ test('restocked: Admin is told once that a request on hold can resume; performan
   assert.equal((await detail(admin, sr.id)).restock_ready, true);
   const p = (await call('GET', '/supply-requests/stats', { token: admin })).json.data.performance;
   assert.ok(p.delivered >= 1 && p.on_time <= p.delivered && p.on_time_rate >= 0 && p.on_time_rate <= 100 && p.submitted >= p.returned, JSON.stringify(p));
+  const board = (await call('GET', '/supply-requests/pipeline', { token: admin })).json.data.performance;
+  assert.ok(board.delivered >= p.delivered && board.submitted >= p.submitted, 'the dashboard counts the chosen dates (here: all)');
+  // The blue number on the nav is the "Needs my action" tab.
+  for (const token of [admin, logistics]) {
+    const tab = (await call('GET', '/supply-requests', { token })).json.meta.tabs.needs_action;
+    assert.equal((await call('GET', '/pipeline/nav-counts?fresh=1', { token })).json.data.supply, tab);
+  }
 });
 

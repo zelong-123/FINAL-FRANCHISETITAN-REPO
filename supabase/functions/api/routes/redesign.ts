@@ -18,13 +18,14 @@ import { followUpSettings } from '../services/followUp.ts';
 import { readLocation, formatLocation, branchNameFromSite } from '../services/psgc.ts';
 import { inviteAccount, inviteDelivery } from '../services/accounts.ts';
 import {
-  checklist, enterStage, assertNotInReview, isLateLog, latestActivity, latestSigned, loiOutdated, preload, REVIEWED_STAGES, sessionActions, sessionStatus, reviewFiles, reviewStage, SITE_PHOTOS, SITE_TYPES, siteState, STAGE_INFO, STAGES,
-  stageOf, submissionOf, submitStage, unopenedFiles, waitingOn, type Preload, type Stage,
+  checklist, enterStage, assertNotInReview, isLateLog, latestActivity, latestSigned, loiOutdated, preload, REVIEWED_STAGES, sessionActions, sessionStatus, reviewStage, SITE_PHOTOS, SITE_TYPES, siteState, STAGE_INFO, STAGES,
+  stageOf, submissionOf, submitStage, reviewList, waitingOn, type Preload, type Stage,
 } from '../services/redesign/stages.ts';
 import { logEvent } from '../services/applicantStage.ts';
 import { CLEARANCE_STAGES, clearanceOf, clearanceProofs, decideClearance, saveClearance } from '../services/redesign/clearance.ts';
 import { checkSignature, KIND_LABEL, preview, storeSigned } from '../services/redesign/documents.ts';
 import { maskEmail, newToken, sendEmail } from '../services/redesign/mailer.ts';
+import { supplyNeedsAction } from './supply.ts';
 
 export const redesignRoutes = new Hono<AppEnv>();
 const staff = role('admin', 'sales');
@@ -170,8 +171,7 @@ redesignRoutes.get('/pipeline/applicants/:applicant', staff, async (c) => {
      from follow_ups f where followable_type = 'inquiry' and followable_id = $1 order by contacted_at`, [inquiry.id]) : [];
   const [franchisee] = await db.query(`select id, invite_sent_at, invite_accepted_at from franchisees where applicant_id = $1 limit 1`, [a.id]);
   const [branch] = await db.query(`select id, name, address, branch_code from franchise_locations where applicant_id = $1 order by id limit 1`, [a.id]);
-  const files = REVIEWED_STAGES.includes(current) ? await reviewFiles(db, a, current) : { documents: [], signed: [] };
-  const left = roleName(c) === 'admin' ? await unopenedFiles(db, a, current, Number(c.get('user').id)) : null;
+  const files = REVIEWED_STAGES.includes(current) ? await reviewList(db, a, current, Number(c.get('user').id)) : [];
   return ok(c, {
     ...sum,
     applicant: {
@@ -187,7 +187,7 @@ redesignRoutes.get('/pipeline/applicants/:applicant', staff, async (c) => {
     links, application: form ? { data: form.data, submitted_at: form.submitted_at, updated_at: form.updated_at } : null, valid_id: validId ?? null,
     follow_ups: followUps, history, franchisee: franchisee ?? null, branch: branch ?? null,
     branch_preview: { name: branchNameFromSite(a.brand_name, a.site?.location), address: site.text },
-    review: { files: files.documents.length + files.signed.length, unopened: left?.length ?? null, unopened_files: left ?? [] },
+    review: { files, unopened: roleName(c) === 'admin' ? files.filter((f) => !f.opened).length : null },
   });
 });
 
@@ -565,11 +565,11 @@ redesignRoutes.get('/pipeline/sessions/summary', staff, async (c) => {
   return ok(c, { needs_log: rows.filter((r) => ['Needs log', 'Log overdue'].includes(r.live_status)).length });
 });
 
-/** The blue numbers on the Inquiries, Applicants and Activities nav items: work waiting on this user.
+/** The blue numbers on the Inquiries, Applicants, Activities and Supply requests nav items: work waiting on this user.
  * Polled every 30 s by every open tab, so one answer is reused for a few seconds per user. */
 const NAV_TTL_MS = 15_000;
 const navCache = new Map<string, { at: number; data: Row }>();
-redesignRoutes.get('/pipeline/nav-counts', role('admin', 'sales', 'marketing'), async (c) => {
+redesignRoutes.get('/pipeline/nav-counts', role('admin', 'sales', 'marketing', 'logistics'), async (c) => {
   const { db } = c.get('deps');
   const who = roleName(c);
   const me = c.get('user').id;
@@ -584,7 +584,8 @@ redesignRoutes.get('/pipeline/nav-counts', role('admin', 'sales', 'marketing'), 
     counts.inquiries = (await db.query(`select count(*)::int as n from franchise_inquiries i where i.archived_at is null and i.status = 'new'
       and (i.submitted_via = 'form' or i.encoded_by_user_id = $1)`, [me]))[0].n;
   }
-  if (who !== 'marketing') {
+  if (who === 'admin' || who === 'logistics') counts.supply = await supplyNeedsAction(c);
+  if (who === 'admin' || who === 'sales') {
     const params: unknown[] = [];
     let mine = '';
     if (who === 'sales') { params.push(me); mine = `and a.assigned_sales_user_id = $1`; }

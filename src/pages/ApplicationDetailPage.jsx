@@ -121,7 +121,7 @@ function buildStages(rec, report) {
         (site.location || site.site_type) && {
           title: 'Proposed site',
           rows: [['Address', site.text], ['Site type', site.site_type], ['Floor area', site.floor_area_sqm ? `${site.floor_area_sqm} sqm${site.min_area ? ` (brand minimum ${site.min_area} sqm)` : ''}` : null],
-            ['Notes', site.notes], ['Site visited', rec.applicant.site_visited === 'yes' ? `Yes${rec.applicant.site_visited_on ? ` · ${fmtDate(rec.applicant.site_visited_on)}` : ''}` : rec.applicant.site_visited === 'no' ? 'No (photos only)' : null]],
+            ['Notes', site.notes]],
           files: (site.photos ?? []).map((p) => ({ name: p.original_name ?? human(p.slot ?? 'Photo'), path: `/applicants/${rec.id}/documents/${p.id}/download` })),
         },
         !site.location && oldSite && Object.keys(oldSite.data ?? {}).length > 0 && {

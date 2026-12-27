@@ -121,7 +121,7 @@ export default function InquiriesBoard() {
 
   return (
     // The left padding keeps the title clear of the sidebar's round collapse button.
-    <div className="page-container @container/page w-full max-w-[1700px] mx-auto box-border px-[14px] min-[861px]:pl-[34px] min-[861px]:pr-[20px] pt-[4px] pb-[24px] flex flex-col gap-[18px]">
+    <div className="page-container @container/page w-full max-w-[1700px] mx-auto box-border px-[14px] min-[861px]:pl-[34px] min-[861px]:pr-[20px] pt-[18px] pb-[24px] flex flex-col gap-[18px]">
       <Toast toast={toast} onClose={() => setToast(null)} />
       <h1 className="m-0 text-[26px] leading-tight font-extrabold text-text uppercase tracking-[.02em]">Inquiries</h1>
 

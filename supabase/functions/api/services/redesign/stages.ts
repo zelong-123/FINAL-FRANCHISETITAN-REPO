@@ -331,23 +331,25 @@ export async function reviewFiles(db: Db, a: Row, stage: Stage): Promise<{ docum
   return { documents: [], signed: [] };
 }
 
-/** The files of the stage this user has not opened yet, named as the page names them. */
-export async function unopenedFiles(db: Db, a: Row, stage: Stage, userId: number): Promise<{ kind: 'document' | 'signed'; id: number; label: string }[]> {
+type ReviewFile = { kind: 'document' | 'signed'; id: number; label: string; opened: boolean };
+/** The files of the stage under review, named as the page names them, and whether this user opened each. */
+export async function reviewList(db: Db, a: Row, stage: Stage, userId: number): Promise<ReviewFile[]> {
   const files = await reviewFiles(db, a, stage);
-  const left: { kind: 'document' | 'signed'; id: number; label: string }[] = [];
+  const list: ReviewFile[] = [];
   const photo = (id: number) => SITE_PHOTOS.find((p) => Number(a.site?.photos?.[p.key] ?? 0) === id)?.label;
   if (files.documents.length) {
     const seen = await db.query(`select document_id from activity_document_views where user_id = $1 and document_id = any($2::bigint[])`, [userId, `{${files.documents.join(',')}}`]);
     const opened = new Set(seen.map((s) => Number(s.document_id)));
-    for (const id of files.documents) if (!opened.has(id)) left.push({ kind: 'document', id, label: photo(id) ?? (stage === 'application' ? 'ID photo' : 'Letter of Intent') });
+    for (const id of files.documents) list.push({ kind: 'document', id, opened: opened.has(id), label: photo(id) ?? (stage === 'application' ? 'ID photo' : 'Letter of Intent') });
   }
   if (files.signed.length) {
     const seen = await db.query(`select signed_document_id from signed_document_views where user_id = $1 and signed_document_id = any($2::bigint[])`, [userId, `{${files.signed.join(',')}}`]);
     const opened = new Set(seen.map((s) => Number(s.signed_document_id)));
     const label = { loi_site: 'Letter of Intent', application: 'Application form', payment: 'Franchise agreement' } as Record<string, string>;
-    for (const id of files.signed) if (!opened.has(id)) left.push({ kind: 'signed', id, label: label[stage] ?? 'Signed document' });
+    for (const id of files.signed) list.push({ kind: 'signed', id, opened: opened.has(id), label: label[stage] ?? 'Signed document' });
   }
-  return left;
+  // Documents first (the letter, the form), then the photos.
+  return list.sort((x, y) => Number(x.kind === 'document') - Number(y.kind === 'document'));
 }
 
 async function upsertSubmission(db: Db, applicantId: number, stage: Stage, fields: Row) {
@@ -388,7 +390,7 @@ export async function reviewStage(db: Db, a: Row, user: Row, decision: 'approve'
   if (decision !== 'approve' && text.length < REASON_MIN) fail('remarks', `Write the remarks (at least ${REASON_MIN} characters): Sales sees them.`);
   if (decision === 'approve') {
     await assertComplete(db, a, stage);
-    const left = await unopenedFiles(db, a, stage, Number(user.id));
+    const left = (await reviewList(db, a, stage, Number(user.id))).filter((f) => !f.opened);
     if (left.length) fail('files', `Open every file before approving. Not opened yet: ${left.map((f) => f.label).join(', ')}.`);
     if (stage === 'payment') {
       const agreement = await latestSigned(db, a.id, 'agreement');

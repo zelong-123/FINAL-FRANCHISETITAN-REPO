@@ -12,7 +12,8 @@ import { api, firstValidationMessage } from '../lib/api';
 import useRemote from '../lib/useRemote';
 import { setHeaderCrumb } from '../lib/headerCrumbs';
 import { formatDate, formatNumber } from '../lib/format';
-import { EmptyState, LoadingState, Notice, Pagination } from '../components/ApiUi';
+import { EmptyState, Notice, Pagination } from '../components/ApiUi';
+import SkeletonView from '../components/SkeletonView';
 import BranchCombobox from '../components/BranchCombobox';
 import DatePickerField from '../components/DatePickerField';
 import { rowActionLabel } from '../lib/supplyActions';
@@ -53,14 +54,7 @@ const COUNT_TONE = {
   under_review: 'accent', on_hold: 'accent', scheduled_preparing: 'accent', dispatched: 'accent',
   completed: 'success',
 };
-// Deep, natural tone with a bright digit: visible in both themes at 11px.
-const COUNT_CLASS = {
-  danger: 'text-[#ffdfe4] font-[750] [background:color-mix(in_srgb,_var(--danger)_52%,_#0b0f1b)]',
-  accent: 'text-[#dde5ff] font-[750] [background:color-mix(in_srgb,_var(--accent)_54%,_#0b0f1b)]',
-  success: 'text-[#d9fbee] font-[750] [background:color-mix(in_srgb,_var(--success)_50%,_#0b0f1b)]',
-};
-const COUNT_NEUTRAL = 'text-muted font-[700] [background:var(--surface-strong)]';
-const countClass = (key, value) => (value > 0 && COUNT_TONE[key] ? COUNT_CLASS[COUNT_TONE[key]] : COUNT_NEUTRAL);
+const countClass = (key, value) => `cat-count ${value > 0 && COUNT_TONE[key] ? `is-${COUNT_TONE[key]}` : ''}`;
 const TABS = [
   ['needs_action', 'Needs my action'], ['all', 'All'], ['under_review', 'Under review'], ['on_hold', 'On hold'],
   ['scheduled_preparing', 'Scheduled / Preparing'], ['dispatched', 'Dispatched'], ['discrepancy', 'Discrepancy'],
@@ -114,15 +108,15 @@ function latestActivity(request) {
 
 function RequestedCell({ request }) {
   const date = request.submitted_at || request.created_at;
-  return <span className="block text-text text-[13.5px] font-[650] whitespace-nowrap">{date ? formatDate(date) : '—'}</span>;
+  return <span className="block text-text text-[13px] whitespace-nowrap">{date ? formatDate(date) : '—'}</span>;
 }
 
 function TargetCell({ request }) {
   const date = request.effective_delivery_date || request.target_delivery_date;
   return (
     <>
-      <strong className="block text-text text-[13.5px] font-[650]">{date ? formatDate(date) : '—'}</strong>
-      {request.overdue && <span className="block mt-[3px] text-danger-text text-[11px] font-[800] tracking-[.04em]" title={request.overdue_reason}>● OVERDUE</span>}
+      <span className="block text-text text-[13px]">{date ? formatDate(date) : '—'}</span>
+      {request.overdue && <span className="block mt-[3px] text-danger-text text-[12px]" title={request.overdue_reason}>Overdue</span>}
     </>
   );
 }
@@ -132,7 +126,7 @@ function ProgressCell({ request }) {
     <>
       <Stepper status={request.status} />
       <div className="mt-[5px] flex flex-wrap items-center gap-[6px]">
-        {request.status === 'returned' ? <StatusChip status="returned" /> : <span className="text-text text-[13px] font-[650]">{supplyStatusLabel(request.status)}</span>}
+        {request.status === 'returned' ? <StatusChip status="returned" /> : <span className="text-text text-[13px]">{supplyStatusLabel(request.status)}</span>}
         {request.pending_date_change && <Chip tone="warning">New date requested</Chip>}
         {request.pending_shortage && <Chip tone="danger">Shortage reported</Chip>}
       </div>
@@ -141,26 +135,11 @@ function ProgressCell({ request }) {
   );
 }
 
-/** The two results of Objective 3 over the last 90 days. */
-function PerformanceStrip({ data, isAdmin }) {
-  if (!data) return null;
-  const pct = (v) => (v === null || v === undefined ? '—' : `${formatNumber(v, 1)}%`);
-  const items = [
-    ['On-time deliveries', pct(data.on_time_rate), data.delivered ? `${data.on_time} of ${data.delivered} arrived on or before the confirmed date` : 'No deliveries yet', data.on_time_rate !== null && data.on_time_rate < 80 ? 'text-warning-text' : 'text-success-text'],
-    ['Returned for incomplete details', pct(data.returned_rate), data.submitted ? `${data.returned} of ${data.submitted} requests were returned to the branch` : 'No requests yet', 'text-text'],
-  ].slice(0, isAdmin ? 2 : 1); // Logistics never sees a request before it is complete
-  return (
-    <section aria-label="Performance, last 90 days" className="flex flex-wrap items-center gap-x-[34px] gap-y-[10px] mb-[14px] p-[12px_16px] border border-line rounded-[10px] [background:var(--surface-subtle)]">
-      <span className="text-muted text-[12px] font-[650]">Last {data.days} days</span>
-      {items.map(([label, value, detail, tone]) => (
-        <span key={label} className="flex items-baseline gap-[10px]" title={detail}>
-          <b className={`text-[20px] font-[750] leading-none ${tone}`}>{value}</b>
-          <span className="flex flex-col"><span className="text-text text-[13px] font-[650]">{label}</span><span className="text-muted text-[11.5px]">{detail}</span></span>
-        </span>
-      ))}
-    </section>
-  );
-}
+/** The rows that give the first loading view its shape. */
+const SAMPLE_ROWS = Array.from({ length: PAGE_SIZE }, (_, i) => ({
+  id: `sample-${i}`, status: ['under_review', 'preparing', 'dispatched'][i % 3], urgency: 'normal', owners: ['admin'], request_number: 'SR-2026-00000',
+  location: { name: i % 2 ? 'Brand Branch City Name' : 'Brand Branch City Name, Barangay' }, items: [{}, {}], created_at: '2026-01-01', target_delivery_date: '2026-01-10',
+}));
 
 export default function SupplyRequests() {
   const { role } = useAuth();
@@ -248,7 +227,10 @@ export default function SupplyRequests() {
     // Ordered locally, so the API never has to know this sort and the list still loads today.
     ...(filters.sort === 'activity' ? { sort: '' } : {}),
   }), [tab, stage, wideList, page, overdue, locationId, filters]);
-  const remote = useRemote(async () => api.get('/supply-requests', query), [JSON.stringify(query), reloadKey]);
+  const queryKey = JSON.stringify(query);
+  const remote = useRemote(async () => ({ ...(await api.get('/supply-requests', query)), key: queryKey }), [queryKey, reloadKey]);
+  // Another tab, filter or page is on its way: the table shows its loading view. A refresh of the same list does not.
+  const waiting = !remote.error && remote.data?.key !== queryKey;
   // All leaves out finished requests (they stay under Completed). Filtered and paged here so it works before the API is deployed.
   const fetchedRows = remote.data?.data || [];
   const openRows = tab === 'all' || stage ? fetchedRows.filter((r) => !DONE_STATUSES.includes(r.status)) : fetchedRows;
@@ -260,7 +242,9 @@ export default function SupplyRequests() {
   const allLast = Math.max(1, Math.ceil(listRows.length / PAGE_SIZE));
   const allPage = Math.min(page, allLast);
   const allMeta = { current_page: allPage, per_page: PAGE_SIZE, total: listRows.length, last_page: allLast };
-  const rows = wideList ? listRows.slice((allPage - 1) * PAGE_SIZE, allPage * PAGE_SIZE) : fetchedRows;
+  const readyRows = wideList ? listRows.slice((allPage - 1) * PAGE_SIZE, allPage * PAGE_SIZE) : fetchedRows;
+  const rows = waiting ? SAMPLE_ROWS : readyRows;
+  const TableShape = waiting ? SkeletonView : React.Fragment;
   const meta = wideList ? allMeta : remote.data?.meta;
   const tabs = remote.data?.meta?.tabs || {};
   const kpis = remote.data?.meta?.kpis || {};
@@ -279,7 +263,7 @@ export default function SupplyRequests() {
     if (focusId) navigate(`${location.pathname}${location.search}`, { replace: true, state: null });
   };
 
-  const refresh = () => { setReloadKey((k) => k + 1); };
+  const refresh = () => { setReloadKey((k) => k + 1); window.dispatchEvent(new Event('herald:nav-counts')); };
   const say = (text, type = 'success') => setNotice({ type, text });
   const setFilter = (key, value) => { setFilters((f) => ({ ...f, [key]: value })); update({ [key]: value }); };
   const branchName = locationId ? (rows[0]?.location?.name || `Branch #${locationId}`) : '';
@@ -319,24 +303,22 @@ export default function SupplyRequests() {
     ? ALL_GROUPS.reduce((sum, key) => sum + Number(tabs[key] || 0), 0)
     : (tabs.all ?? 0) - (tabs.completed ?? 0);
   const countOf = (key) => (key === 'all' ? allCount : (tabs[key] ?? 0));
+  const countText = (key, value) => (remote.data ? <span className={countClass(key, value)}>{formatNumber(value)}</span> : <span className="ui-skeleton w-[16px] h-[12px]" aria-hidden="true" />);
   const isMainTab = (key) => key === 'all' || (key === tab && !overdue);
   const tabButton = ([key, label]) => {
     const TabIcon = TAB_ICONS[key];
     return (
     <button key={key} type="button" role="tab" aria-selected={tab === key && !overdue}
-      className={`whitespace-nowrap inline-flex items-center gap-[7px] p-[8px_13px] border rounded-[11px] text-[12.5px] font-[680] cursor-pointer ${tab === key && !overdue ? 'border-accent text-text [background:color-mix(in_srgb,_var(--accent)_14%,_transparent)]' : 'border-line text-text-secondary [background:var(--surface-subtle)] hover:border-line-strong'}`}
+      className={`cat-tab whitespace-nowrap ${tab === key && !overdue ? 'is-on' : ''}`}
       onClick={() => update({ tab: key, overdue: '' })}
     >
-      {TabIcon && <TabIcon aria-hidden="true" className="text-[16px] shrink-0" />}{label}<span className={`min-w-[22px] p-[1px_7px] rounded-[8px] text-[11px] ${countClass(key, countOf(key))}`}>{formatNumber(countOf(key))}</span>
+      {TabIcon && <TabIcon aria-hidden="true" className="text-[16px] shrink-0" />}{label}{countText(key, countOf(key))}
     </button>
     );
   };
   const overdueButton = (
-    <button type="button" role="tab" aria-selected={overdue} key="overdue"
-      className={`whitespace-nowrap inline-flex items-center gap-[7px] p-[8px_13px] border rounded-[11px] text-[12.5px] font-[680] cursor-pointer ${overdue ? 'border-danger text-text [background:color-mix(in_srgb,_var(--danger)_14%,_transparent)]' : 'border-line text-text-secondary [background:var(--surface-subtle)] hover:border-line-strong'}`}
-      onClick={() => update(OVERDUE_TAB.target)}
-    >
-      <MdOutlineAccessTime aria-hidden="true" className="text-[16px] shrink-0" />{OVERDUE_TAB.label}<span className={`min-w-[22px] p-[1px_7px] rounded-[8px] text-[11px] ${countClass('overdue', kpis.overdue ?? 0)}`}>{formatNumber(kpis.overdue ?? 0)}</span>
+    <button type="button" role="tab" aria-selected={overdue} key="overdue" className={`cat-tab whitespace-nowrap ${overdue ? 'is-on' : ''}`} onClick={() => update(OVERDUE_TAB.target)}>
+      <MdOutlineAccessTime aria-hidden="true" className="text-[16px] shrink-0" />{OVERDUE_TAB.label}{countText('overdue', kpis.overdue ?? 0)}
     </button>
   );
 
@@ -352,12 +334,11 @@ export default function SupplyRequests() {
         </div>
       )}
 
-      <PerformanceStrip data={remote.data?.meta?.performance} isAdmin={role === 'admin'} />
       <div className="flex flex-wrap items-center justify-between gap-[6px] pb-[4px] mb-[10px]">
         <div className="flex flex-wrap gap-[6px]" role="tablist" aria-label="Request tabs">
           {TABS.filter(([key]) => isMainTab(key)).map(tabButton)}
           {overdue && overdueButton}
-          <button type="button" className={`${BTN_GHOST} min-h-[34px] text-[12px] p-[6px_12px]`} aria-expanded={showAllTabs} onClick={() => setShowAllTabs((v) => !v)}>
+          <button type="button" className="cat-tab" aria-expanded={showAllTabs} onClick={() => setShowAllTabs((v) => !v)}>
             {showAllTabs ? 'Hide' : 'Show all'}
           </button>
         </div>
@@ -367,8 +348,8 @@ export default function SupplyRequests() {
           </div>
         )}
       </div>
-      <div className={`tabs-collapse ${showAllTabs ? 'is-open' : ''} mb-[10px]`}>
-        <div className="tabs-collapse-inner flex flex-wrap gap-[6px] pb-[4px]" role="tablist" aria-label="More request tabs">
+      <div className={`tabs-collapse ${showAllTabs ? 'is-open mb-[8px]' : '-mt-[8px]'}`}>
+        <div className="tabs-collapse-inner flex flex-wrap gap-[6px] p-[4px_6px] -mx-[6px]" role="tablist" aria-label="More request tabs">
           {TABS.filter(([key]) => !isMainTab(key)).map(tabButton)}
           {!overdue && overdueButton}
         </div>
@@ -409,7 +390,7 @@ export default function SupplyRequests() {
       {locationId && <div className="mb-[10px]"><Chip tone="accent">Branch: {branchName} <button type="button" aria-label="Show every branch" className="ml-[2px] cursor-pointer [background:none] border-0 text-inherit" onClick={() => update({ location_id: '' })}><FaXmark /></button></Chip></div>}
 
       <section className={`${PANEL} overflow-hidden mb-[16px]`}>
-        {remote.loading && !remote.data ? <LoadingState label="Loading supply requests…" /> : remote.error && !remote.data ? (
+        {remote.error && !remote.data ? (
           <EmptyState label="The list is not available right now." detail="Check the connection, then press Retry above." />
         ) : !rows.length ? (
           <EmptyState
@@ -417,7 +398,8 @@ export default function SupplyRequests() {
             detail={stage ? 'Clear the stage chip to see the whole tab.' : (filtersOn ? 'Nothing matches these filters. Clear them to see more.' : (EMPTY[overdue ? 'overdue' : tab]?.[1] || 'Choose another tab.'))}
           />
         ) : (
-          <div key={`page-${allPage}-${tab}-${page}`} className={`supply-page-slide ${pageDir < 0 ? 'animate-cal-slide-from-left' : 'animate-cal-slide-from-right'}`}>
+          <TableShape {...(waiting ? { label: 'Loading supply requests' } : {})}>
+          <div key={waiting ? 'waiting' : `page-${allPage}-${tab}-${page}`} className={waiting ? '' : `supply-page-slide ${pageDir < 0 ? 'animate-cal-slide-from-left' : 'animate-cal-slide-from-right'}`}>
             <div className="overflow-x-auto max-[760px]:hidden">
               <table className="w-full min-w-[1040px] [border-collapse:collapse] [&_th]:p-[11px_14px] [&_th]:text-left [&_th]:text-muted [&_th]:text-[10.5px] [&_th]:font-[800] [&_th]:tracking-[.12em] [&_th]:uppercase [&_th]:[background:var(--surface-subtle)] [&_td]:p-[13px_14px] [&_td]:border-t [&_td]:border-line [&_td]:align-middle">
                 {/* Column widths, so the branch column cannot push Items and the dates out of place. */}
@@ -438,11 +420,11 @@ export default function SupplyRequests() {
                     return (
                       <tr key={r.id} onClick={() => setDrawerId(r.id)} className={`cursor-pointer hover:[background:var(--hover)] ${r.needs_my_action ? '[&>td:first-child]:[box-shadow:inset_3px_0_var(--accent-2)]' : ''}`}>
                         <td>
-                          <div className="text-text text-[14px] font-[720]">{branchLabel(r.location)}</div>
+                          <div className="text-text text-[14px] font-[600]">{branchLabel(r.location)}</div>
                           <div className="text-muted text-[11.5px] [font-family:ui-monospace,monospace]">{r.request_number}</div>
                         </td>
-                        <td><strong className="text-text text-[13px] font-[750] whitespace-nowrap">{items.count} item{items.count === 1 ? '' : 's'}</strong></td>
-                        <td className="whitespace-nowrap"><UrgencyChip urgency={r.urgency} /></td>
+                        <td><span className="text-text text-[13px] whitespace-nowrap">{items.count} item{items.count === 1 ? '' : 's'}</span></td>
+                        <td className="whitespace-nowrap"><UrgencyChip light urgency={r.urgency} /></td>
                         <td><RequestedCell request={r} /></td>
                         <td><TargetCell request={r} /></td>
                         <td><ProgressCell request={r} /></td>
@@ -460,7 +442,7 @@ export default function SupplyRequests() {
                 const items = itemsSummary(r);
                 const label = rowActionLabel(role, r);
                 return (
-                  <li key={r.id} className={`p-[13px_14px] border-t border-line first:border-t-0 ${r.needs_my_action ? '[box-shadow:inset_3px_0_var(--accent-2)]' : ''}`}>
+                  <li key={r.id} role="listitem" className={`p-[13px_14px] border-t border-line first:border-t-0 ${r.needs_my_action ? '[box-shadow:inset_3px_0_var(--accent-2)]' : ''}`}>
                     <button type="button" className="w-full text-left [background:none] border-0 p-0 cursor-pointer" onClick={() => setDrawerId(r.id)}>
                       <div className="flex justify-between gap-2">
                         <div className="min-w-0"><div className="text-text text-[14px] font-[720]">{branchLabel(r.location)}</div><div className="text-muted text-[11px] [font-family:ui-monospace,monospace]">{r.request_number}</div></div>
@@ -475,12 +457,15 @@ export default function SupplyRequests() {
               })}
             </ul>
           </div>
+          </TableShape>
         )}
-        <div className="p-[0_14px] [&_nav]:text-[13px] [&_nav_button]:text-[13px] [&_nav_span]:text-[13px]"><Pagination meta={meta} onPage={(p) => { setPageDir(p >= (meta?.current_page || 1) ? 1 : -1); update({ page: String(p) }); }} /></div>
+        <div className="p-[0_14px] [&_nav]:text-[13px] [&_nav_button]:text-[13px] [&_nav_span]:text-[13px]">{waiting
+          ? <div className="min-h-[58px] flex items-center justify-between border-t border-t-line" aria-hidden="true"><span className="ui-skeleton w-[130px] h-[14px]" /><span className="ui-skeleton w-[170px] h-[32px]" /></div>
+          : <Pagination meta={meta} onPage={(p) => { setPageDir(p >= (meta?.current_page || 1) ? 1 : -1); update({ page: String(p) }); }} />}</div>
       </section>
 
       {openId && (
-        <SupplyDrawer requestId={openId} role={role} reloadKey={reloadKey} onClose={closeDrawer} onAction={onAction} onOpenRequest={(id) => setDrawerId(id)} busyKey={busyAction} />
+        <SupplyDrawer requestId={openId} role={role} reloadKey={reloadKey} onClose={closeDrawer} onAction={onAction} onOpenRequest={(id) => setDrawerId(id)} busyKey={busyAction} preview={readyRows.find((x) => Number(x.id) === Number(openId)) ?? null} />
       )}
 
       {confirming && (

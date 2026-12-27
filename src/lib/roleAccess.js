@@ -81,7 +81,7 @@ export const NAVIGATION = {
  * Dashboard panels per role — drives the dashboard renderer.
  * Panel ids: kpi, dateFilter, salesTrend, applicantFunnel, inquirySource,
  * inquiryAcquisition, topBranches, insights, recentApplications, transactions,
- * inventoryHealth, stageTracker, stageChevrons, stageBreakdown, fulfillmentTrend.
+ * inventoryHealth, stageTracker, stageChevrons, supplyPerformance, stageBreakdown, fulfillmentTrend.
  */
 export const DASHBOARD_PANELS = {
   admin: [
@@ -90,6 +90,7 @@ export const DASHBOARD_PANELS = {
     'inquiryAcquisition',
     'inventoryHealth',
     'stageChevrons',
+    'supplyPerformance',
     'fulfillmentTrend',
     'applicantFunnel',
     'inquirySource',
@@ -118,6 +119,7 @@ export const DASHBOARD_PANELS = {
   logistics: [
     'dateFilter',
     'stageTracker',
+    'supplyPerformance',
     'fulfillmentTrend',
     'inventoryHealth',
     'transactions',

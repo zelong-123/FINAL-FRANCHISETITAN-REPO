@@ -21,14 +21,14 @@ export default function AppShell() {
   const { role } = useAuth();
   // New stock alerts (Low + Critical) on the Branches item: same source as the Branches cards.
   const [countByPath, setCountByPath] = useState({});
-  // Blue numbers (Inquiries, Applicants, Activities): items waiting on this user.
+  // Blue numbers (Inquiries, Applicants, Activities, Supply requests): items waiting on this user.
   const [taskByPath, setTaskByPath] = useState({});
 
   // Red dots on module tabs: unread notifications grouped by the page they open.
   // The same effect also listens for the Header bell's instant
   // "herald:notifications-updated" broadcast, so dots clear without the 30s poll.
   useEffect(() => {
-    const loadUnread = async () => {
+    const loadUnread = async (fresh) => {
       try {
         const response = await api.get('/notifications', { per_page: 100, unread_only: 1 });
         const counts = {};
@@ -44,11 +44,11 @@ export default function AppShell() {
       } catch {
         // Keep the last known dots when the poll fails.
       }
-      if (['admin', 'sales', 'marketing'].includes(role)) {
-        // Blue numbers on Inquiries, Applicants and Activities: work waiting on this user.
+      if (['admin', 'sales', 'marketing', 'logistics'].includes(role)) {
+        // Blue numbers on Inquiries, Applicants, Activities and Supply requests: work waiting on this user.
         try {
-          const n = (await api.get('/pipeline/nav-counts')).data ?? {};
-          setTaskByPath({ '/inquiries': Number(n.inquiries || 0), '/applicants': Number(n.applicants || 0), '/activities': Number(n.activities || 0) });
+          const n = (await api.get('/pipeline/nav-counts', fresh ? { fresh: 1 } : {})).data ?? {};
+          setTaskByPath({ '/inquiries': Number(n.inquiries || 0), '/applicants': Number(n.applicants || 0), '/activities': Number(n.activities || 0), ...('supply' in n ? { '/supply-requests': Number(n.supply) } : {}) });
         } catch {
           // Keep the last known badges.
         }
@@ -63,8 +63,10 @@ export default function AppShell() {
         }
       }
     };
-    const refresh = () => void loadUnread();
+    const refresh = () => void loadUnread(false);
+    const refreshNow = () => void loadUnread(true); // after an action: not the reused answer
     window.addEventListener('herald:notifications-updated', refresh);
+    window.addEventListener('herald:nav-counts', refreshNow);
     window.addEventListener('herald:stock-alerts-updated', refresh);
     void refresh();
     const interval = window.setInterval(() => {
@@ -72,6 +74,7 @@ export default function AppShell() {
     }, 30000);
     return () => {
       window.removeEventListener('herald:notifications-updated', refresh);
+      window.removeEventListener('herald:nav-counts', refreshNow);
       window.removeEventListener('herald:stock-alerts-updated', refresh);
       window.clearInterval(interval);
     };
