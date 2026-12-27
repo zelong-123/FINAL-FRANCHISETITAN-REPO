@@ -146,9 +146,9 @@ export default function SessionsBoard() {
         <SectionTabs set="activities" extra={{ Pipeline: dot }} />
       </div>
 
-      <section aria-label="Session summary" className="flex flex-wrap items-center gap-[10px]">
-        {queues.map((x) => <MetricCard quiet key={x.key} icon={x.icon} label={x.label} count={x.count} color={x.color} hint={x.hint} on={!showDone && queue === x.key} onClick={() => { setShowDone(false); setQueue(queue === x.key ? '' : x.key); }} />)}
-        <Button variant="primary" className="ml-auto" onClick={() => navigate('/activities/older?view=master-schedule&book=1')}>Book a session</Button>
+      <section aria-label="Session summary" className="flex flex-wrap items-center gap-[8px]">
+        {queues.map((x) => <MetricCard quiet fill key={x.key} icon={x.icon} label={x.label} count={x.count} color={x.color} hint={x.hint} on={!showDone && queue === x.key} onClick={() => { setShowDone(false); setQueue(queue === x.key ? '' : x.key); }} />)}
+        <Button variant="primary" className="flex-none ml-auto" onClick={() => navigate('/activities/older?view=master-schedule&book=1')}>Book a session</Button>
       </section>
 
       <div className="flex gap-[6px] flex-wrap items-center">
