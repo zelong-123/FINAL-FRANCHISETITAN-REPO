@@ -139,12 +139,9 @@ export default function SessionsBoard() {
   const after = (m) => { setToast(m); reload({ silent: true }); if (showDone) done.reload?.({ silent: true }); };
 
   return (
-    <div className="page-container w-full max-w-[1680px] mx-auto box-border px-[14px] min-[861px]:pl-[34px] min-[861px]:pr-[20px] pt-[4px] pb-[24px] flex flex-col gap-[18px]">
+    <div className="page-container w-full max-w-[1680px] mx-auto box-border px-[14px] min-[861px]:pl-[34px] min-[861px]:pr-[20px] pt-[12px] pb-[24px] flex flex-col gap-[18px]">
       {toast && <div role="status" className="fixed bottom-5 right-5 z-50 px-4 py-3 rounded-[8px] bg-[#16a34a] text-white text-[14px] font-semibold shadow-xl">{toast}</div>}
-      <div className="flex flex-col gap-[6px]">
-        <h1 className="m-0 text-[26px] leading-tight font-extrabold text-text uppercase tracking-[.02em]">Pipeline sessions</h1>
-        <SectionTabs set="activities" extra={{ Pipeline: dot }} />
-      </div>
+      <SectionTabs set="activities" extra={{ Pipeline: dot }} />
 
       <section aria-label="Session summary" className="flex flex-wrap items-center gap-[8px]">
         {queues.map((x) => <MetricCard quiet fill key={x.key} icon={x.icon} label={x.label} count={x.count} color={x.color} hint={x.hint} on={!showDone && queue === x.key} onClick={() => { setShowDone(false); setQueue(queue === x.key ? '' : x.key); }} />)}
@@ -196,10 +193,10 @@ export default function SessionsBoard() {
                     <button key={s.key} type="button" aria-pressed={on} onClick={() => setPicked(on ? null : s.key)}
                       className={`w-full text-left grid grid-cols-[minmax(0,2fr)_minmax(0,1.8fr)_minmax(0,1.5fr)_minmax(0,1.4fr)] gap-x-5 items-center px-5 py-[14px] border-0 border-b border-line cursor-pointer text-text ${on ? 'bg-surface-strong' : 'bg-transparent hover:bg-hover'}`}
                       style={{ borderLeft: `3px solid ${on ? '#6366f1' : 'transparent'}` }}>
-                      <span className="flex flex-col gap-[2px]"><span className="text-[13px] font-extrabold uppercase tracking-[.02em]">{((role === 'sales' && toComplete(s)) || hasNews(s)) && <span role="img" aria-label={hasNews(s) ? 'New' : 'To complete'} title={hasNews(s) ? 'New: click to view' : 'This session ended: complete it'} className="session-dot" />}{shown[0].full_name}{!focusApplicant && s.people.length > 1 ? <span className="font-semibold normal-case text-muted">, +{s.people.length - 1}</span> : ''}</span><span className="text-[11.5px] text-muted">{focusApplicant ? (shown[0].live_status) : `${s.people.length} applicant${s.people.length > 1 ? 's' : ''}`}</span></span>
+                      <span className="flex flex-col gap-[2px]"><span className="text-[14px] font-semibold">{((role === 'sales' && toComplete(s)) || hasNews(s)) && <span role="img" aria-label={hasNews(s) ? 'New' : 'To complete'} title={hasNews(s) ? 'New: click to view' : 'This session ended: complete it'} className="session-dot" />}{shown[0].full_name}{!focusApplicant && s.people.length > 1 ? <span className="font-normal text-muted">, +{s.people.length - 1}</span> : ''}</span><span className="text-[11.5px] text-muted">{focusApplicant ? (shown[0].live_status) : `${s.people.length} applicant${s.people.length > 1 ? 's' : ''}`}</span></span>
                       <span className="flex items-center gap-2"><span className="flex-none w-[9px] h-[9px] rounded-full" style={{ background: TYPE_COLOR[s.type] }} /><span className="flex flex-col gap-[2px]"><span className="text-[13px] font-normal">{s.label}</span><span className="text-[11.5px] text-muted">{s.brand || '—'}</span></span></span>
                       <span className="flex flex-col gap-[2px]" title={mins >= 60 ? `${Math.round(mins / 60)} hour${mins >= 120 ? 's' : ''}` : `${mins} min`}><span className="text-[13.5px] font-bold">{fullDate(s.starts_at)}</span><span className="text-[12px] text-muted">{time(s.starts_at)} – {time(s.ends_at)}</span></span>
-                      <span className={`text-[13px] font-bold ${STATUS_STYLE[focusApplicant ? shown[0].live_status : s.status] ?? 'text-muted'}`}>{focusApplicant ? shown[0].live_status : s.status}{role === 'sales' && toComplete(s) && <span className="block text-[12px] font-semibold text-primary-text">Complete session</span>}{toAnswer(s) && <span className="block text-[12px] font-semibold text-[#c084fc]">Schedule request</span>}{s.people.some((p) => p.change) && !['change', 'moved'].includes(s.people[0].news) && <span className="block text-[12px] font-semibold text-[#c084fc]">New time to approve</span>}{NEWS_LABEL[s.people[0].news] && <span className="block text-[12px] font-semibold text-[#60a5fa]">{NEWS_LABEL[s.people[0].news]}</span>}{role === 'admin' && s.status === 'Waiting for Admin' && <span className="block text-[12px] font-semibold text-primary-text">Verify</span>}</span>
+                      <span className={`text-[13px] font-normal ${STATUS_STYLE[focusApplicant ? shown[0].live_status : s.status] ?? 'text-muted'}`}>{focusApplicant ? shown[0].live_status : s.status}{role === 'sales' && toComplete(s) && <span className="block text-[12px] font-medium text-primary-text">Complete session</span>}{toAnswer(s) && <span className="block text-[12px] font-medium text-[#c084fc]">Schedule request</span>}{s.people.some((p) => p.change) && !['change', 'moved'].includes(s.people[0].news) && <span className="block text-[12px] font-medium text-[#c084fc]">New time to approve</span>}{NEWS_LABEL[s.people[0].news] && <span className="block text-[12px] font-medium text-[#60a5fa]">{NEWS_LABEL[s.people[0].news]}</span>}{role === 'admin' && s.status === 'Waiting for Admin' && <span className="block text-[12px] font-medium text-primary-text">Verify</span>}</span>
                     </button>
                   );
                 })}
@@ -248,7 +245,14 @@ function SessionPanel({ session, role, focusApplicant, onDone, onClose }) {
   // The brand starts as the one on the applicant's record; Sales changes it only when another was chosen.
   const brandOf = (p) => marks[p.id]?.brand ?? (p.preferred_brand_id ? String(p.preferred_brand_id) : '');
   const validOf = (p) => { const m = marks[p.id]; return m && (m.attended === 'yes' ? (session.type !== 'orientation' || brandOf(p)) : m.attended === 'no' && reasonOk(p)); };
-  const markAll = () => setMarks((m) => ({ ...m, ...Object.fromEntries(markable.map((p) => [p.id, { ...(m[p.id] ?? {}), attended: 'yes' }])) }));
+  // Mark all attended, and the same button again puts back the choices made before it.
+  const [beforeAll, setBeforeAll] = useState({});
+  const allAttended = markable.length > 0 && markable.every((p) => marks[p.id]?.attended === 'yes');
+  const toggleAll = () => {
+    const next = allAttended ? beforeAll : Object.fromEntries(markable.map((p) => [p.id, 'yes']));
+    setBeforeAll(allAttended ? {} : Object.fromEntries(markable.map((p) => [p.id, marks[p.id]?.attended])));
+    setMarks((m) => ({ ...m, ...Object.fromEntries(markable.map((p) => [p.id, { ...(m[p.id] ?? {}), attended: next[p.id] }])) }));
+  };
   const ready = open.filter(validOf);
   const logOne = async (p) => {
     const m = marks[p.id];
@@ -318,7 +322,7 @@ function SessionPanel({ session, role, focusApplicant, onDone, onClose }) {
     <aside ref={panelRef} aria-label="Session detail" className={`flex-[1_1_380px] max-w-[440px] min-w-0 border border-line rounded-[8px] bg-panel flex flex-col animate-[panel-in_.22s_ease-out] ${PANEL_STICKY}`}>
       <div className="p-[20px_22px] border-b border-line flex justify-between items-start gap-3">
         <div className="flex flex-col gap-[6px] min-w-0">
-          <span className="flex items-center gap-[10px]"><span className="flex-none w-[10px] h-[10px] rounded-full" style={{ background: TYPE_COLOR[session.type] }} /><span className="text-[19px] font-extrabold text-text">{session.label}</span></span>
+          <span className="text-[19px] font-extrabold text-text">{session.label}</span>
           <span className="flex flex-col gap-[2px]"><span className="text-[14px] font-semibold text-text">{fullDate(session.starts_at)}</span><span className="text-[13px] text-text-secondary">{time(session.starts_at)} – {time(session.ends_at)}</span></span>
         </div>
         <button type="button" aria-label="Close details" title="Close (Esc)" onClick={onClose} className="flex-none w-[32px] h-[32px] rounded-[6px] border-0 bg-transparent text-muted text-[20px] leading-none cursor-pointer hover:text-text hover:bg-hover">×</button>
@@ -327,7 +331,7 @@ function SessionPanel({ session, role, focusApplicant, onDone, onClose }) {
       <div className="p-[18px_22px] flex flex-col gap-5">
         <div className="grid grid-cols-2 gap-x-4 gap-y-[14px]">
           {[['Brand', session.brand || '—'], ['Where', session.venue ?? '—'], ['Handler', session.handler ?? '—'], ['Status', session.status]].map(([k, v]) => (
-            <span key={k} className="flex flex-col gap-[3px] min-w-0"><span className={label}>{k}</span><span className={`text-[14px] font-bold break-words ${k === 'Status' ? statusTone[v] ?? 'text-text' : 'text-text'}`}>{v}</span></span>
+            <span key={k} className="flex flex-col gap-[3px] min-w-0"><span className={label}>{k}</span><span className={`text-[14px] break-words ${k === 'Status' ? `font-normal ${statusTone[v] ?? 'text-text'}` : 'font-bold text-text'}`}>{v}</span></span>
           ))}
         </div>
 
@@ -336,7 +340,7 @@ function SessionPanel({ session, role, focusApplicant, onDone, onClose }) {
             <span className="text-[11.5px] font-extrabold tracking-[.06em] uppercase text-muted">{canLog ? 'Complete this session' : 'Applicants'}</span>
             <span className="text-[12px] font-semibold text-muted">{loggedCount} of {people.length} logged</span>
           </span>
-          {markable.length > 1 && <Button variant="outline" className="w-full min-h-[38px]" disabled={busy} onClick={markAll}>Mark all attended ({markable.length})</Button>}
+          {markable.length > 1 && <Button variant="outline" className="w-full min-h-[38px]" disabled={busy} aria-pressed={allAttended} onClick={toggleAll}>{allAttended ? `Undo mark all (${markable.length})` : `Mark all attended (${markable.length})`}</Button>}
           {focused && others > 0 && (
             <button type="button" aria-pressed={showAll} onClick={() => setShowAll(!showAll)} className="self-start border-0 bg-transparent p-0 text-[12px] font-bold text-accent cursor-pointer">
               {showAll ? 'Hide the others' : `Show all applicants in session (${session.people.length})`}
@@ -354,7 +358,7 @@ function SessionPanel({ session, role, focusApplicant, onDone, onClose }) {
                     <Link to={`/applicants/${p.applicant_id}`} className="text-[15px] font-bold text-text hover:text-accent no-underline">{p.full_name}</Link>
                     <span className="font-mono text-[12px] text-muted tracking-[.02em]">{p.applicant_code}</span>
                   </span>
-                  <span className={`flex-none text-[12.5px] font-bold ${STATUS_STYLE[p.live_status] ?? 'text-muted'}`}>{p.live_status}{p.late_log && p.live_status === 'Waiting for Admin' && <span className="block text-right text-[11.5px] font-semibold text-[#fbbf24]" title="Logged more than 1 hour after the session ended">Late log</span>}</span>
+                  <span className={`flex-none text-[12.5px] font-normal ${STATUS_STYLE[p.live_status] ?? 'text-muted'}`}>{p.live_status}{p.late_log && p.live_status === 'Waiting for Admin' && <span className="block text-right text-[11.5px] text-[#fbbf24]" title="Logged more than 1 hour after the session ended">Late log</span>}</span>
                 </div>
                 {p.missed > 1 && p.live_status !== 'Verified' && <span className="text-[13px] font-semibold text-[#fbbf24]">Did Not Attend {p.missed} times</span>}
                 {asksToMove(p) && (
@@ -449,7 +453,7 @@ function SessionPanel({ session, role, focusApplicant, onDone, onClose }) {
         {error && <span className="text-[12.5px] text-[#ef4444]">{error}</span>}
         {canLog ? (
           <>
-            <Button variant={ready.length === open.length ? 'primary' : 'outline'} className={wide} busy={busy} disabled={!ready.length} onClick={save}>Complete session ({ready.length} of {open.length})</Button>
+            <Button variant="primary" className={wide} busy={busy} disabled={!ready.length} onClick={save}>Complete session ({ready.length} of {open.length})</Button>
             <span className="text-[12px] text-muted">One save for everybody. Attended applicants go to Admin to verify.</span>
           </>
         ) : toVerify.length > 0 ? (
