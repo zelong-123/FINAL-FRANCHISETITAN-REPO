@@ -3,7 +3,7 @@
 // and sorts on the server, a row opens the drawer, and each action opens its own modal.
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { FaGear, FaPlus, FaXmark } from 'react-icons/fa6';
+import { FaGear, FaXmark } from 'react-icons/fa6';
 import {
   MdOutlineAccessTime, MdOutlineAssignment, MdOutlineCalendarMonth, MdOutlineCheckCircleOutline, MdOutlineFactCheck, MdOutlineFindInPage, MdOutlineGridView,
   MdOutlineInventory2, MdOutlineLocalShipping, MdOutlineLock, MdOutlineManageSearch, MdOutlinePauseCircleOutline, MdOutlinePlayCircleOutline, MdOutlineWarningAmber,
@@ -12,7 +12,7 @@ import { api, firstValidationMessage } from '../lib/api';
 import useRemote from '../lib/useRemote';
 import { setHeaderCrumb } from '../lib/headerCrumbs';
 import { formatDate, formatNumber } from '../lib/format';
-import { EmptyState, Field, LoadingState, Modal, Notice, Pagination } from '../components/ApiUi';
+import { EmptyState, LoadingState, Notice, Pagination } from '../components/ApiUi';
 import BranchCombobox from '../components/BranchCombobox';
 import DatePickerField from '../components/DatePickerField';
 import { rowActionLabel } from '../lib/supplyActions';
@@ -21,9 +21,9 @@ import SupplyDrawer from '../components/supply/SupplyDrawer';
 import MarkDispatchedModal from '../components/supply/MarkDispatchedModal';
 import MarkDeliveredModal from '../components/supply/MarkDeliveredModal';
 import DateRevisionModal from '../components/supply/DateRevisionModal';
-import EstimateHint from '../components/supply/EstimateHint';
+import SupplySettingsModal from '../components/supply/SupplySettingsModal';
 import {
-  ConfirmActionModal, FulfillmentModal, ReasonModal, RequestDateModal, ResolveDiscrepancyModal, RestockDateModal, ShortageModal, SupplySettingsModal,
+  ConfirmActionModal, FindingsModal, FulfillmentModal, ReasonModal, RequestDateModal, ResolveDiscrepancyModal, RestockDateModal, ShortageModal,
 } from '../components/supply/SupplyModals';
 import { Chip, StatusChip, Stepper, UrgencyChip } from '../components/supply/supplyUi';
 import { BTN_GHOST, BTN_PRIMARY, BTN_SMALL, TOOL, PANEL, branchLabel, waitingText } from '../components/supply/supplyStyles';
@@ -141,96 +141,24 @@ function ProgressCell({ request }) {
   );
 }
 
-/** Admin creates a request for a branch (the branch normally does this in its portal). */
-function CreateRequestModal({ onClose, onCreated }) {
-  const [lookups, setLookups] = useState({ locations: [], products: [], settings: null });
-  const [form, setForm] = useState({ location_id: '', urgency: 'normal', urgency_reason: '', target_delivery_date: '', delivery_address: '', contact_number: '', bulk_reason: '', remarks: '' });
-  const [items, setItems] = useState([{ product_id: '', quantity_requested: '' }]);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState('');
-  const [warnings, setWarnings] = useState([]);
-  useEffect(() => {
-    Promise.all([api.get('/locations'), api.get('/products', { per_page: 100 }), api.get('/supply-settings')])
-      .then(([l, p, s]) => setLookups({ locations: (l.data || []).filter((x) => x.type === 'franchise' && x.is_active), products: p.data || [], settings: s.data }))
-      .catch((e) => setError(firstValidationMessage(e)));
-  }, []);
-  const location = lookups.locations.find((l) => String(l.id) === String(form.location_id));
-  const products = lookups.products.filter((p) => !location || Number(p.brand_id) === Number(location.brand_id));
-  const urgent = form.urgency !== 'normal';
-  const earliest = lookups.settings ? (urgent ? lookups.settings.earliest_urgent : lookups.settings.earliest_normal) : null;
-  const set = (key, value) => setForm((f) => ({ ...f, [key]: value }));
-  const submit = async (event) => {
-    event.preventDefault();
-    if (!form.location_id) { setError('Please select a branch.'); return; }
-    if (items.some((i) => !i.product_id)) { setError('Please select a product for each item.'); return; }
-    setSaving(true); setError('');
-    try {
-      const res = await api.post('/supply-requests', {
-        ...form, location_id: Number(form.location_id), target_delivery_date: form.target_delivery_date || null,
-        urgency_reason: urgent ? form.urgency_reason : null, bulk_reason: form.bulk_reason || null, submit: true,
-        items: items.filter((i) => i.product_id).map((i) => ({ product_id: Number(i.product_id), quantity_requested: Number(i.quantity_requested) })),
-      });
-      setWarnings(res.data.warnings || []);
-      onCreated(res.data);
-    } catch (e) {
-      setError(firstValidationMessage(e));
-    } finally {
-      setSaving(false);
-    }
-  };
-  const weekend = form.target_delivery_date && [0, 6].includes(new Date(`${form.target_delivery_date}T00:00:00Z`).getUTCDay());
+/** The two results of Objective 3 over the last 90 days. */
+function PerformanceStrip({ data, isAdmin }) {
+  if (!data) return null;
+  const pct = (v) => (v === null || v === undefined ? '—' : `${formatNumber(v, 1)}%`);
+  const items = [
+    ['On-time deliveries', pct(data.on_time_rate), data.delivered ? `${data.on_time} of ${data.delivered} arrived on or before the confirmed date` : 'No deliveries yet', data.on_time_rate !== null && data.on_time_rate < 80 ? 'text-warning-text' : 'text-success-text'],
+    ['Returned for incomplete details', pct(data.returned_rate), data.submitted ? `${data.returned} of ${data.submitted} requests were returned to the branch` : 'No requests yet', 'text-text'],
+  ].slice(0, isAdmin ? 2 : 1); // Logistics never sees a request before it is complete
   return (
-    <Modal title="Create supply request" size="wide" onClose={onClose} footer={<><button type="button" className={BTN_GHOST} onClick={onClose}>Cancel</button><button type="submit" form="supply-create" className={BTN_PRIMARY} disabled={saving}>{saving ? 'Submitting…' : 'Submit request'}</button></>}>
-      <Notice type="error">{error}</Notice>
-      {warnings.map((w) => <Notice key={w} type="info">{w}</Notice>)}
-      <form id="supply-create" onSubmit={submit} className="form-grid grid grid-cols-2 gap-[14px] max-[681px]:grid-cols-1">
-        <Field label="Branch" required>
-          <BranchCombobox
-            label="Branch"
-            placeholder="Select branch"
-            branches={lookups.locations}
-            value={form.location_id}
-            onChange={(next) => { const l = lookups.locations.find((x) => String(x.id) === String(next)); setForm((f) => ({ ...f, location_id: String(next), delivery_address: l?.address || '', contact_number: l?.contact_number || '' })); setItems([{ product_id: '', quantity_requested: '' }]); }}
-          />
-        </Field>
-        <Field label="Urgency" required>
-          <select value={form.urgency} onChange={(e) => set('urgency', e.target.value)}>
-            <option value="normal">Normal</option><option value="urgent">Urgent</option><option value="critical">Critical</option>
-          </select>
-        </Field>
-        {urgent && <Field label="Urgency reason" full required><input required minLength={5} value={form.urgency_reason} onChange={(e) => set('urgency_reason', e.target.value)} /></Field>}
-        <Field label="Target delivery date" hint={earliest ? `Earliest delivery date: ${formatDate(earliest)}${urgent ? ' (urgent/critical)' : ''}. Leave blank for the earliest.` : undefined}>
-          <DatePickerField ariaLabel="Target delivery date" min={earliest || undefined} value={form.target_delivery_date} onChange={(next) => set('target_delivery_date', next)} className="w-full" inputClassName="w-full min-w-0!" />
-          {weekend && <small className="block mt-[4px] text-[color:var(--warning-text)] text-[11.5px]">Target date is a weekend. Make sure the branch can receive.</small>}
-        </Field>
-        <Field label="Contact number"><input value={form.contact_number} onChange={(e) => set('contact_number', e.target.value)} /></Field>
-        <Field label="Delivery address" full required><input required value={form.delivery_address} onChange={(e) => set('delivery_address', e.target.value)} /></Field>
-        <Field label="Items" full required hint="Each product once; the quantity is in the product's unit.">
-          <div className="grid gap-[8px]">
-            {items.map((item, index) => (
-              <div key={index} className="grid grid-cols-[minmax(0,1fr)_130px_auto] gap-[8px] items-start max-[560px]:grid-cols-1">
-                <BranchCombobox
-                  label="Product"
-                  placeholder={location ? 'Select product' : 'Choose the branch first'}
-                  disabled={!location}
-                  branches={products
-                    .filter((p) => !items.some((row, i) => i !== index && row.product_id === String(p.id)))
-                    .map((p) => ({ id: p.id, name: `${p.name} (${p.unit})` }))}
-                  value={item.product_id}
-                  onChange={(next) => setItems(items.map((row, i) => (i === index ? { ...row, product_id: String(next) } : row)))}
-                />
-                <input required aria-label="Quantity" type="number" min="0.01" step="0.01" value={item.quantity_requested} onChange={(e) => setItems(items.map((row, i) => (i === index ? { ...row, quantity_requested: e.target.value } : row)))} />
-                <button type="button" className={`${BTN_GHOST} ${BTN_SMALL}`} disabled={items.length === 1} onClick={() => setItems(items.filter((_, i) => i !== index))}>Remove</button>
-                <div className="col-span-full"><EstimateHint locationId={form.location_id} productId={item.product_id} /></div>
-              </div>
-            ))}
-            <button type="button" className={`${BTN_GHOST} ${BTN_SMALL} justify-self-start`} onClick={() => setItems([...items, { product_id: '', quantity_requested: '' }])}>Add another item</button>
-          </div>
-        </Field>
-        <Field label="Bulk reason" full hint={`Required when a quantity is more than ${lookups.settings?.bulk_percent ?? 50}% above the suggested quantity.`}><input value={form.bulk_reason} onChange={(e) => set('bulk_reason', e.target.value)} /></Field>
-        <Field label="Remarks" full><textarea value={form.remarks} onChange={(e) => set('remarks', e.target.value)} /></Field>
-      </form>
-    </Modal>
+    <section aria-label="Performance, last 90 days" className="flex flex-wrap items-center gap-x-[34px] gap-y-[10px] mb-[14px] p-[12px_16px] border border-line rounded-[10px] [background:var(--surface-subtle)]">
+      <span className="text-muted text-[12px] font-[650]">Last {data.days} days</span>
+      {items.map(([label, value, detail, tone]) => (
+        <span key={label} className="flex items-baseline gap-[10px]" title={detail}>
+          <b className={`text-[20px] font-[750] leading-none ${tone}`}>{value}</b>
+          <span className="flex flex-col"><span className="text-text text-[13px] font-[650]">{label}</span><span className="text-muted text-[11.5px]">{detail}</span></span>
+        </span>
+      ))}
+    </section>
   );
 }
 
@@ -254,7 +182,6 @@ export default function SupplyRequests() {
   const [notice, setNotice] = useState({ type: '', text: '' });
   const [brands, setBrands] = useState([]);
   const [branchOptions, setBranchOptions] = useState([]);
-  const [showCreate, setShowCreate] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [showAllTabs, setShowAllTabs] = useState(false);
   const [pageDir, setPageDir] = useState(1);
@@ -425,6 +352,7 @@ export default function SupplyRequests() {
         </div>
       )}
 
+      <PerformanceStrip data={remote.data?.meta?.performance} isAdmin={role === 'admin'} />
       <div className="flex flex-wrap items-center justify-between gap-[6px] pb-[4px] mb-[10px]">
         <div className="flex flex-wrap gap-[6px]" role="tablist" aria-label="Request tabs">
           {TABS.filter(([key]) => isMainTab(key)).map(tabButton)}
@@ -436,7 +364,6 @@ export default function SupplyRequests() {
         {isAdmin && (
           <div className="flex flex-wrap gap-[9px]">
             <button type="button" className={BTN_GHOST} onClick={() => setShowSettings(true)}><FaGear aria-hidden="true" /> Supply settings</button>
-            <button type="button" className={BTN_PRIMARY} onClick={() => setShowCreate(true)}><FaPlus aria-hidden="true" /> New supply request</button>
           </div>
         )}
       </div>
@@ -566,12 +493,12 @@ export default function SupplyRequests() {
       {modal?.key === 'restock_date' && <RestockDateModal request={modal.request} onClose={closeModal} onDone={done('Restock date updated. The branch was notified.')} />}
       {modal?.key === 'request_date' && <RequestDateModal request={modal.request} onClose={closeModal} onDone={done('New date sent to Admin.')} />}
       {modal?.key === 'shortage' && <ShortageModal request={modal.request} onClose={closeModal} onDone={done('Shortage reported to Admin.')} />}
-      {modal?.key === 'resolve_discrepancy' && <ResolveDiscrepancyModal request={modal.request} onClose={closeModal} onDone={done('Discrepancy resolved: completed with discrepancy.')} />}
+      {modal?.key === 'findings' && <FindingsModal request={modal.request} onClose={closeModal} onDone={done('Findings sent to Admin.')} />}
+      {modal?.key === 'resolve_discrepancy' && <ResolveDiscrepancyModal request={modal.request} onClose={closeModal} onDone={done('Discrepancy saved.')} />}
       {modal?.key === 'decide_date' && <DateRevisionModal requestId={modal.request.id} onClose={closeModal} onConfirmed={done('Date change decided. Logistics and the branch were notified.')} />}
       {modal?.key === 'dispatch' && <MarkDispatchedModal requestId={modal.request.id} onClose={closeModal} onDispatched={done('Dispatched. The branch was notified.')} />}
       {modal?.key === 'pod' && <MarkDeliveredModal requestId={modal.request.id} onClose={closeModal} onDelivered={done('Proof of delivery saved.')} />}
       {showSettings && <SupplySettingsModal onClose={() => setShowSettings(false)} onDone={() => { setShowSettings(false); say('Supply settings saved.'); }} />}
-      {showCreate && <CreateRequestModal onClose={() => setShowCreate(false)} onCreated={(sr) => { setShowCreate(false); say(`${sr.request_number} submitted.${(sr.warnings || []).length ? ` ${sr.warnings.join(' ')}` : ''}`); refresh(); }} />}
     </div>
   );
 }

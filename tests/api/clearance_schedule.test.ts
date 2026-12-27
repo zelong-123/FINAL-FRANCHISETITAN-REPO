@@ -147,16 +147,24 @@ test('LOI & Site: the LOI follows the address; files are locked under review; th
   assert.deepEqual((await rec(b.id)).site.same_site.map((x: any) => x.kind), ['applicant']);
 });
 
-const day = (ahead: number) => { const d = new Date(Date.now() + 8 * 3600_000 + ahead * 86_400_000); while ([0, 6].includes(d.getUTCDay())) d.setUTCDate(d.getUTCDate() + 1); return d.toISOString().slice(0, 10); };
-const book = (id: number, d: string, hour: string, token = sales, extra: any = {}) => call('POST', '/activities', { token, body: { applicant_id: id, activity_type: 'orientation', title: 'Orientation/Tasting', starts_at: `${d}T${hour}`, duration_minutes: 120, ...extra } });
+/** The n-th working day from today: two numbers are never the same date, whatever day the tests run. */
+const day = (ahead: number) => { const d = new Date(Date.now() + 8 * 3600_000); for (let n = 0; n < ahead;) { d.setUTCDate(d.getUTCDate() + 1); if (![0, 6].includes(d.getUTCDay())) n += 1; } return d.toISOString().slice(0, 10); };
+/** Sales sets the schedule and, unless told otherwise, Admin approves it. */
+const book = async (id: number, d: string, hour: string, token = sales, approve = true) => {
+  const r = await call('POST', '/activities', { token, body: { applicant_id: id, activity_type: 'orientation', title: 'Orientation/Tasting', starts_at: `${d}T${hour}`, duration_minutes: 120, agreed_via: 'Messenger' } });
+  if (approve && r.status === 201) { const ok = await call('POST', `/activities/${r.json.data.id}/approve`, { token: admin }); assert.equal(ok.status, 200, JSON.stringify(ok.json)); }
+  return r;
+};
 // The browser of the staff sends its address (Origin): the email's button uses it.
 const page = (mail: any) => /my-schedule\/([A-Za-z0-9_-]+)/.exec(mail.body)![1];
 
-test('schedule email: official at once, formal, with a live choice of three; the hold, approve and decline', async () => {
+test('schedule email: sent when Admin approves, formal, with a live choice of three; the hold, approve and decline', async () => {
   const a = await person('orientation');
-  const booked = await book(a.id, day(20), '10:00');
+  const booked = await book(a.id, day(20), '10:00', sales, false);
   assert.equal(booked.status, 201, JSON.stringify(booked.json));
-  assert.equal(booked.json.data.approval_status, 'immediate', 'the assigned Sales user has the authority');
+  assert.equal(booked.json.data.approval_status, 'pending_admin');
+  assert.equal(await lastMail(a.email), undefined, 'no email before Admin approves');
+  assert.equal((await call('POST', `/activities/${booked.json.data.id}/approve`, { token: admin })).status, 200);
   const mail = await lastMail(a.email);
   assert.equal(mail.kind, 'schedule_scheduled');
   assert.match(mail.subject, /^Your Orientation and Tasting Schedule/);
@@ -189,7 +197,13 @@ test('schedule email: official at once, formal, with a live choice of three; the
   assert.equal((await call('POST', `/activities/${activityId}/schedule-request/approve`, { token: admin })).status, 403, 'Sales decides');
   const ok = await call('POST', `/activities/${activityId}/schedule-request/approve`, { token: sales });
   assert.equal(ok.status, 200, JSON.stringify(ok.json));
-  assert.equal(new Date(ok.json.data.starts_at).getTime(), new Date(pick.start_at).getTime());
+  assert.equal(new Date(ok.json.data.starts_at).getTime(), new Date(`${day(20)}T10:00:00+08:00`).getTime(), 'Sales agreed; Admin still has to approve');
+  assert.match(err(await book(third.id, pick.start_at.slice(0, 10), pick.start_at.slice(11, 16))), /is holding a requested/);
+  assert.equal((await pub('GET', `/public/schedule/${token}`)).json.data.request.state, 'requested');
+  const waits = (await call('GET', '/pipeline/sessions', { token: admin })).json.data.rows.find((r: any) => r.id === activityId);
+  assert.deepEqual([waits.change.source, waits.news], ['applicant', 'change']);
+  const final = await call('POST', `/activities/${activityId}/approve`, { token: admin });
+  assert.equal(new Date(final.json.data.starts_at).getTime(), new Date(pick.start_at).getTime(), JSON.stringify(final.json));
   const moved = await lastMail(a.email);
   assert.equal(moved.kind, 'schedule_moved');
   assert.equal((await pub('GET', `/public/schedule/${token}`)).json.data.current, false, 'the earlier email no longer applies');
@@ -215,6 +229,8 @@ test('schedule email: official at once, formal, with a live choice of three; the
   await pub('POST', `/public/schedule/${ct}/request`, { start_at: cj.start_at });
   const cok = await call('POST', `/activities/${cb.json.data.id}/schedule-request/approve`, { token: sales });
   assert.equal(cok.status, 200, JSON.stringify(cok.json));
+  const cfinal = await call('POST', `/activities/${cb.json.data.id}/approve`, { token: admin });
+  assert.equal(cfinal.status, 200, JSON.stringify(cfinal.json));
   assert.equal((await q(`select session_id from schedule_session_participants where activity_schedule_id = $1`, [cb.json.data.id]))[0].session_id, cj.session_id);
 
   // Cancelled: told once. Nothing is sent twice.
@@ -253,7 +269,7 @@ test('the browser may send the applicant session header (Applicant link on anoth
 
 test('blue dot: a schedule set by Sales is new for Admin until opened; a change by Admin is new for Sales', async () => {
   const a = await person('orientation');
-  const booked = await book(a.id, day(28), '09:00');
+  const booked = await book(a.id, day(28), '09:00', sales, false);
   assert.equal(booked.status, 201, JSON.stringify(booked.json));
   const id = booked.json.data.id;
   const news = async (token: string) => (await call('GET', '/pipeline/sessions', { token })).json.data.rows.find((r: any) => r.id === id).news;
@@ -265,11 +281,6 @@ test('blue dot: a schedule set by Sales is new for Admin until opened; a change 
   assert.deepEqual([await news(admin), await news(sales)], [null, 'moved']);
   await seen(sales);
   assert.equal(await news(sales), null);
-  // An older booking that still waits for Admin: its approval is news for Sales.
-  await q(`update activity_schedules set approval_status = 'pending_admin' where id = $1`, [id]);
-  const ok = await call('POST', `/activities/${id}/approve`, { token: admin });
-  assert.equal(ok.status, 200, JSON.stringify(ok.json));
-  assert.deepEqual([await news(admin), await news(sales)], [null, 'approved']);
 });
 
 test('Schedule activity: the Applicant list holds only who can be booked now, the same as the save check', async () => {
@@ -302,4 +313,86 @@ test('Schedule activity: the Applicant list holds only who can be booked now, th
   const cal = (await call('GET', `/schedule-sessions/availability?applicant_id=${ready.id}&activity_type=orientation&month=${day(30).slice(0, 7)}`, { token: sales })).json.data;
   const people = cal.days.find((d: any) => d.date === day(30)).sessions.flatMap((s: any) => s.people.map((p: any) => [p.name, p.brand]));
   assert.ok(people.some(([n, b]: any) => /^Person No/.test(n) && b === 'GoDo'), JSON.stringify(people));
+});
+
+test('approval: a pending booking holds its time; not approved, it returns to Sales with the reason; nobody decided, it closes', async () => {
+  const a = await person('orientation');
+  const booked = await book(a.id, day(33), '09:00', sales, false);
+  const id = booked.json.data.id;
+  const row = async (token: string, of = id) => (await call('GET', '/pipeline/sessions', { token })).json.data.rows.find((r: any) => r.id === of);
+  assert.deepEqual([(await row(admin)).live_status, (await row(admin)).agreed_via, (await row(admin)).news], ['Awaiting approval', 'Messenger', 'new']);
+  const other = await person('orientation');
+  assert.match(err(await call('POST', '/activities', { token: sales, body: { applicant_id: other.id, activity_type: 'orientation', title: 'O', starts_at: `${day(33)}T10:00`, duration_minutes: 120, agreed_via: 'Call' } })), /busy|overlap|session|hour/i);
+  assert.equal((await call('POST', `/activities/${id}/reject`, { token: admin, body: {} })).status, 422, 'a reason is needed');
+  assert.equal((await call('POST', `/activities/${id}/reject`, { token: admin, body: { reason: 'The office is closed that day' } })).status, 200);
+  assert.deepEqual([(await row(sales)).live_status, (await row(sales)).reject_reason, (await row(sales)).news], ['Not approved', 'The office is closed that day', 'rejected']);
+  assert.equal(await lastMail(a.email), undefined, 'the applicant is not told');
+  assert.equal((await q(`select 1 from system_notifications where type = 'schedule_not_approved' and user_id = $1`, [salesUser.id])).length, 1);
+  assert.equal((await book(other.id, day(33), '10:00')).status, 201, 'the time is free again');
+  const again = await book(a.id, day(34), '09:00', sales, false);
+  assert.equal(again.status, 201, JSON.stringify(again.json));
+  assert.equal(await row(sales), undefined, 'booked again: the old one leaves the list');
+
+  // Nobody decided before the start.
+  await q(`update activity_schedules set starts_at = now() - interval '5 minutes', ends_at = now() + interval '1 hour' where id = $1`, [again.json.data.id]);
+  const late = await row(sales, again.json.data.id);
+  assert.deepEqual([late.live_status, late.reject_reason], ['Not approved', 'Not approved before the scheduled time.']);
+  assert.equal((await call('POST', `/activities/${again.json.data.id}/approve`, { token: admin })).status, 422);
+  assert.ok((await call('GET', '/activities/bookable?activity_type=orientation', { token: sales })).json.data.some((r: any) => Number(r.id) === a.id), 'can be booked again');
+});
+
+test('approval: Sales moves an approved schedule: the old one is official and the new time is held until Admin decides', async () => {
+  const a = await person('orientation');
+  const id = (await book(a.id, day(37), '09:00')).json.data.id;
+  const start = async () => new Date((await q(`select starts_at from activity_schedules where id = $1`, [id]))[0].starts_at).toISOString();
+  const at = (d: number, h: string) => new Date(`${day(d)}T${h}:00+08:00`).toISOString();
+  const move = (d: number, h: string) => call('PUT', `/activities/${id}`, { token: sales, body: { starts_at: `${day(d)}T${h}`, duration_minutes: 120, agreed_via: 'SMS' } });
+  assert.match(err(await call('PUT', `/activities/${id}`, { token: sales, body: { starts_at: `${day(38)}T09:00`, duration_minutes: 120 } })), /how you agreed/);
+  assert.match((await move(38, '09:00')).json.message, /stays official/);
+  assert.equal(await start(), at(37, '09:00'));
+  const other = await person('orientation');
+  assert.match(err(await book(other.id, day(38), '09:00')), /holding/);
+  assert.equal((await lastMail(a.email)).kind, 'schedule_scheduled', 'no email about a time that is not approved');
+  assert.equal((await call('POST', `/activities/${id}/reject`, { token: admin, body: { reason: 'Too far from the first date' } })).status, 200);
+  assert.equal(await start(), at(37, '09:00'));
+  const kept = (await call('GET', '/pipeline/sessions', { token: sales })).json.data.rows.find((r: any) => r.id === id);
+  assert.deepEqual([kept.live_status, kept.news, kept.kept_reason, kept.change], ['Scheduled', 'kept', 'Too far from the first date', null]);
+  await move(38, '13:00');
+  const seat = (await q(`select session_id from schedule_session_participants where activity_schedule_id = $1`, [id]))[0].session_id;
+  const drag = await call('POST', `/schedule-sessions/${seat}/move`, { token: sales, body: { start_at: `${day(39)}T09:00`, agreed_via: 'Call' } });
+  assert.match(drag.json.message, /stays official/, JSON.stringify(drag.json));
+  assert.equal((await q(`select count(*)::int as n from schedule_changes where activity_schedule_id = $1 and state = 'waiting'`, [id]))[0].n, 1, 'only the last new time waits');
+  assert.equal((await call('POST', `/activities/${id}/approve`, { token: admin })).status, 200);
+  assert.equal(await start(), at(39, '09:00'));
+  assert.equal((await lastMail(a.email)).kind, 'schedule_moved');
+  assert.equal((await call('POST', `/activities/${id}/approve`, { token: admin })).status, 422, 'nothing waits any more');
+});
+
+test('approval: joining an approved session waits only for the one who joins', async () => {
+  const a = await person('orientation');
+  const b = await person('orientation');
+  const first = (await book(a.id, day(42), '09:00')).json.data.id;
+  const [{ session_id }] = await q(`select session_id from schedule_session_participants where activity_schedule_id = $1`, [first]);
+  const join = await call('POST', `/schedule-sessions/${session_id}/participants`, { token: sales, body: { applicant_id: b.id, agreed_via: 'In person' } });
+  assert.equal(join.status, 200, JSON.stringify(join.json));
+  assert.deepEqual((await q(`select approval_status from activity_schedules where applicant_id = any($1::bigint[]) order by applicant_id`, [`{${a.id},${b.id}}`])).map((r) => r.approval_status), ['immediate', 'pending_admin']);
+  assert.match(err(await call('POST', `/schedule-sessions/${session_id}/move`, { token: sales, body: { start_at: `${day(43)}T09:00`, agreed_via: 'Call' } })), /one applicant at a time/);
+  assert.equal((await call('POST', `/schedule-sessions/${session_id}/confirm`, { token: admin })).json.data.status, 'confirmed');
+  assert.equal((await lastMail(b.email)).kind, 'schedule_scheduled');
+});
+
+test('formal documents: new templates without the sample line; signed copies carry both signatures', async () => {
+  const active = await q(`select kind, version, body, is_sample from document_templates where kind in ('loi', 'agreement') and is_active order by kind`);
+  assert.deepEqual(active.map((t) => [t.kind, t.version, t.is_sample]), [['agreement', 2, true], ['loi', 2, false]]);
+  assert.ok(active.every((t) => !/sample/i.test(t.body)), 'the note about the sample is for Admin only');
+  const a = await person('payment', 'payment_submitted');
+  await q(`insert into application_forms (applicant_id, data, submitted_at) values ($1, '{}', now())`, [a.id]);
+  const { token, s } = await openLink(a);
+  const before = (await pub('GET', `/public/links/${token}/document/agreement`, undefined, s)).json.data;
+  assert.deepEqual([/\{|undefined|sample/i.test(before.body), /ALPHA GROUP OF CONCEPTS INC\./.test(before.body), 'is_sample' in before], [false, true, false]);
+  await pub('POST', `/public/links/${token}/document/agreement/sign`, { agree: true, signature }, s);
+  await submit(a.id);
+  await call('POST', `/pipeline/applicants/${a.id}/countersign`, { token: admin, body: { signature } });
+  const after = (await pub('GET', `/public/links/${token}/document/agreement`, undefined, s)).json.data;
+  assert.deepEqual([after.signed, Boolean(after.countersign?.signature_png), after.body_sha256.length], [true, true, 64]);
 });

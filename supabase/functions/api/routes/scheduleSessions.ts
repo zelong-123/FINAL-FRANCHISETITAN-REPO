@@ -3,18 +3,18 @@ import { Hono } from 'hono';
 import type { Context } from 'hono';
 import type { AppEnv } from '../lib/env.ts';
 import type { Db, Row } from '../lib/db.ts';
-import { abort, boolParam, ok, routeId } from '../lib/http.ts';
+import { abort, boolParam, fail, ok, routeId } from '../lib/http.ts';
 import { readInput, validate } from '../lib/validate.ts';
 import { requireFound, role, roleName } from '../lib/middleware.ts';
 import { PERMISSIONS } from '../config/roles.ts';
 import { activityLabel } from '../services/pipeline.ts';
 import { evaluate, evaluateDrag, isAdmin, loadSession, SESSION_RELATIONS } from '../services/schedule/conflict.ts';
-import { capacityOf, iso8601, occupancyLabel, parseLocal, scheduleWindow, TRACKED_TYPES, VENUE_OPTIONS } from '../services/schedule/rules.ts';
+import { capacityOf, iso8601, occupancyLabel, parseLocal, resolveWindow, scheduleWindow, TRACKED_TYPES, VENUE_OPTIONS } from '../services/schedule/rules.ts';
 import * as service from '../services/schedule/sessions.ts';
 import { availability, joinableSessions } from '../services/schedule/availability.ts';
 import { LIMIT_BOUNDS, LIMIT_KEYS, loadScheduleLimits, SCHEDULE_LIMIT_DEFAULTS } from '../services/schedule/settings.ts';
 import { audit } from '../services/users.ts';
-import { notifyRoles } from '../services/notifications.ts';
+import { agreedVia, dropChange, needsApprovalAgain, proposeChange, tellAdmin, tellSales } from '../services/schedule/approval.ts';
 
 export const sessionRoutes = new Hono<AppEnv>();
 const STATUSES = ['pending', 'confirmed', 'completed', 'cancelled', 'rescheduled', 'merged'];
@@ -76,6 +76,44 @@ async function assertOwnApplicants(c: Context<AppEnv>, ids: unknown[]) {
   if (n) abort(403, 'Only the assigned Sales user and Admin can set the schedule of this applicant.');
 }
 const seatedIds = (s: Row) => (s.active_participants ?? []).map((p: Row) => p.applicant_id);
+
+/** What Sales set waits for Admin: one bell per applicant. Returns whether anything waits. */
+async function tellAdminOf(c: Context<AppEnv>, session: Row, applicantIds: unknown[]): Promise<boolean> {
+  const { db } = c.get('deps');
+  if (isAdmin(c.get('user'))) return false;
+  const rows = await db.query(
+    `select s.* from activity_schedules s join schedule_session_participants p on p.activity_schedule_id = s.id where p.session_id = $1 and s.applicant_id = any($2::bigint[]) and s.approval_status = 'pending_admin'`,
+    [session.id, `{${applicantIds.map(Number).join(',')}}`]);
+  for (const row of rows) await tellAdmin(db, row, c.get('user'));
+  return rows.length > 0;
+}
+
+/** Another time set by Sales. An approved booking stays official: the new time goes to Admin. A pending one,
+ * or one whose time has passed, moves now and waits for Admin. Returns null when this is not such a move. */
+async function moveBySales(c: Context<AppEnv>, session: Row, v: Row, move: () => Promise<Row>, applicantId: number | null = null) {
+  const { db } = c.get('deps');
+  const user = c.get('user');
+  if (isAdmin(user) || (!v.start_at && !v.end_at)) return null;
+  const from = [new Date(session.start_at).getTime(), new Date(session.end_at).getTime()];
+  const start = v.start_at ? parseLocal(v.start_at) : new Date(session.start_at);
+  const end = v.end_at ? parseLocal(v.end_at) : v.start_at ? new Date(start.getTime() + from[1] - from[0]) : new Date(session.end_at);
+  if (start.getTime() === from[0] && end.getTime() === from[1]) return null;
+  const agreed = agreedVia(v.agreed_via, user);
+  const seats = (session.active_participants ?? []).filter((p: Row) => applicantId === null || Number(p.applicant_id) === applicantId);
+  const rows = await db.query(`select * from activity_schedules where id = any($1::bigint[]) and status in ('pending', 'confirmed') order by id`, [`{${seats.map((p: Row) => p.activity_schedule_id).filter(Boolean).join(',')}}`]);
+  const official = rows.filter((r) => r.approval_status === 'immediate');
+  if (official.length && from[0] > Date.now()) {
+    if (rows.length > 1) fail('start_at', 'Applicants in this session already have an approved schedule. Move one applicant at a time, or ask Admin to move the whole session.');
+    await db.tx((tx) => proposeChange(tx, official[0], resolveWindow(start, null, end, session.activity_type), user, agreed));
+    await tellAdmin(db, official[0], user, start);
+    return ok(c, applicantId === null ? present(session) : { session: present(session), previous_session: present(session), empty_session: false }, 'New time sent to Admin. The approved schedule stays official until Admin approves it.');
+  }
+  const moved = await move();
+  await db.tx(async (tx) => { for (const r of rows) await dropChange(tx, r.id); await needsApprovalAgain(tx, rows.map((r) => Number(r.id)), user, agreed); });
+  const fresh = (await loadSession(db, moved.id))!;
+  await tellAdminOf(c, fresh, rows.map((r) => r.applicant_id));
+  return ok(c, applicantId === null ? present(fresh) : { session: present(fresh), previous_session: present((await loadSession(db, session.id))!), empty_session: false }, 'Schedule sent to Admin for approval.');
+}
 
 const load = async (c: Context<AppEnv>, name = 'session'): Promise<Row> => requireFound(await loadSession(c.get('deps').db, routeId(c, name)));
 
@@ -239,13 +277,15 @@ sessionRoutes.post('/schedule-sessions', gate, async (c) => {
   const { db } = c.get('deps');
   const v = await validate(db, await readInput(c), {
     ...sessionRules(), applicant_ids: ['required', 'array', 'min:1'], remarks: ['nullable', 'string', 'max:2000'], meeting_link: ['nullable', 'string', 'max:500'],
-    join_session_id: ['nullable', 'integer', 'exists:schedule_sessions,id'], ...decisionRules(),
+    join_session_id: ['nullable', 'integer', 'exists:schedule_sessions,id'], agreed_via: ['nullable', 'string', 'max:40'], ...decisionRules(),
   });
   await assertApplicantsExist(db, v.applicant_ids);
   v.applicant_ids = v.applicant_ids.map(Number);
   await assertOwnApplicants(c, v.applicant_ids);
+  v.agreed_via = agreedVia(v.agreed_via, c.get('user'));
   const result = await service.createSession(db, v, c.get('user'));
-  return ok(c, { session: present(result.session), joined_existing: result.joined }, result.joined ? 'Added to the existing session.' : 'Session scheduled.', 201);
+  const waits = await tellAdminOf(c, result.session, v.applicant_ids);
+  return ok(c, { session: present(result.session), joined_existing: result.joined }, waits ? 'Schedule sent to Admin for approval.' : result.joined ? 'Added to the existing session.' : 'Session scheduled.', 201);
 });
 
 sessionRoutes.get('/schedule-sessions/:session', gate, async (c) => {
@@ -272,8 +312,10 @@ sessionRoutes.put('/schedule-sessions/:session', gate, async (c) => {
   const v = await validate(db, await readInput(c), {
     brand_id: ['sometimes', 'nullable', 'integer', 'exists:brands,id'], start_at: ['sometimes', 'date'], end_at: ['sometimes', 'nullable', 'date'],
     handler_id: ['sometimes', 'nullable', 'integer', 'exists:users,id'], venue: ['sometimes', 'nullable', VENUES], meeting_link: ['sometimes', 'nullable', 'string', 'max:500'],
-    max_capacity: ['sometimes', 'integer', 'min:1', 'max:500'], remarks: ['sometimes', 'nullable', 'string', 'max:2000'], ...decisionRules(),
+    max_capacity: ['sometimes', 'integer', 'min:1', 'max:500'], remarks: ['sometimes', 'nullable', 'string', 'max:2000'], agreed_via: ['nullable', 'string', 'max:40'], ...decisionRules(),
   });
+  const sent = await moveBySales(c, session, v, () => service.updateSession(db, session, v, c.get('user')));
+  if (sent) return sent;
   return ok(c, present(await service.updateSession(db, session, v, c.get('user'))), 'Session updated.');
 });
 
@@ -290,13 +332,20 @@ sessionRoutes.post('/schedule-sessions/:session/move', gate, async (c) => {
   const { db } = c.get('deps');
   const session = await load(c);
   await assertOwnApplicants(c, seatedIds(session));
-  const v = await validate(db, await readInput(c), { start_at: ['required', 'date'], end_at: ['nullable', 'date', 'after:start_at'], ...decisionRules() });
+  const v = await validate(db, await readInput(c), { start_at: ['required', 'date'], end_at: ['nullable', 'date', 'after:start_at'], agreed_via: ['nullable', 'string', 'max:40'], ...decisionRules() });
+  const sent = await moveBySales(c, session, v, () => service.moveSession(db, session, v, c.get('user')));
+  if (sent) return sent;
   return ok(c, present(await service.moveSession(db, session, v, c.get('user'))), 'Session rescheduled.');
 });
 
 sessionRoutes.post('/schedule-sessions/:session/confirm', gate, async (c) => {
   can(c, 'schedule_sessions.confirm');
-  return ok(c, present(await service.confirmSession(c.get('deps').db, await load(c), c.get('user'))), 'Session confirmed.');
+  const { db } = c.get('deps');
+  const before = await load(c);
+  const waiting = await db.query(`select s.* from activity_schedules s join schedule_session_participants p on p.activity_schedule_id = s.id where p.session_id = $1 and s.approval_status = 'pending_admin'`, [before.id]);
+  const session = await service.confirmSession(db, before, c.get('user'));
+  for (const row of waiting) await tellSales(db, row, true, 'the schedule is official. The applicant is told by email.', c.get('user'));
+  return ok(c, present(session), 'Session approved.');
 });
 
 sessionRoutes.post('/schedule-sessions/:session/cancel', gate, async (c) => {
@@ -320,18 +369,14 @@ sessionRoutes.post('/schedule-sessions/:session/merge', gate, async (c) => {
 sessionRoutes.post('/schedule-sessions/:session/participants', gate, async (c) => {
   can(c, 'schedule_sessions.schedule');
   const { db } = c.get('deps');
-  const v = await validate(db, await readInput(c), { applicant_id: ['required', 'integer', 'exists:applicants,id'] });
+  const v = await validate(db, await readInput(c), { applicant_id: ['required', 'integer', 'exists:applicants,id'], agreed_via: ['nullable', 'string', 'max:40'] });
   const before = await load(c);
   await assertOwnApplicants(c, [v.applicant_id]);
-  const session = await service.addParticipant(db, before, v.applicant_id, c.get('user'));
+  const session = await service.addParticipant(db, before, v.applicant_id, c.get('user'), agreedVia(v.agreed_via, c.get('user')));
   const [applicant] = await db.query(`select id, applicant_code, full_name from applicants where id = $1`, [v.applicant_id]);
   await audit(c, db, 'schedule_session.participant_added', { type: 'App\\Models\\ScheduleSession', id: session.id }, { status: before.status }, { status: session.status, applicant_id: Number(v.applicant_id) });
-  if (session.status === 'pending') {
-    await notifyRoles(db, ['admin'], 'schedule_pending_approval', 'Session join awaiting approval',
-      `${applicant.applicant_code} (${applicant.full_name}) was added to ${activityLabel(session.activity_type)} session #${session.id}; it is awaiting approval.`,
-      { session_id: session.id, applicant_id: applicant.id }, c.get('user'));
-  }
-  return ok(c, present(session), session.status === 'pending' && before.status === 'confirmed' ? 'Participant added; the session is awaiting Admin approval.' : 'Participant added.');
+  const waits = await tellAdminOf(c, session, [v.applicant_id]);
+  return ok(c, present(session), waits ? `${applicant.full_name} was added and waits for Admin approval.` : 'Participant added.');
 });
 
 sessionRoutes.delete('/schedule-sessions/:session/participants/:applicant', gate, async (c) => {
@@ -348,9 +393,12 @@ sessionRoutes.post('/schedule-sessions/:session/participants/:applicant/set-agai
   const { db } = c.get('deps');
   const v = await validate(db, await readInput(c), {
     start_at: ['required', 'date'], end_at: ['nullable', 'date', 'after:start_at'], handler_id: ['sometimes', 'nullable', 'integer', 'exists:users,id'], venue: ['sometimes', 'nullable', VENUES],
-    remarks: ['nullable', 'string', 'max:2000'], ...decisionRules(),
+    remarks: ['nullable', 'string', 'max:2000'], agreed_via: ['nullable', 'string', 'max:40'], ...decisionRules(),
   });
   await assertOwnApplicants(c, [routeId(c, 'applicant')]);
-  const result = await service.setAgain(db, await load(c), routeId(c, 'applicant'), v, c.get('user'));
+  const seated = await load(c);
+  const sent = await moveBySales(c, seated, v, () => service.setAgain(db, seated, routeId(c, 'applicant'), v, c.get('user')).then((r) => r.session), routeId(c, 'applicant'));
+  if (sent) return sent;
+  const result = await service.setAgain(db, seated, routeId(c, 'applicant'), v, c.get('user'));
   return ok(c, { session: present(result.session), previous_session: present(result.previous_session), empty_session: result.empty_session }, 'Applicant rescheduled.');
 });

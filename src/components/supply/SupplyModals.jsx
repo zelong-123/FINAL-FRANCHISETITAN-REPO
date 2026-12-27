@@ -86,9 +86,26 @@ export function ReasonModal({ kind, request, onClose, onDone }) {
 
 const ACTIONS = [
   ['accept_loss', 'Accept loss', 'The damaged or short items are written off.'],
-  ['logistics_investigation', 'For Logistics investigation', 'Logistics looks into the packing or the trip.'],
+  ['logistics_investigation', 'For Logistics investigation', 'Logistics reports what happened first. The request stays open until you close it.'],
   ['branch_rerequest', 'Branch to re-request', 'The branch creates a new request for what it still needs.'],
 ];
+/** Logistics: what it found about the damaged or short items. Admin then closes the discrepancy. */
+export function FindingsModal({ request, onClose, onDone }) {
+  const [findings, setFindings] = useState('');
+  const s = useSubmit(onDone);
+  const submit = () => {
+    if (findings.trim().length < REASON_MIN) { s.setError(`Write at least ${REASON_MIN} characters.`); return; }
+    s.run(() => api.post(`/supply-requests/${request.id}/discrepancy/findings`, { findings: findings.trim() }));
+  };
+  return (
+    <Modal title="Report findings" size="small" onClose={onClose} footer={<Footer onClose={onClose} busy={s.busy} label="Send to Admin" onConfirm={submit} />}>
+      <Notice type="error">{s.error}</Notice>
+      <p className="m-0 text-text-secondary text-[12.5px] leading-[1.55]"><b className="text-text">Admin asks:</b> {request.discrepancy_remarks}</p>
+      <ReasonField id="findings" label="What you found" value={findings} onChange={setFindings} error={s.fields.findings} placeholder="For example: two trays were stacked under heavier boxes" />
+    </Modal>
+  );
+}
+
 export function ResolveDiscrepancyModal({ request, onClose, onDone }) {
   const [action, setAction] = useState('');
   const [remarks, setRemarks] = useState('');
@@ -99,11 +116,12 @@ export function ResolveDiscrepancyModal({ request, onClose, onDone }) {
     s.run(() => api.post(`/supply-requests/${request.id}/discrepancy/resolve`, { action, remarks: remarks.trim() }));
   };
   return (
-    <Modal title="Resolve discrepancy" size="small" onClose={onClose} footer={<Footer onClose={onClose} busy={s.busy} label="Complete with discrepancy" onConfirm={submit} />}>
+    <Modal title="Resolve discrepancy" size="small" onClose={onClose} footer={<Footer onClose={onClose} busy={s.busy} label={action === 'logistics_investigation' ? 'Send to Logistics' : 'Complete with discrepancy'} onConfirm={submit} />}>
       <Notice type="error">{s.error}</Notice>
+      {request.investigation_findings && <Callout tone="info"><b>Findings from Logistics:</b> {request.investigation_findings}</Callout>}
       <fieldset className="m-0 p-0 border-0 grid gap-[8px]">
         <legend className={LABEL}>Action (required)</legend>
-        {ACTIONS.map(([key, label, hint]) => (
+        {ACTIONS.filter(([key]) => key !== 'logistics_investigation' || !request.investigation_done_at).map(([key, label, hint]) => (
           <label key={key} className={`flex gap-[10px] items-start p-[10px_12px] border rounded-[11px] cursor-pointer ${action === key ? 'border-accent [background:var(--hover)]' : 'border-line'}`}>
             <input type="radio" name="discrepancy-action" value={key} checked={action === key} onChange={() => setAction(key)} className="mt-[3px]" />
             <span><b className="block text-text text-[13px]">{label}</b><small className="text-muted text-[11.5px]">{hint}</small></span>
@@ -279,10 +297,10 @@ export function RequestDateModal({ request, onClose, onDone }) {
   return (
     <Modal title="Request new delivery date" size="small" onClose={onClose} footer={<Footer onClose={onClose} busy={s.busy} label="Send to Admin" onConfirm={submit} />}>
       <Notice type="error">{s.error}</Notice>
-      <p className="m-0 text-muted text-[12px]">Current date: {request.effective_delivery_date || request.target_delivery_date || 'not set'}. Admin approves or rejects the new date.</p>
+      <p className="m-0 text-muted text-[12px]">Current date: {request.effective_delivery_date || request.target_delivery_date || 'not set'}. Admin approves or rejects the new date.{request.travel_days ? ` The road to this branch takes ${request.travel_days} days.` : ''}</p>
       <div className="mt-[12px]">
         <label className={LABEL} htmlFor="proposed-date">Proposed delivery date</label>
-        <input id="proposed-date" className={INPUT} type="date" min={todayInput()} value={date} onChange={(e) => setDate(e.target.value)} />
+        <input id="proposed-date" className={INPUT} type="date" min={request.earliest_delivery || todayInput()} value={date} onChange={(e) => setDate(e.target.value)} />
         <FieldError>{s.fields.proposed_date}</FieldError>
       </div>
       <ReasonField id="date-reason" value={reason} onChange={setReason} error={s.fields.reason} />
@@ -290,7 +308,7 @@ export function RequestDateModal({ request, onClose, onDone }) {
   );
 }
 
-/** Report Shortage: the actual count of every item, and a reason. Inventory is not changed. */
+/** Report Shortage: the actual count of every item, and a reason. The decision of Admin corrects the stock. */
 export function ShortageModal({ request, onClose, onDone }) {
   const items = request.items || [];
   const [counts, setCounts] = useState(() => Object.fromEntries(items.map((i) => [i.id, ''])));
@@ -304,7 +322,7 @@ export function ShortageModal({ request, onClose, onDone }) {
   return (
     <Modal title={`Report shortage · ${request.request_number}`} onClose={onClose} footer={<Footer onClose={onClose} busy={s.busy} label="Send to Admin" onConfirm={submit} />}>
       <Notice type="error">{s.error}</Notice>
-      <p className="m-0 text-muted text-[12px] leading-[1.5]">Count what is really on the shelf. Admin makes a new Fulfillment Decision. This does not change the warehouse quantity; use Warehouse inventory → Adjust for that.</p>
+      <p className="m-0 text-muted text-[12px] leading-[1.5]">Count what is really on the shelf. Admin makes a new Fulfillment Decision; the warehouse stock is then corrected to your count.</p>
       <div className="mt-[12px] grid gap-[8px]">
         {items.map((item, index) => {
           const toShip = Number(item.quantity_endorsed ?? item.quantity_requested);
@@ -321,42 +339,6 @@ export function ShortageModal({ request, onClose, onDone }) {
       </div>
       <FieldError>{s.fields.items}</FieldError>
       <ReasonField id="shortage-reason" value={reason} onChange={setReason} error={s.fields.reason} />
-    </Modal>
-  );
-}
-
-/** Admin: the two supply settings. They do not change the forecast's own lead time. */
-export function SupplySettingsModal({ onClose, onDone }) {
-  const [form, setForm] = useState(null);
-  const [loadError, setLoadError] = useState('');
-  const s = useSubmit(onDone);
-  useEffect(() => {
-    api.get('/supply-settings')
-      .then((res) => setForm({ lead: String(res.data.lead_days), bulk: String(res.data.bulk_percent), current: res.data }))
-      .catch((error) => setLoadError(firstValidationMessage(error)));
-  }, []);
-  const submit = () => s.run(() => api.put('/supply-settings', { supply_lead_time_working_days: Number(form.lead), bulk_threshold_percent: Number(form.bulk) }));
-  return (
-    <Modal title="Supply settings" size="small" onClose={onClose} footer={<Footer onClose={onClose} busy={s.busy} label="Save settings" onConfirm={submit} disabled={!form} />}>
-      <Notice type="error">{loadError || s.error}</Notice>
-      {form && (
-        <>
-          <p className="m-0 text-muted text-[12px]">Current: {form.current.lead_days} working day(s) lead time · bulk check above {form.current.bulk_percent}% of the suggestion.</p>
-          <div className="mt-[12px]">
-            <label className={LABEL} htmlFor="setting-lead">Lead time (working days, 1–10)</label>
-            <input id="setting-lead" className={INPUT} type="number" min="1" max="10" step="1" value={form.lead} onChange={(e) => setForm({ ...form, lead: e.target.value })} />
-            <small className="block mt-[4px] text-muted text-[11.5px]">The earliest target date a branch may choose (Mon–Fri; weekends are not counted).</small>
-            <FieldError>{s.fields.supply_lead_time_working_days}</FieldError>
-          </div>
-          <div className="mt-[12px]">
-            <label className={LABEL} htmlFor="setting-bulk">Bulk threshold (%)</label>
-            <input id="setting-bulk" className={INPUT} type="number" min="0" max="1000" step="1" value={form.bulk} onChange={(e) => setForm({ ...form, bulk: e.target.value })} />
-            <small className="block mt-[4px] text-muted text-[11.5px]">A quantity this much above the suggested quantity needs a bulk reason (not a block).</small>
-            <FieldError>{s.fields.bulk_threshold_percent}</FieldError>
-          </div>
-          <Callout tone="info">These settings are for supply requests only. They do <b>not</b> change the forecast's own lead time (Analytics and Forecasting settings).</Callout>
-        </>
-      )}
     </Modal>
   );
 }

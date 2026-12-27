@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import AgreedVia from './AgreedVia';
 import { Link } from 'react-router-dom';
 import { FaXmark } from 'react-icons/fa6';
 import { api, ApiError, firstValidationMessage } from '../../lib/api';
@@ -71,6 +72,7 @@ export default function SessionForm({ mode = 'create', session = null, applicant
   const [checking, setChecking] = useState(false);
   const [checkError, setCheckError] = useState('');
   const [overrideRemarks, setOverrideRemarks] = useState('');
+  const [agreedVia, setAgreedVia] = useState('');
   const [fromSuggestion, setFromSuggestion] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
@@ -196,6 +198,7 @@ export default function SessionForm({ mode = 'create', session = null, applicant
     const body = {
       ...sessionPayload(form),
       remarks: form.remarks || null,
+      agreed_via: agreedVia || undefined,
       override_remarks: overrideRemarks.trim() || null,
       from_suggestion: fromSuggestion || undefined,
       declined_merge_session_ids: declined.length ? declined : undefined,
@@ -254,7 +257,7 @@ export default function SessionForm({ mode = 'create', session = null, applicant
       : `Set Again — ${applicant.full_name}`;
 
   // ---- Save area: what the user may do, by status and role ----
-  const baseDisabled = saving || checking || !ready || !evaluation || brandBlocked;
+  const baseDisabled = saving || checking || !ready || !evaluation || brandBlocked || (!isAdmin && mode !== 'edit' && !agreedVia);
   let actions;
   if (status === 'mergeable') {
     actions = (
@@ -427,6 +430,7 @@ export default function SessionForm({ mode = 'create', session = null, applicant
             <input type="number" min="1" value={form.max_capacity} onChange={(event) => set({ max_capacity: event.target.value })} />
           </Field>
         )}
+        {!isAdmin && <AgreedVia value={agreedVia} onChange={setAgreedVia} moving={mode !== 'create'} />}
         <Field label="Remarks" full>
           <textarea rows={2} value={form.remarks} onChange={(event) => set({ remarks: event.target.value })} />
         </Field>
@@ -478,7 +482,7 @@ function EvaluationView({ evaluation, isAdmin, overrideRemarks, setOverrideRemar
 
       {status === 'mergeable' && (
         <div className="m-0 p-[9px_12px] border border-line rounded-[9px] text-[12px] [&_ul]:m-[4px_0_0] [&_ul]:pl-[18px] later:[&_p]:m-[4px_0_0] [&_a]:text-accent-text [&.is-ok]:border-[color:color-mix(in_srgb,_var(--success)_45%,_transparent)] [&.is-ok]:text-success-text later:[&.is-blocked]:border-[color:color-mix(in_srgb,_var(--danger)_45%,_transparent)] later:[&.is-blocked]:text-danger-text later-2:[&.is-merge]:border-[color:color-mix(in_srgb,_var(--accent-2)_50%,_transparent)] later-2:[&.is-merge]:text-text-secondary later-3:[&.is-warning]:border-[color:color-mix(in_srgb,_var(--warning)_50%,_transparent)] later-3:[&.is-warning]:text-[color:var(--warning-text)] is-merge">
-          <strong>May overlapping session na puwedeng pagsamahin:</strong>
+          <strong>An overlapping session can be merged with this one:</strong>
           <ul>
             {targets.map((target) => (
               <li key={target.session_id}>
@@ -486,7 +490,7 @@ function EvaluationView({ evaluation, isAdmin, overrideRemarks, setOverrideRemar
               </li>
             ))}
           </ul>
-          {!isAdmin && <p className="text-muted text-[12px]">Admin lang ang puwedeng mag-merge. You can save a separate session or pick another time.</p>}
+          {!isAdmin && <p className="text-muted text-[12px]">Only Admin can merge sessions. You can save a separate session or pick another time.</p>}
           {!evaluation.separate_allowed && (evaluation.separate_blockers || []).map((reason) => <p key={reason} className="text-muted text-[12px]">Separate session: {reason}</p>)}
         </div>
       )}

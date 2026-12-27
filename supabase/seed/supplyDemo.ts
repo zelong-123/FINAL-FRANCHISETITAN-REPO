@@ -86,7 +86,7 @@ export async function seedSupplyDemo(pg: PG, app: App, options: { local?: boolea
   const items = (...pairs: [string, number][]) => pairs.map(([n, quantity]) => ({ product_id: P[n].id, quantity_requested: quantity }));
   // A bulk reason only where the quantity is really far above the suggestion (the API says so).
   const make = async (token: string, location: number, list: Row[], extra: Row = {}) => {
-    const body = { location_id: location, delivery_address: location === SAMPLE ? 'Las Piñas City' : 'Alabang–Zapote Road, Las Piñas', items: list, ...extra };
+    const body = { location_id: location, contact_number: '09171234567', delivery_address: 'Alabang–Zapote Road, Las Piñas City', items: list, ...extra };
     try {
       return await call(token, 'POST', '/supply-requests', body);
     } catch (error) {
@@ -111,7 +111,7 @@ export async function seedSupplyDemo(pg: PG, app: App, options: { local?: boolea
   await call(branch, 'POST', `/supply-requests/${s1.id}/receipt`, { lines: d1.items.map((i: Row) => ({ item_id: i.id, good: Number(i.quantity_prepared), damaged: 0, short: 0 })) });
   made.completed = s1.request_number;
   // 2. Short, not urgent: Hold for Restock (resume after Logistics adds caramel syrup).
-  const s2 = await make(admin, BRANCH1, items(['Caramel syrup', 10]));
+  const s2 = await make(branch, SAMPLE, items(['Caramel syrup', 10]));
   await act(admin, s2.id, 'start-review');
   await act(admin, s2.id, 'fulfillment', { type: 'hold', reason: 'Waiting for the syrup supplier', items: [{ item_id: s2.items[0].id, restock_date: later(4) }] });
   made.on_hold = s2.request_number;
@@ -125,7 +125,7 @@ export async function seedSupplyDemo(pg: PG, app: App, options: { local?: boolea
   await act(admin, s5.id, 'start-review'); await act(admin, s5.id, 'return', { reason: 'Please order one week only' });
   made.returned = s5.request_number;
   // 6. Logistics asked for a new date; Admin decides in the demo.
-  const s6 = await make(admin, BRANCH1, items(['Cup lids', 100]));
+  const s6 = await make(branch, SAMPLE, items(['Cup lids', 100]));
   await act(admin, s6.id, 'start-review'); await act(admin, s6.id, 'endorse');
   await act(logistics, s6.id, 'date-change', { proposed_date: later(6), reason: 'The truck is in repair' });
   made.date_change = s6.request_number;
@@ -141,7 +141,9 @@ export async function seedSupplyDemo(pg: PG, app: App, options: { local?: boolea
   const sunday = new Date(Date.parse(`${day}T00:00:00Z`) + 3 * 86_400_000).toISOString().slice(0, 10);
   const s8 = await make(branch, SAMPLE, items(['Coffee beans', 4]));
   await toPreparing(s8.id);
-  const d8 = await act(logistics, s8.id, 'dispatch', driver(`${day}T15:00:00+08:00`, `${sunday}T10:00:00+08:00`));
+  await q(`select set_config('franchisetitan.history_at', $1, false)`, [`${day}T15:00:00+08:00`]);
+  const d8 = await act(logistics, s8.id, 'dispatch', { ...driver(`${day}T15:00:00+08:00`, `${sunday}T10:00:00+08:00`), driver_contact: '09189990001', plate_number: 'THU 1234' });
+  await q(`select set_config('franchisetitan.history_at', '', false)`);
   await call(branch, 'POST', `/supply-requests/${s8.id}/receipt`, { lines: d8.items.map((i: Row) => ({ item_id: i.id, good: Number(i.quantity_prepared), damaged: 0, short: 0 })) });
   made.weekend = s8.request_number;
   // 9. Damaged items: discrepancy review with the branch's photo.
@@ -153,7 +155,7 @@ export async function seedSupplyDemo(pg: PG, app: App, options: { local?: boolea
   await call(branch, 'POST', `/supply-requests/${s9.id}/receipt`, rf);
   made.discrepancy = s9.request_number;
   // 4. Partial – Consolidated: the available cups are reserved for one trip.
-  const s4 = await make(admin, BRANCH1, items(['Paper cups 12oz', 800]));
+  const s4 = await make(branch, SAMPLE, items(['Paper cups 12oz', 800]));
   await act(admin, s4.id, 'start-review');
   await act(admin, s4.id, 'fulfillment', { type: 'partial_consolidated', reason: 'Same trip once the cups arrive', items: [{ item_id: s4.items[0].id, restock_date: later(5) }] });
   made.consolidated = s4.request_number;
@@ -164,10 +166,10 @@ export async function seedSupplyDemo(pg: PG, app: App, options: { local?: boolea
   // 10. For the permissions walkthrough: one submitted (branch can still cancel), one under review,
   // and one Admin has left for a week (overdue).
   made.submitted = (await make(branch, SAMPLE, items(['Coffee beans', 6]))).request_number;
-  const s12 = await make(admin, BRANCH1, items(['Fresh milk', 10]));
+  const s12 = await make(branch, SAMPLE, items(['Fresh milk', 10]));
   await act(admin, s12.id, 'start-review');
   made.under_review = s12.request_number;
-  const s13 = await make(admin, BRANCH1, items(['White sugar', 3]));
+  const s13 = await make(branch, SAMPLE, items(['White sugar', 3]));
   await q(`update supply_requests set status_changed_at = now() - interval '7 days', created_at = now() - interval '7 days' where id = $1`, [s13.id]);
   made.overdue = s13.request_number;
   return made;

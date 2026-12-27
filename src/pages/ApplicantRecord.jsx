@@ -6,7 +6,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useParams } from 'react-router-dom';
-import { jsPDF } from 'jspdf';
+import FormalDocument, { DownloadPdf } from '../components/redesign/FormalDocument';
 import { api, fetchBlob, firstValidationMessage } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { LoadingState, Notice } from '../components/ApiUi';
@@ -286,7 +286,7 @@ function SessionCard({ data, stage, role, what }) {
   const note = {
     'Not booked': 'No session scheduled yet. Book a slot in Activities to track attendance.',
     'Did Not Attend': `Did Not Attend (${at}). Book a new date.`,
-    'Awaiting approval': `${at} · older booking, waiting for Admin to approve it.`,
+    'Awaiting approval': `${at} · waiting for Admin to approve it. The applicant is emailed once approved.`,
     Scheduled: `${at} · attendance opens when it starts.`,
     'In session': `In session now · ${at}.`,
     'Needs log': `Ended ${at} · complete the session in Activities, by the end of the next working day.`,
@@ -621,40 +621,20 @@ function SignedList({ data }) {
 function SignedViewer({ applicantId, doc, onClose }) {
   const [full, setFull] = useState(null);
   useEffect(() => { api.get(`/pipeline/applicants/${applicantId}/signed/${doc.id}`).then((r) => setFull(r.data)).catch(() => {}); }, [applicantId, doc.id]);
-  const pdf = () => {
-    const p = new jsPDF({ unit: 'pt', format: 'a4' });
-    p.setFont('times', 'normal'); p.setFontSize(11);
-    const lines = p.splitTextToSize(full.body, 500);
-    let y = 60;
-    for (const line of lines) { if (y > 760) { p.addPage(); y = 60; } p.text(line, 48, y); y += 15; }
-    if (full.signature_png) { if (y > 660) { p.addPage(); y = 60; } p.addImage(full.signature_png, 'PNG', 48, y + 10, 180, 70); y += 90; }
-    if (full.countersign) {
-      if (y > 660) { p.addPage(); y = 60; }
-      p.text('For Franchise Titan:', 48, y + 16);
-      p.addImage(full.countersign.signature_png, 'PNG', 48, y + 22, 180, 70);
-      p.text(`${full.countersign.signer_name}, ${fmtDateTime(full.countersign.signed_at)}`, 48, y + 106); y += 116;
-    }
-    p.setFontSize(8.5);
-    p.text(`Signed electronically by ${full.signer_name} on ${new Date(full.signed_at).toISOString()} · code sent to ${full.otp_contact ?? '-'} · device: ${String(full.signer_device ?? '-').slice(0, 90)}`, 48, Math.min(y + 20, 800));
-    p.text(`Reference ${full.reference} · SHA-256 of the signed text: ${full.body_sha256}`, 48, Math.min(y + 34, 814));
-    p.save(`${full.reference}.pdf`);
-  };
   return (
     // On document.body (portal): centred on the whole window, above the side menu and header.
     createPortal(<div className="fixed inset-0 z-[200] bg-black/60 grid place-items-center p-4" role="dialog" aria-modal="true" aria-label={full?.title ?? 'Signed document'} onClick={onClose}>
-      <div className="w-full max-w-[760px] max-h-[90vh] overflow-y-auto bg-white text-[#161a2b] rounded-[8px] p-6 flex flex-col gap-3" onClick={(e) => e.stopPropagation()}>
-        <div className="flex justify-between items-center gap-2"><b className="text-[17px]">{full?.title ?? 'Loading…'} · v{doc.version}</b><button type="button" className="border-0 bg-transparent text-[22px] cursor-pointer" aria-label="Close" onClick={onClose}>×</button></div>
+      <div className="w-full max-w-[820px] max-h-[92vh] overflow-y-auto bg-[#eef0f6] text-[#161a2b] rounded-[8px] p-5 flex flex-col gap-4" onClick={(e) => e.stopPropagation()}>
+        <div className="flex justify-between items-center gap-2"><b className="text-[17px]">{full?.title ?? 'Loading…'} · v{doc.version}</b><button type="button" className="border-0 bg-transparent text-[24px] leading-none text-[#161a2b]! cursor-pointer" aria-label="Close" onClick={onClose}>×</button></div>
         {full && (
           <>
-            <pre className="m-0 whitespace-pre-wrap font-[Georgia,serif] text-[14px] leading-[1.6] bg-[#fafbff] border border-[#e1e4ee] rounded-[6px] p-4">{full.body}</pre>
-            {full.signature_png && <img src={full.signature_png} alt={`Signature of ${full.signer_name}`} className="max-h-[90px] self-start" />}
-            {full.countersign && <div className="flex flex-col gap-1 text-[13px]"><span>For Franchise Titan:</span><img src={full.countersign.signature_png} alt={`Signature of ${full.countersign.signer_name}`} className="max-h-[90px] self-start" /><span>{full.countersign.signer_name} · {fmtDateTime(full.countersign.signed_at)}</span></div>}
+            <FormalDocument doc={full} />
             <div className="text-[12px] text-[#5b6278] flex flex-col gap-1 border-t border-[#e1e4ee] pt-3">
               <span><b>Signature record</b> · {full.signer_name} · {fmtDateTime(full.signed_at)}</span>
               <span>Code sent to {full.otp_contact ?? '—'} · IP {full.signer_ip ?? '—'} · {String(full.signer_device ?? '').slice(0, 80)}</span>
               <span>Reference {full.reference} · SHA-256 {String(full.body_sha256 ?? '').slice(0, 24)}… (locked: a change makes a new version)</span>
             </div>
-            <button type="button" onClick={pdf} className="self-start min-h-[40px] px-4 rounded-[6px] border border-[#cfd4e2] bg-white text-[#161a2b] text-[13px] font-bold cursor-pointer">Download PDF</button>
+            <DownloadPdf doc={full} className="self-start min-h-[40px] px-4 rounded-[6px] border border-[#cfd4e2] bg-white text-[#161a2b] text-[13px] font-bold cursor-pointer" />
           </>
         )}
       </div>
@@ -720,7 +700,7 @@ function ReviewBox({ data, stage, onDone }) {
       {unsigned && (
         <div className="flex flex-col gap-2 p-[14px] rounded-[8px] border border-line bg-surface-subtle">
           <b className="text-[14px] text-text">Sign for Franchise Titan</b>
-          <span className="text-[12.5px] text-muted">Your signature is added below the applicant's on the agreement. Needed before you approve.</span>
+          <span className="text-[12.5px] text-muted">Your signature goes beside the applicant's on the agreement. Needed before you approve.</span>
           <SignaturePad height={120} onChange={setSignature} />
           <Button variant="primary" className="w-max" busy={busy === 'sign'} disabled={!signature} onClick={countersign}>Sign the agreement</Button>
         </div>

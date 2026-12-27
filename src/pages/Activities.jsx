@@ -1,6 +1,7 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import AgreedVia from '../components/schedule/AgreedVia';
 import { createPortal } from 'react-dom';
-import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   FaArrowLeft,
   FaArrowRight,
@@ -89,6 +90,7 @@ const blankForm = () => ({
   applicant_ids: [], // multiple mode
   attendee: '', // kept for participants; single mode fills it from the applicant
   join_session_id: '', // "Join existing": the session the applicant is added to
+  agreed_via: '', // Sales: how the schedule was agreed with the applicant
   separate_session: false, // "Create separate": a second session at the same date/time
   ...blankScheduleFields(),
 });
@@ -364,6 +366,7 @@ function ActivityFormFields({ form, setForm, applicants, highlightApplicant, blo
         onError={onError}
         smart={{ locked: !form.applicant_id, availability, month: pickerMonth, setMonth: setPickerMonth, activityLabel: typeLabel, keepSlot: startSlotOf(editing) }}
       />
+      {!isAdmin && <AgreedVia value={form.agreed_via} onChange={(value) => setForm((current) => ({ ...current, agreed_via: value }))} moving={Boolean(editing)} />}
 
       {liveOn && (
         <LiveScheduleCheck
@@ -809,6 +812,7 @@ export default function Activities() {
       setActionError(multi ? 'Select at least one applicant.' : 'Select an applicant.');
       return;
     }
+    if (role === 'sales' && !form.agreed_via) { setActionError('Choose how you agreed on this schedule with the applicant.'); return; }
     // Whole-hour window (whole hours, 9 AM–5 PM starts, never past 6 PM).
     let window;
     try {
@@ -836,6 +840,7 @@ export default function Activities() {
       // Session choice: joining the existing session at this date/time, or a
       // separate one created beside it (same date/time, own capacity).
       session_id: form.join_session_id || null,
+      agreed_via: form.agreed_via || undefined,
       // Never for Training (H4 refuses an overlapping Training).
       separate_session: form.activity_type !== 'training' && Boolean(form.separate_session),
     });
@@ -843,8 +848,8 @@ export default function Activities() {
     try {
       if (editing) {
         const applicant = applicants.find((item) => String(item.id) === String(ids[0]));
-        await api.put(`/activities/${editing.id}`, buildPayload(applicant, ids[0], parseAttendees(form.attendee, applicant?.full_name)));
-        setSuccess('Schedule updated. The applicant is told by email.');
+        const updated = await api.put(`/activities/${editing.id}`, buildPayload(applicant, ids[0], parseAttendees(form.attendee, applicant?.full_name)));
+        setSuccess(role === 'sales' ? updated.message : 'Schedule updated. The applicant is told by email.');
         closeForm();
         await remote.reload();
         setMasterRefreshKey((key) => key + 1);
@@ -878,7 +883,7 @@ export default function Activities() {
         return;
       }
 
-      setSuccess(created === 1 ? 'Activity scheduled successfully.' : `${created} activities scheduled successfully.`);
+      setSuccess(role === 'sales' ? 'Schedule sent to Admin for approval.' : created === 1 ? 'Activity scheduled successfully.' : `${created} activities scheduled successfully.`);
       closeForm();
     } catch (error) {
       setActionError(firstValidationMessage(error));
@@ -913,24 +918,6 @@ export default function Activities() {
       setCompleting(null);
       setCompleteForm(null);
       setSuccess(result.message || 'Activity completed — waiting for Admin to review the proof.');
-      await remote.reload();
-    } catch (error) {
-      setActionError(firstValidationMessage(error));
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  /** Admin decides on a pending (Sales-created) schedule: approve or reject. */
-  const decideOnActivity = async (activity, decision) => {
-    setSaving(true);
-    setActionError('');
-    setSuccess('');
-    try {
-      await api.post(`/activities/${activity.id}/${decision}`);
-      setSuccess(decision === 'approve'
-        ? 'Activity approved — Sales can now record its result.'
-        : 'Activity rejected.');
       await remote.reload();
     } catch (error) {
       setActionError(firstValidationMessage(error));
@@ -1284,19 +1271,10 @@ export default function Activities() {
                             {activity && !isArchived && activity.approval_status && activity.approval_status !== 'immediate' && (
                               <div className="flex items-center gap-2 mt-2 flex-wrap">
                                 <span className={`p-[4px_10px] rounded-[999px] text-[10px] font-[800] tracking-[0.04em] uppercase border border-transparent whitespace-nowrap later-5:[&.is-pending]:text-[#ffc857] [&.is-pending]:[background:color-mix(in_srgb,_#ffc857_12%,_transparent)] [&.is-pending]:border-[color:color-mix(in_srgb,_#ffc857_45%,_transparent)] later-6:[&.is-rejected]:text-[#ff4d6d] later:[&.is-rejected]:[background:color-mix(in_srgb,_#ff4d6d_12%,_transparent)] later:[&.is-rejected]:border-[color:color-mix(in_srgb,_#ff4d6d_50%,_transparent)] ${activity.approval_status === 'pending_admin' ? 'is-pending' : 'is-rejected'}`}>
-                                  {activity.approval_status === 'pending_admin' ? 'Pending admin confirmation' : 'Rejected'}
+                                  {activity.approval_status === 'pending_admin' ? 'Waiting for Admin approval' : 'Not approved'}
                                 </span>
                                 {canApprove && activity.proposed_changes?.starts_at && <span>Requested: {formatDate(activity.proposed_changes.starts_at, true)}</span>}
-                                {canApprove && activity.approval_status === 'pending_admin' && (
-                                  <>
-                                    <button type="button" className="p-[6px_12px] border border-[color:color-mix(in_srgb,_#39ffb0_55%,_transparent)] rounded-[10px] text-[#39ffb0] [background:color-mix(in_srgb,_#39ffb0_8%,_transparent)] text-[12px] font-[750] cursor-pointer [&:hover:not(:disabled)]:[background:color-mix(in_srgb,_#39ffb0_16%,_transparent)] [&:hover:not(:disabled)]:[box-shadow:0_0_12px_color-mix(in_srgb,_#39ffb0_35%,_transparent)]" disabled={saving} onClick={() => void decideOnActivity(activity, 'approve')}>
-                                      Approve
-                                    </button>
-                                    <button type="button" className="p-[6px_12px] border border-[color:color-mix(in_srgb,_#ff4d6d_55%,_transparent)] rounded-[10px] text-[#ff4d6d] [background:color-mix(in_srgb,_#ff4d6d_8%,_transparent)] text-[12px] font-[750] cursor-pointer [&:hover:not(:disabled)]:[background:color-mix(in_srgb,_#ff4d6d_16%,_transparent)] [&:hover:not(:disabled)]:[box-shadow:0_0_12px_color-mix(in_srgb,_#ff4d6d_35%,_transparent)]" disabled={saving} onClick={() => void decideOnActivity(activity, 'reject')}>
-                                      Reject
-                                    </button>
-                                  </>
-                                )}
+                                {canApprove && activity.approval_status === 'pending_admin' && <Link to={`/activities?applicant=${activity.applicant_id}`} className="text-[12px] font-bold text-accent">Open to approve</Link>}
                               </div>
                             )}
 
@@ -1384,7 +1362,7 @@ export default function Activities() {
             <>
               <button onClick={closeForm}>Cancel</button>
               <button className="primary-button [-webkit-tap-highlight-color:transparent] min-h-[42px] inline-flex items-center justify-center gap-2 p-[0_16px] border border-transparent rounded-[12px] text-[#fff] [background:linear-gradient(135deg,_var(--accent),_var(--accent-2))] [box-shadow:0_12px_28px_color-mix(in_srgb,_var(--accent)_20%,_transparent)] text-[12px] font-[760] tracking-[.01em] [transition:transform_.18s_ease,_box-shadow_.18s_ease,_filter_.18s_ease] [&:hover:not(:disabled)]:[transform:translateY(-2px)] [&:hover:not(:disabled)]:[box-shadow:0_17px_34px_color-mix(in_srgb,_var(--accent)_27%,_transparent)] [&:hover:not(:disabled)]:[filter:saturate(1.08)] later:[&:active:not(:disabled)]:[transform:translateY(0)]" form="activity-form" disabled={saving || (!applicants.length && !lockedApplicantId && !editing)}>
-                {saving ? 'Saving…' : editing ? (role === 'sales' ? 'Request adjustment' : 'Save activity') : 'Schedule activity'}
+                {saving ? 'Saving…' : editing ? (role === 'sales' ? 'Send to Admin' : 'Save activity') : role === 'sales' ? 'Send to Admin' : 'Schedule activity'}
               </button>
             </>
           )}

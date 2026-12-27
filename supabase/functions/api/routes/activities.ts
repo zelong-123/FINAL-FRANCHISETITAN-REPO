@@ -18,7 +18,8 @@ import { syncActivity, syncApplicantAttendance, updateActivity } from '../servic
 import * as rules from '../services/schedule/rules.ts';
 import { longDateTime, parseLocal, TRACKED_TYPES, VENUE_OPTIONS } from '../services/schedule/rules.ts';
 import { saveActivity } from '../services/schedule/activities.ts';
-import { decideRequest } from '../services/schedule/notices.ts';
+import { decideRequest, noticeById, sendDeclined } from '../services/schedule/notices.ts';
+import { agreedVia, approvalOf, closeUnapproved, decideChange, dropChange, proposeChange, tellAdmin, tellSales } from '../services/schedule/approval.ts';
 import { assertAssignedSales, notifyAssignedSales, requireReason } from '../services/accountability.ts';
 import { scheduleJson } from './applicants.ts';
 import {
@@ -207,11 +208,13 @@ activityRoutes.post('/activities', staff, async (c) => {
     applicant_id: ['required', 'exists:applicants,id'], activity_type: ['required', TYPES], title: ['required', 'string', 'max:255'], starts_at: ['required', 'date'],
     duration_minutes: ['nullable', 'integer', 'min:60', 'max:600'], ends_at: ['nullable', 'date'], venue: ['nullable', VENUES], meeting_link: ['nullable', 'string', 'max:500'],
     status: ['nullable', `in:${STATUSES}`], assigned_to_user_id: ['nullable', 'exists:users,id'], participants: ['nullable', 'array'], session_id: ['nullable', 'string', 'max:60'], separate_session: ['nullable', 'boolean'],
+    agreed_via: ['nullable', 'string', 'max:40'],
   });
   const applicantId = Number(v.applicant_id);
   const [applicant] = await db.query(`select * from applicants where id = $1`, [applicantId]);
   if (!isSchedulable(applicant)) fail('applicant_id', NOT_SCHEDULABLE);
   if (roleName(c) === 'sales') await assertAssignedSales(c, applicant);
+  const agreed = agreedVia(v.agreed_via, user);
   const window = rules.resolveWindow(parseLocal(v.starts_at), v.duration_minutes ?? null, v.ends_at ?? null, v.activity_type);
   const sessionKey = await resolveSessionKey(db, v, window.starts_at, applicant.preferred_brand_id);
   await rules.assertCapacity(db, v.activity_type, window.starts_at, applicant.preferred_brand_id, null, sessionKey);
@@ -228,12 +231,13 @@ activityRoutes.post('/activities', staff, async (c) => {
     return saveActivity(tx, null, {
       applicant_id: applicantId, activity_type: v.activity_type, title: v.title, ...window, venue: v.venue ?? rules.MAIN_OFFICE, meeting_link: null,
       assigned_to_user_id: v.assigned_to_user_id ?? applicant.assigned_sales_user_id ?? null, session_key: sessionKey, participants: normalizeParticipants(v.participants ?? []), status: 'confirmed',
-      scheduled_by_user_id: user.id, approval_status: 'immediate', // the assigned Sales user sets the schedule; it is official at once
+      scheduled_by_user_id: user.id, agreed_via: agreed, approval_status: approvalOf(user), // Sales: waits for Admin; Admin: official at once
     }, user);
   });
-  if (applicant.user_id) await notifyUser(db, applicant.user_id, 'schedule_created', 'Activity scheduled', `${activity.title} is scheduled for ${longDateTime(new Date(activity.starts_at))}.`, { activity_id: activity.id });
+  if (activity.approval_status === 'pending_admin') await tellAdmin(db, activity, user);
+  else if (applicant.user_id) await notifyUser(db, applicant.user_id, 'schedule_created', 'Activity scheduled', `${activity.title} is scheduled for ${longDateTime(new Date(activity.starts_at))}.`, { activity_id: activity.id });
   await audit(c, db, 'activity.created', { type: MODEL, id: activity.id }, null, activity);
-  return ok(c, await withPeople(db, activity.id), 'Activity scheduled.', 201);
+  return ok(c, await withPeople(db, activity.id), activity.approval_status === 'pending_admin' ? 'Schedule sent to Admin for approval.' : 'Activity scheduled.', 201);
 });
 
 activityRoutes.post('/applicants/:applicant/activities/set-again', staff, async (c) => {
@@ -247,10 +251,11 @@ activityRoutes.post('/applicants/:applicant/activities/set-again', staff, async 
   validateParticipants(input);
   const v = await validate(db, input, {
     starts_at: ['required', 'date'], duration_minutes: ['nullable', 'integer', 'min:60', 'max:600'], ends_at: ['nullable', 'date'], venue: ['nullable', VENUES],
-    meeting_link: ['nullable', 'string', 'max:500'], assigned_to_user_id: ['nullable', 'exists:users,id'], participants: ['nullable', 'array'],
+    meeting_link: ['nullable', 'string', 'max:500'], assigned_to_user_id: ['nullable', 'exists:users,id'], participants: ['nullable', 'array'], agreed_via: ['nullable', 'string', 'max:40'],
   });
   const window = rules.resolveWindow(parseLocal(v.starts_at), v.duration_minutes ?? null, v.ends_at ?? null, firstTarget);
   if (roleName(c) === 'sales') await assertAssignedSales(c, applicant);
+  const agreed = agreedVia(v.agreed_via, user);
   await rules.assertCapacity(db, firstTarget, window.starts_at, applicant.preferred_brand_id);
   const activity = await db.tx(async (tx) => {
     const [locked] = await tx.query(`select * from applicants where id = $1 for update`, [id]);
@@ -263,12 +268,13 @@ activityRoutes.post('/applicants/:applicant/activities/set-again', staff, async 
     return saveActivity(tx, null, {
       applicant_id: id, activity_type: target, title: activityLabel(target), ...window, venue: v.venue ?? rules.MAIN_OFFICE, meeting_link: null,
       participants: normalizeParticipants(v.participants ?? []), status: 'confirmed', assigned_to_user_id: v.assigned_to_user_id ?? locked.assigned_sales_user_id ?? null, scheduled_by_user_id: user.id,
-      approval_status: 'immediate',
+      agreed_via: agreed, approval_status: approvalOf(user),
     }, user);
   });
-  if (applicant.user_id) await notifyUser(db, applicant.user_id, 'schedule_created', 'Activity scheduled', `${activity.title} is scheduled for ${longDateTime(new Date(activity.starts_at))}.`, { activity_id: activity.id });
+  if (activity.approval_status === 'pending_admin') await tellAdmin(db, activity, user);
+  else if (applicant.user_id) await notifyUser(db, applicant.user_id, 'schedule_created', 'Activity scheduled', `${activity.title} is scheduled for ${longDateTime(new Date(activity.starts_at))}.`, { activity_id: activity.id });
   await audit(c, db, 'activity.set_again', { type: MODEL, id: activity.id }, null, activity);
-  return ok(c, await withPeople(db, activity.id), 'Next activity scheduled.', 201);
+  return ok(c, await withPeople(db, activity.id), activity.approval_status === 'pending_admin' ? 'Schedule sent to Admin for approval.' : 'Next activity scheduled.', 201);
 });
 
 activityRoutes.get('/activities/:activity', viewers, async (c) => {
@@ -296,6 +302,7 @@ async function adjust(c: Context<AppEnv>) {
     activity_type: ['sometimes', TYPES], title: ['sometimes', 'required', 'string', 'max:255'], starts_at: ['sometimes', 'date'], duration_minutes: ['nullable', 'integer', 'min:60', 'max:600'],
     ends_at: ['nullable', 'date'], venue: ['nullable', VENUES], meeting_link: ['nullable', 'string', 'max:500'], status: ['sometimes', `in:${STATUSES}`],
     assigned_to_user_id: ['nullable', 'exists:users,id'], participants: ['nullable', 'array'], result_notes: ['nullable', 'string'],
+    agreed_via: ['nullable', 'string', 'max:40'],
   });
   const loaded = await load(c);
   const { applicant } = loaded;
@@ -317,13 +324,29 @@ async function adjust(c: Context<AppEnv>) {
   await rules.assertCapacity(db, nextType, window.starts_at, applicant?.preferred_brand_id ?? null, activity.id, String(activity.session_key ?? ''));
   await rules.assertNoDuplicate(db, activity.applicant_id, v.title ?? activity.title, window.starts_at, activity.id);
 
-  const saved = await db.tx((tx) => saveActivity(tx, activity, {
-    ...v, ...window, assigned_to_user_id: assigned, proposed_changes: null, approval_status: 'immediate',
-    participants: 'participants' in v ? normalizeParticipants(v.participants ?? []) : activity.participants,
-  }, user));
-  if (applicant?.user_id) await notifyUser(db, applicant.user_id, 'schedule_updated', 'Activity schedule updated', `${saved.title} has been updated.`, { activity_id: activity.id });
+  // Another time set by Sales needs Admin: the approved schedule stays official until then.
+  const timeChanged = window.starts_at.getTime() !== new Date(activity.starts_at).getTime() || window.ends_at.getTime() !== new Date(activity.ends_at).getTime();
+  const bySales = roleName(c) === 'sales';
+  if (bySales && timeChanged) v.agreed_via = agreedVia(v.agreed_via, user); else delete v.agreed_via;
+  if (bySales && timeChanged && activity.approval_status === 'immediate' && new Date(activity.starts_at).getTime() > Date.now()) {
+    if (nextType !== activity.activity_type) fail('activity_type', 'The activity of an approved schedule cannot be changed.');
+    await db.tx((tx) => proposeChange(tx, activity, window, user, v.agreed_via));
+    await tellAdmin(db, activity, user, window.starts_at);
+    await audit(c, db, 'activity.change_requested', { type: MODEL, id: activity.id }, { starts_at: activity.starts_at }, { starts_at: window.starts_at });
+    return ok(c, await withPeople(db, activity.id), 'New time sent to Admin. The approved schedule stays official until Admin approves it.');
+  }
+  const approval = !bySales ? 'immediate' : timeChanged ? 'pending_admin' : activity.approval_status;
+  const saved = await db.tx(async (tx) => {
+    if (timeChanged) await dropChange(tx, activity.id);
+    return saveActivity(tx, activity, {
+      ...v, ...window, assigned_to_user_id: assigned, proposed_changes: null, approval_status: approval,
+      participants: 'participants' in v ? normalizeParticipants(v.participants ?? []) : activity.participants,
+    }, user);
+  });
+  if (saved.approval_status === 'pending_admin') { if (timeChanged) await tellAdmin(db, saved, user); }
+  else if (applicant?.user_id) await notifyUser(db, applicant.user_id, 'schedule_updated', 'Activity schedule updated', `${saved.title} has been updated.`, { activity_id: activity.id });
   await audit(c, db, 'activity.updated', { type: MODEL, id: activity.id }, activity, saved);
-  return ok(c, await withPeople(db, activity.id), 'Activity updated.');
+  return ok(c, await withPeople(db, activity.id), saved.approval_status === 'pending_admin' ? 'Schedule updated. It waits for Admin approval.' : 'Activity updated.');
 }
 activityRoutes.put('/activities/:activity', staff, adjust);
 activityRoutes.put('/activities/:activity/move', admin, adjust);
@@ -526,15 +549,17 @@ activityRoutes.post('/activities/:activity/log', role('sales'), async (c) => {
   return ok(c, await plain(db, activity.id), attended ? 'Logged as Attended and sent to Admin to verify.' : 'Logged as Did Not Attend. Reschedule or cancel it.');
 });
 
-// The applicant asked for another schedule (services/schedule/notices.ts): the assigned Sales user decides.
+// The applicant asked for another schedule (services/schedule/notices.ts): the assigned Sales user reviews it
+// first, then Admin approves the new time (POST /activities/:id/approve).
 for (const decision of ['approve', 'decline'] as const) {
   activityRoutes.post(`/activities/:activity/schedule-request/${decision}`, role('sales'), async (c) => {
     const { db } = c.get('deps');
     const loaded = await load(c);
     await assertAssignedSales(c, loaded.applicant);
-    await decideRequest(db, Number(loaded.id), c.get('user'), decision === 'approve', String((await readInput(c)).reason ?? '').trim());
+    const request = await decideRequest(db, Number(loaded.id), c.get('user'), decision === 'approve', String((await readInput(c)).reason ?? '').trim());
+    if (decision === 'approve') await tellAdmin(db, loaded, c.get('user'), request.requested_start_at);
     await audit(c, db, `activity.schedule_request_${decision === 'approve' ? 'approved' : 'declined'}`, { type: MODEL, id: loaded.id }, null, null);
-    return ok(c, await plain(db, loaded.id), decision === 'approve' ? 'Approved. The schedule was moved and the applicant is told by email.' : 'Declined. The schedule stays and the applicant is told by email.');
+    return ok(c, await plain(db, loaded.id), decision === 'approve' ? 'Sent to Admin for approval. The current schedule stays official until then.' : 'Declined. The schedule stays and the applicant is told by email.');
   });
 }
 
@@ -697,7 +722,15 @@ activityRoutes.post('/activities/:activity/approve', admin, async (c) => {
   const loaded = await load(c);
   const { applicant } = loaded;
   const activity = stripRelation(loaded);
-  if (activity.approval_status !== 'pending_admin') fail('approval_status', 'Only schedules with approval_status = pending_admin can be approved.');
+  if (activity.approval_status === 'immediate' && ['pending', 'confirmed'].includes(activity.status)) {
+    const change = await db.tx((tx) => decideChange(tx, activity, user, true, null));
+    const moved = (await db.query(`select * from activity_schedules where id = $1`, [activity.id]))[0];
+    await tellSales(db, moved, true, `moved to ${longDateTime(new Date(moved.starts_at))}. The applicant is told by email.`, user);
+    await audit(c, db, 'activity.change_approved', { type: MODEL, id: activity.id }, { starts_at: activity.starts_at }, { starts_at: change.start_at });
+    return ok(c, await plain(db, activity.id), 'New time approved. The applicant is told by email.');
+  }
+  if (activity.approval_status !== 'pending_admin') fail('approval_status', 'This schedule is not waiting for approval.');
+  if (!activity.proposed_changes && new Date(activity.starts_at).getTime() <= Date.now()) fail('approval_status', 'The scheduled time has already passed. Sales can set another schedule.');
   if (applicant?.archived_at || !['pending', 'confirmed'].includes(activity.status)) fail('status', 'Only an ongoing schedule can be approved.');
   const { _previous_approval_status: _p, ...proposal } = activity.proposed_changes ?? {};
   const changes: Row = { ...proposal };
@@ -720,8 +753,9 @@ activityRoutes.post('/activities/:activity/approve', admin, async (c) => {
     await logStageChange(db, applicant.id, 'qualified', 'scheduled', user.id, 'Schedule approved.', 'scheduled', { activity_id: activity.id });
   }
   if (applicant?.user_id) await notifyUser(db, applicant.user_id, 'activity_approved', 'Activity approved', `${activity.title} has been approved.`, { activity_id: activity.id });
+  await tellSales(db, saved, true, `${longDateTime(new Date(saved.starts_at))} is official. The applicant is told by email.`, user);
   await audit(c, db, 'activity.approved', { type: MODEL, id: activity.id }, activity, saved);
-  return ok(c, await plain(db, activity.id), 'Activity approved.');
+  return ok(c, await plain(db, activity.id), 'Schedule approved. The applicant is told by email.');
 });
 
 activityRoutes.post('/activities/:activity/reject', admin, async (c) => {
@@ -730,11 +764,22 @@ activityRoutes.post('/activities/:activity/reject', admin, async (c) => {
   const loaded = await load(c);
   const { applicant } = loaded;
   const activity = stripRelation(loaded);
-  if (activity.approval_status !== 'pending_admin') fail('approval_status', 'Only schedules with approval_status = pending_admin can be rejected.');
+  const reason = String((await readInput(c)).reason ?? '').trim().slice(0, 500);
+  if (reason.length < 5) fail('reason', 'Write the reason (at least 5 characters): Sales sets another schedule from it.');
+  if (activity.approval_status === 'immediate' && ['pending', 'confirmed'].includes(activity.status)) {
+    const change = await db.tx((tx) => decideChange(tx, activity, user, false, reason));
+    if (change.notice_id) { const notice = await noticeById(db, Number(change.notice_id)); if (notice) await sendDeclined(db, notice, reason); }
+    await tellSales(db, activity, false, `the new time was not approved. ${reason} The current schedule stays official.`, user);
+    await audit(c, db, 'activity.change_rejected', { type: MODEL, id: activity.id }, { starts_at: activity.starts_at }, { starts_at: change.start_at, reason });
+    return ok(c, await plain(db, activity.id), 'New time not approved. The current schedule stays official.');
+  }
+  if (activity.approval_status !== 'pending_admin') fail('approval_status', 'This schedule is not waiting for approval.');
   // A rejected adjustment reverts to the approved schedule; a rejected new request stays rejected.
   const isAdjustment = activity.proposed_changes?._previous_approval_status === 'immediate';
-  const saved = await db.tx((tx) => saveActivity(tx, activity, { approval_status: isAdjustment ? 'immediate' : 'rejected', proposed_changes: null, approved_by_user_id: user.id, approved_at: new Date() }, user));
-  if (applicant?.user_id) await notifyUser(db, applicant.user_id, 'activity_rejected', 'Activity rejected', `${activity.title} has been rejected.`, { activity_id: activity.id });
+  const saved = await db.tx((tx) => (isAdjustment
+    ? saveActivity(tx, activity, { approval_status: 'immediate', proposed_changes: null, approved_by_user_id: user.id, approved_at: new Date() }, user)
+    : closeUnapproved(tx, activity, reason, Number(user.id))));
+  await tellSales(db, activity, false, `${reason} Set another schedule.`, user);
   await audit(c, db, 'activity.rejected', { type: MODEL, id: activity.id }, activity, saved);
-  return ok(c, await plain(db, activity.id), 'Activity rejected.');
+  return ok(c, await plain(db, activity.id), 'Schedule not approved. It was returned to Sales.');
 });

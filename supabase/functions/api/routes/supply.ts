@@ -13,7 +13,7 @@ import { audit } from '../services/users.ts';
 import { resolveWorkspace } from '../services/branchAccess.ts';
 import * as S from '../services/supplyStatus.ts';
 import * as W from '../services/supplyWorkflow.ts';
-import { maybeRunSupplyAlerts, runSupplyAlerts } from '../services/supplyAlerts.ts';
+import { canResume, maybeRunSupplyAlerts, runSupplyAlerts } from '../services/supplyAlerts.ts';
 import { earliestTargetDate } from '../services/workingDays.ts';
 
 export const supplyRoutes = new Hono<AppEnv>();
@@ -73,13 +73,14 @@ const SLA = (a: string) => `
   (select s.created_at from supply_shortage_reports s where s.supply_request_id = ${a}.id and s.status = 'pending' order by s.id desc limit 1) as sla_pending_shortage_at,
   (select d.eta_at from deliveries d where d.supply_request_id = ${a}.id limit 1) as sla_eta_at,
   (select d.pod_encoded_at from deliveries d where d.supply_request_id = ${a}.id limit 1) as sla_pod_at,
+  case when ${a}.status in ('scheduled', 'preparing') then supply_travel_days(${a}.location_id) end as sla_travel_days,
   (select p.request_number from supply_requests p where p.id = ${a}.parent_request_id) as parent_request_number`;
 
 /** Adds owners, the pending flags and the overdue reason; drops the helper columns. */
 function withWorkflow(sr: Row, today = manilaToday()): Row {
-  const { sla_pending_date_at, sla_pending_shortage_at, sla_eta_at, sla_pod_at, ...row } = sr;
-  const ctx = { pod: Boolean(sla_pod_at), received: Boolean(sr.branch_received_at), pendingDate: Boolean(sla_pending_date_at), pendingShortage: Boolean(sla_pending_shortage_at) };
-  const overdue = W.overdueReason(sr, { pendingDateAt: sla_pending_date_at, pendingShortageAt: sla_pending_shortage_at, etaAt: sla_eta_at, pod: ctx.pod }, today);
+  const { sla_pending_date_at, sla_pending_shortage_at, sla_eta_at, sla_pod_at, sla_travel_days, ...row } = sr;
+  const ctx = { pod: Boolean(sla_pod_at), received: Boolean(sr.branch_received_at), pendingDate: Boolean(sla_pending_date_at), pendingShortage: Boolean(sla_pending_shortage_at), investigating: Boolean(sr.status === 'discrepancy_review' && sr.investigation_asked_at && !sr.investigation_done_at) };
+  const overdue = W.overdueReason(sr, { pendingDateAt: sla_pending_date_at, pendingShortageAt: sla_pending_shortage_at, etaAt: sla_eta_at, pod: ctx.pod, podAt: sla_pod_at, travelDays: sla_travel_days === null || sla_travel_days === undefined ? null : Number(sla_travel_days) }, today);
   return {
     ...row, status_label: S.LABELS[sr.status] ?? sr.status, owners: S.ownersOf(sr.status, ctx), pending_date_change: ctx.pendingDate, pending_shortage: ctx.pendingShortage,
     pod_encoded: ctx.pod, overdue: overdue !== null, overdue_reason: overdue,
@@ -107,6 +108,20 @@ async function overdueCount(db: Db, f: Filter): Promise<number> {
   return rows.filter((r) => withWorkflow(r, today).overdue).length;
 }
 
+/** The two results Objective 3 is measured by, over the last 90 days: deliveries that arrived on or before the
+ * confirmed date, and requests returned to the branch because of missing or wrong details. */
+async function performance(db: Db, f: Filter): Promise<Row> {
+  const where = f.where ? `${f.where} and` : 'where';
+  const [d] = await db.query(
+    `select count(*)::int as delivered, count(*) filter (where (d.actual_delivered_at at time zone 'Asia/Manila')::date <= coalesce(sr.confirmed_delivery_date, sr.target_delivery_date))::int as on_time
+     from supply_requests sr join deliveries d on d.supply_request_id = sr.id ${where} d.actual_delivered_at > now() - interval '90 days' and coalesce(sr.confirmed_delivery_date, sr.target_delivery_date) is not null`, f.params);
+  const [r] = await db.query(
+    `select count(*)::int as submitted, count(*) filter (where exists (select 1 from supply_request_status_histories h where h.supply_request_id = sr.id and h.to_status = 'returned'))::int as returned
+     from supply_requests sr ${where} sr.parent_request_id is null and coalesce(sr.submitted_at, sr.created_at) > now() - interval '90 days' and sr.status <> 'draft'`, f.params);
+  const rate = (n: number, of: number) => (of ? Math.round((n / of) * 1000) / 10 : null);
+  return { days: 90, delivered: d.delivered, on_time: d.on_time, on_time_rate: rate(d.on_time, d.delivered), submitted: r.submitted, returned: r.returned, returned_rate: rate(r.returned, r.submitted) };
+}
+
 supplyRoutes.get('/supply-requests/stats', viewers, async (c) => {
   const { db } = c.get('deps');
   await maybeRunSupplyAlerts(db);
@@ -122,7 +137,7 @@ supplyRoutes.get('/supply-requests/stats', viewers, async (c) => {
   );
   return ok(c, {
     total: Object.values(byStatus).reduce((a: number, b) => a + Number(b), 0), by_status: byStatus, active: S.SUBMITTED_OPEN.reduce((a, s) => a + byStatus[s], 0),
-    overdue: await overdueCount(db, f), completed_this_month: completed, avg_fulfillment_days: Math.round(Number(avg ?? 0) * 10) / 10,
+    overdue: await overdueCount(db, f), completed_this_month: completed, avg_fulfillment_days: Math.round(Number(avg ?? 0) * 10) / 10, performance: await performance(db, f),
   });
 });
 
@@ -185,26 +200,46 @@ supplyRoutes.get('/supply-requests/active-counts', viewers, async (c) => {
 });
 
 // ---- settings (Admin) ----
-/** The settings plus today's earliest target dates (normal, and urgent/critical) for the request forms. */
-const settingsView = async (db: Db) => {
+/** Admin: the preparation, the bulk check and the travel days by zone. A branch: also its own earliest dates. */
+const settingsView = async (c: Context<AppEnv>) => {
+  const { db } = c.get('deps');
   const settings = await W.supplySettings(db);
-  const today = manilaToday();
-  return { ...settings, earliest_normal: earliestTargetDate(today, settings.lead_days), earliest_urgent: earliestTargetDate(today, settings.lead_days, true) };
+  if (roleName(c) === 'franchisee') {
+    const [own] = await ownLocationIds(c, db);
+    const travel = await W.travelOf(db, own);
+    const today = manilaToday();
+    return { ...settings, travel_days: travel.days, travel_zone: travel.zone, earliest_normal: earliestTargetDate(today, settings.lead_days, travel.days), earliest_urgent: earliestTargetDate(today, settings.lead_days, travel.days, true) };
+  }
+  const zones = await db.query(`select key, name, days from supply_travel_zones order by sort, key`);
+  const provinces = await db.query(`select p.code, p.name, t.zone_key, (select count(*)::int from franchise_locations l where l.type = 'franchise' and l.archived_at is null and lower(trim(l.province)) = lower(p.name)) as branches
+    from psgc_provinces p join supply_travel_provinces t on t.province_code = p.code order by p.name`);
+  return { ...settings, zones, provinces };
 };
-supplyRoutes.get('/supply-settings', viewers, async (c) => ok(c, await settingsView(c.get('deps').db)));
+supplyRoutes.get('/supply-settings', viewers, async (c) => ok(c, await settingsView(c)));
 
 supplyRoutes.put('/supply-settings', role('admin'), async (c) => {
   const { db } = c.get('deps');
   const v = await validate(db, await readInput(c), {
     supply_lead_time_working_days: ['required', 'integer', 'min:1', 'max:10'], bulk_threshold_percent: ['required', 'numeric', 'min:0', 'max:1000'],
   });
+  const input = await readInput(c);
+  const zones = Array.isArray(input.zones) ? input.zones as Row[] : [];
+  for (const [i, z] of zones.entries()) {
+    const days = Number(z?.days);
+    if (!Number.isInteger(days) || days < W.MIN_ROAD_DAYS || days > 30) fail(`zones.${i}.days`, `The travel days must be a whole number from ${W.MIN_ROAD_DAYS} to 30.`);
+  }
+  const moves = Array.isArray(input.provinces) ? input.provinces as Row[] : [];
+  const known = (await db.query(`select key from supply_travel_zones`)).map((z) => z.key);
+  for (const m of moves) if (!known.includes(m?.zone_key)) fail('provinces', 'Choose one of the zones.');
   const before = await W.supplySettings(db);
+  for (const z of zones) await db.query(`update supply_travel_zones set days = $2, updated_at = now(), updated_by_user_id = $3 where key = $1 and days <> $2`, [String(z.key), Number(z.days), c.get('user').id]);
+  for (const m of moves) await db.query(`update supply_travel_provinces set zone_key = $2 where province_code = $1`, [String(m.code), m.zone_key]);
   const [row] = await db.query(`select id from supply_settings order by id limit 1`);
   const fields = { supply_lead_time_working_days: Number(v.supply_lead_time_working_days), bulk_threshold_percent: Number(v.bulk_threshold_percent), updated_by_user_id: c.get('user').id };
   if (row) await updateRow(db, 'supply_settings', row.id, fields);
   else await db.query(`insert into supply_settings (supply_lead_time_working_days, bulk_threshold_percent, updated_by_user_id) values ($1, $2, $3)`, Object.values(fields));
-  await audit(c, db, 'supply_settings.updated', { type: 'App\\Models\\SupplySetting', id: row?.id ?? 1 }, before, fields);
-  return ok(c, await settingsView(db), 'Supply settings saved.');
+  await audit(c, db, 'supply_settings.updated', { type: 'App\\Models\\SupplySetting', id: row?.id ?? 1 }, before, { ...fields, zones, provinces: moves });
+  return ok(c, await settingsView(c), 'Supply settings saved.');
 });
 
 // ---- lists and detail ----
@@ -235,7 +270,7 @@ async function listCandidates(c: Context<AppEnv>, db: Db, q: Record<string, stri
   }
   const rows = await db.query(
     `select sr.id, sr.status, sr.urgency, sr.created_at, sr.updated_at, sr.status_changed_at, sr.target_delivery_date, sr.confirmed_delivery_date,
-       sr.expected_restock_date, sr.branch_received_at, sr.request_number, l.name as branch_name, l.city, b.name as brand_name, ${SLA('sr')}
+       sr.expected_restock_date, sr.branch_received_at, sr.investigation_asked_at, sr.investigation_done_at, sr.request_number, l.name as branch_name, l.city, b.name as brand_name, ${SLA('sr')}
      from supply_requests sr join franchise_locations l on l.id = sr.location_id left join brands b on b.id = l.brand_id ${f.where}`, f.params,
   );
   const today = manilaToday();
@@ -342,14 +377,16 @@ supplyRoutes.get('/supply-requests', viewers, async (c) => {
     u.searchParams.set('page', String(n));
     return u.toString();
   };
+  const f = await scoped(c, db);
   return c.json({
     data,
-    meta: { current_page: page, last_page: lastPage, per_page: size, total, from: total ? (page - 1) * size + 1 : null, to: total ? Math.min(page * size, total) : null, sort, ...counts },
+    meta: { performance: await performance(db, f), current_page: page, last_page: lastPage, per_page: size, total, from: total ? (page - 1) * size + 1 : null, to: total ? Math.min(page * size, total) : null, sort, ...counts },
     links: { first: url(1), last: url(lastPage), prev: page > 1 ? url(page - 1) : null, next: page < lastPage ? url(page + 1) : null },
   });
 });
 
-supplyRoutes.post('/supply-requests', role('franchisee', 'admin'), async (c) => {
+// Only a branch makes a request: Admin reviews it, so Admin cannot also be the one asking.
+supplyRoutes.post('/supply-requests', role('franchisee'), async (c) => {
   const { db } = c.get('deps');
   const input = await readInput(c);
   const { request, warnings } = await W.createRequest(db, c.get('user'), input);
@@ -359,7 +396,7 @@ supplyRoutes.post('/supply-requests', role('franchisee', 'admin'), async (c) => 
 });
 
 /** Earliest date, suggestions and warnings for the request form, without saving. */
-supplyRoutes.post('/supply-requests/check', role('franchisee', 'admin'), async (c) => {
+supplyRoutes.post('/supply-requests/check', role('franchisee'), async (c) => {
   const { db } = c.get('deps');
   const input = await readInput(c);
   // Editing a draft or returned request: it is not its own duplicate nor its own "on order".
@@ -427,8 +464,12 @@ supplyRoutes.get('/supply-requests/:supplyRequest', viewers, async (c) => {
   );
   const [parent] = sr.parent_request_id ? await db.query(`select id, request_number, status from supply_requests where id = $1`, [sr.parent_request_id]) : [];
   const short = availability.some((l) => l.unavailable > 0);
+  const travel = await W.travelOf(db, sr.location_id);
+  const earliestDelivery = earliestTargetDate(manilaToday(), 0, travel.days, true);
+  const onDate = String(sr.confirmed_delivery_date ?? sr.target_delivery_date ?? '').slice(0, 10);
   const payload: Row = {
-    ...sla,
+    ...sla, travel_days: travel.days, travel_zone: travel.zone, earliest_delivery: earliestDelivery,
+    date_missed: sr.status === 'waiting_logistics' && (!onDate || onDate < earliestDelivery), restock_ready: sr.status === 'on_hold' ? await canResume(db, sr.id) : null,
     effective_delivery_date: effectiveDate(row, row.date_revisions),
     pending_date_revision: row.date_revisions.filter((r: Row) => r.status === 'pending').pop() ?? null,
     pending_shortage_report: row.shortage_reports.filter((r: Row) => r.status === 'pending').pop() ?? null,
@@ -470,7 +511,7 @@ supplyRoutes.get('/supply-requests/:supplyRequest/availability', role('admin', '
   });
 });
 
-supplyRoutes.put('/supply-requests/:supplyRequest', role('franchisee', 'admin'), async (c) => {
+supplyRoutes.put('/supply-requests/:supplyRequest', role('franchisee'), async (c) => {
   const { db } = c.get('deps');
   const sr = await load(c);
   await assertAccess(c, db, sr);
@@ -483,7 +524,7 @@ supplyRoutes.put('/supply-requests/:supplyRequest', role('franchisee', 'admin'),
 // ---- actions ----
 type Action = (db: Db, actor: Row, id: number, input: Row) => Promise<unknown>;
 const ACTIONS: Record<string, { roles: string[]; run: Action; message: string }> = {
-  submit: { roles: ['franchisee', 'admin'], run: (db, a, id) => W.submitRequest(db, a, id), message: 'Supply request submitted.' },
+  submit: { roles: ['franchisee'], run: (db, a, id) => W.submitRequest(db, a, id), message: 'Supply request submitted.' },
   cancel: { roles: ['franchisee', 'admin'], run: (db, a, id, i) => W.cancelRequest(db, a, id, i.reason), message: 'Supply request cancelled.' },
   'start-review': { roles: ['admin'], run: (db, a, id) => W.startReview(db, a, id), message: 'Review started.' },
   return: { roles: ['admin'], run: (db, a, id, i) => W.returnRequest(db, a, id, i.reason), message: 'Returned to the branch for correction.' },
@@ -498,7 +539,8 @@ const ACTIONS: Record<string, { roles: string[]; run: Action; message: string }>
   shortage: { roles: ['logistics'], run: (db, a, id, i) => W.reportShortage(db, a, id, i), message: 'Shortage reported to Admin.' },
   prepare: { roles: ['logistics'], run: (db, a, id) => W.startPreparing(db, a, id), message: 'Preparing started.' },
   dispatch: { roles: ['logistics'], run: (db, a, id, i) => W.dispatchRequest(db, a, id, i), message: 'Dispatched.' },
-  'discrepancy/resolve': { roles: ['admin'], run: (db, a, id, i) => W.resolveDiscrepancy(db, a, id, i), message: 'Discrepancy resolved.' },
+  'discrepancy/resolve': { roles: ['admin'], run: (db, a, id, i) => W.resolveDiscrepancy(db, a, id, i), message: 'Discrepancy saved.' },
+  'discrepancy/findings': { roles: ['logistics'], run: (db, a, id, i) => W.submitFindings(db, a, id, i), message: 'Findings sent to Admin.' },
 };
 
 /** What a Fulfillment Decision would do (the backorder preview); nothing is saved. */

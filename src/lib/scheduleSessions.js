@@ -37,7 +37,9 @@ export const STATUS_COLORS = {
 
 export const VENUE_OPTIONS = ['Main Office (In-person)'];
 
-export const NO_BRAND_PREFERENCE = 'Itakda muna ang brand preference ng applicant.';
+/** How Sales agreed on a schedule with the applicant (the API holds the same list). */
+export const AGREED_VIA = ['Messenger', 'Viber', 'Call', 'SMS', 'In person'];
+export const NO_BRAND_PREFERENCE = 'Set the brand preference of the applicant first.';
 
 // Older Product Tasting rows read as Orientation/Tasting.
 export const activityLabel = (value) => (value === 'product_tasting' ? 'Orientation/Tasting' : ACTIVITY_TYPES.find((item) => item.value === value)?.label || value);
@@ -146,5 +148,5 @@ export function sessionDidNotAttend(session, now = Date.now()) {
   return seated.some((participant) => participantDidNotAttend(session, participant, now));
 }
 
-export const EARLY_COMPLETE_MESSAGE = 'Hindi pa dumarating ang araw ng scheduled activity. Gusto mo pa rin ba itong i-mark as complete?';
-export const EARLY_COMPLETE_TASTING_NOTE = 'Mala-lock din nito ang brand preference ng applicant.';
+export const EARLY_COMPLETE_MESSAGE = 'The day of this scheduled activity has not come yet. Mark it as complete anyway?';
+export const EARLY_COMPLETE_TASTING_NOTE = 'This also locks the brand preference of the applicant.';

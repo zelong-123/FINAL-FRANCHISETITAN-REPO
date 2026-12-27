@@ -491,6 +491,10 @@ async function sessionRows(c: Context<AppEnv>, completed: { from: string; to: st
        (select jsonb_build_object('start_at', n.requested_start_at, 'end_at', n.requested_end_at, 'message', n.request_message, 'hold_until', n.hold_expires_at, 'joins', n.requested_session_id is not null)
           from schedule_notices n where n.activity_schedule_id = s.id and n.request_state = 'requested' order by n.id desc limit 1) as request,
        (select count(*)::int from activity_schedules x where x.applicant_id = s.applicant_id and x.activity_type = s.activity_type and x.status = 'no_show') as missed,
+       (select jsonb_build_object('start_at', k.start_at, 'end_at', k.end_at, 'source', k.source, 'agreed_via', k.agreed_via, 'message', k.message)
+          from schedule_changes k where k.activity_schedule_id = s.id and k.state = 'waiting' limit 1) as change,
+       s.agreed_via, s.reject_reason, (select full_name from users u where u.id = s.scheduled_by_user_id) as set_by,
+       (select k.decline_reason from schedule_changes k where k.activity_schedule_id = s.id and k.state = 'declined' and k.decided_at = s.news_at limit 1) as kept_reason,
        case when s.news_at is not null and s.news_by_user_id is distinct from $1::bigint
          and not exists (select 1 from activity_schedule_views v where v.activity_schedule_id = s.id and v.user_id = $1::bigint and v.seen_at >= s.news_at) then s.news_kind end as news,
        s.completed_at, a.full_name, a.applicant_code, a.stage, a.preferred_brand_id,
@@ -498,13 +502,15 @@ async function sessionRows(c: Context<AppEnv>, completed: { from: string; to: st
        (select name from brands b where b.id = coalesce(s.selected_brand_id, a.preferred_brand_id)) as brand,
        (select full_name from users u where u.id = coalesce(s.assigned_to_user_id, a.assigned_sales_user_id)) as handler
      from activity_schedules s join applicants a on a.id = s.applicant_id
-     where s.activity_type in ('orientation', 'training') and s.status <> 'cancelled' and s.approval_status <> 'rejected'
+     where s.activity_type in ('orientation', 'training') and s.status <> 'cancelled'
+       and (s.approval_status <> 'rejected' or (s.reject_reason is not null and s.approved_at > now() - interval '14 days'
+         and not exists (select 1 from activity_schedules x where x.applicant_id = s.applicant_id and x.activity_type = s.activity_type and x.id > s.id)))
        and a.archived_at is null and coalesce(a.status, '') <> 'rejected' ${mine}
        ${when}
      order by s.starts_at ${completed ? 'desc' : ''}, s.id`, params,
   );
   // News matters while the session is still ahead; the request of an applicant is for its Sales user.
-  const newsOf = (r: Row, status: string) => (['Scheduled', 'Awaiting approval'].includes(status) && (r.news !== 'request' || roleName(c) === 'sales') ? r.news : null);
+  const newsOf = (r: Row, status: string) => (['Scheduled', 'Awaiting approval', 'Not approved'].includes(status) && (r.news !== 'request' || roleName(c) === 'sales') ? r.news : null);
   const out = rows.map((r) => ({ ...r, news: newsOf(r, SESSION_STATUS(r)), live_status: SESSION_STATUS(r), late_log: isLateLog(r), type_label: r.activity_type === 'orientation' ? 'Orientation & Tasting' : 'Crew training' }));
   return completed ? out : out.filter((r) => r.live_status !== 'Verified');
 }
@@ -532,7 +538,8 @@ redesignRoutes.get('/pipeline/sessions', staff, async (c) => {
     today: rows.filter((r) => dayOf(r.starts_at) === today).length,
     waiting_admin: rows.filter((r) => r.live_status === 'Waiting for Admin').length,
     requests: rows.filter((r) => r.request && r.live_status === 'Scheduled').length,
-    awaiting_approval: rows.filter((r) => r.live_status === 'Awaiting approval').length,
+    awaiting_approval: rows.filter((r) => r.live_status === 'Awaiting approval' || r.change).length,
+    not_approved: rows.filter((r) => r.live_status === 'Not approved').length,
     did_not_attend: rows.filter((r) => r.live_status === 'Did Not Attend' && Date.now() - new Date(r.starts_at).getTime() < 7 * 86_400_000).length,
   };
   return ok(c, { rows, counts, server_time: new Date().toISOString() });
@@ -583,8 +590,8 @@ redesignRoutes.get('/pipeline/nav-counts', role('admin', 'sales', 'marketing'), 
     const thresholds = await followUpSettings(db);
     const mine2 = who === 'admin' ? 'Admin' : 'Sales';
     counts.applicants = (await summaries(db, rows, thresholds)).filter((r) => r.waiting_on === mine2).length;
-    counts.activities = (await sessionRows(c)).filter((r) => ['Needs log', 'Log overdue'].includes(r.live_status) || (who === 'sales' && r.request && r.live_status === 'Scheduled')
-      || (who === 'admin' && ['Waiting for Admin', 'Awaiting approval'].includes(r.live_status))).length;
+    counts.activities = (await sessionRows(c)).filter((r) => ['Needs log', 'Log overdue'].includes(r.live_status) || (who === 'sales' && ((r.request && r.live_status === 'Scheduled') || r.live_status === 'Not approved'))
+      || (who === 'admin' && (['Waiting for Admin', 'Awaiting approval'].includes(r.live_status) || r.change))).length;
   }
   navCache.set(cacheKey, { at: Date.now(), data: counts });
   if (navCache.size > 500) navCache.delete(navCache.keys().next().value!);

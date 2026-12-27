@@ -121,6 +121,7 @@ export const isLateLog = (r: Row) => Boolean(r.status === 'completed' && r.compl
 export function sessionStatus(r: Row, now = Date.now()): string {
   const start = new Date(r.starts_at).getTime();
   const end = new Date(r.ends_at ?? r.starts_at).getTime();
+  if (r.approval_status === 'rejected') return 'Not approved';
   if (r.status === 'no_show') return 'Did Not Attend';
   if (r.approval_status === 'pending_admin' && ['pending', 'confirmed'].includes(r.status) && now < start) return 'Awaiting approval';
   if (r.status === 'completed') return r.review_status === 'approved' ? 'Verified' : 'Waiting for Admin';
@@ -148,7 +149,7 @@ function sessionItem(row: Row | null, what: string): Item {
     case 'Verified': return { ...base, label: `${what} attended`, done: true, detail: `Attended · ${at} · verified by Admin`, brief: 'Attended · verified' };
     case 'Waiting for Admin': return { ...base, label: `${what} attended`, done: true, detail: `Attended · ${at} · waiting for Admin to verify`, brief: 'Attended · to verify' };
     case 'Did Not Attend': return { ...base, label: `${what}: Did Not Attend`, done: false, detail: `${at}${row.no_show_reason ? ` · ${row.no_show_reason}` : ''}. Book a new date.`, brief: 'Did Not Attend · book again' };
-    case 'Awaiting approval': return { ...base, label: `${what} booked`, done: false, detail: `Awaiting Admin approval · ${at}`, brief: `Awaiting approval · ${day}` };
+    case 'Awaiting approval': return { ...base, by: 'admin', label: `${what} booked`, done: false, detail: `Awaiting Admin approval · ${at}`, brief: `Awaiting approval · ${day}` };
     case 'Scheduled': return { ...base, label: `${what} booked`, done: false, detail: `Scheduled · ${at}`, brief: `Scheduled · ${day}` };
     case 'In session': return { ...base, label: `${what} attendance`, done: false, detail: `In session · ${at}`, brief: 'In session' };
     case 'Needs log': return { ...base, label: `${what} attendance`, done: false, detail: `Needs log · ${at}`, brief: `Needs log · ${day}` };

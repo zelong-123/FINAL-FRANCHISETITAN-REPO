@@ -21,7 +21,7 @@ const uid = await auth.addUser(email, PASSWORD);
 const [user] = await q(`insert into users (role_id, full_name, email, account_status, auth_user_id) values ($1, 'Migration Owner', $2, 'active', $3::uuid) returning id`, [role.id, email, uid]);
 const [applicant] = await q(`insert into applicants (full_name, status, user_id, preferred_brand_id, application_date) values ('Migration Owner', 'active_franchisee', $1, $2, '2026-01-01') returning id`, [user.id, brand.id]);
 const [franchisee] = await q(`insert into franchisees (applicant_id, user_id, business_name, franchise_status, approval_date) values ($1, $2, 'Migration Co', 'active', '2026-01-01') returning id`, [applicant.id, user.id]);
-const [location] = await q(`insert into franchise_locations (franchisee_id, brand_id, name, type, address, is_active) values ($1, $2, 'Migration Branch', 'franchise', 'Addr', true) returning id`, [franchisee.id, brand.id]);
+const [location] = await q(`insert into franchise_locations (franchisee_id, brand_id, name, type, address, province, contact_number, is_active) values ($1, $2, 'Migration Branch', 'franchise', '12 Main Road, Las Piñas', 'Metro Manila (NCR)', '09170000000', true) returning id`, [franchisee.id, brand.id]);
 const branchLogin = await call('POST', '/auth/login', { body: { email, password: PASSWORD, portal: 'branch' } });
 const branchToken = branchLogin.json.data.token as string;
 
@@ -108,7 +108,7 @@ test('preparing rows are not deducted twice when dispatched', async () => {
   const before = await stock(beansStock.id);
   const res = await call('POST', `/supply-requests/${preparing[0]}/dispatch`, {
     token: logistics,
-    body: { driver_name: 'Pedro Reyes', driver_contact: '09181234567', plate_number: 'XYZ 987', departed_at: new Date(Date.now() - 60_000).toISOString(), eta_at: new Date(Date.now() + 2 * 24 * 3600_000).toISOString() },
+    body: { driver_name: 'Pedro Reyes', driver_contact: '09181234567', plate_number: 'XYZ 987', departed_at: new Date(Date.now() - 60_000).toISOString(), eta_at: new Date(Date.now() + 2 * 24 * 3600_000).toISOString(), late_reason: 'Prepared under the older process' },
   });
   assert.equal(res.status, 200, JSON.stringify(res.json));
   assert.equal(res.json.data.status, 'dispatched');

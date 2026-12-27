@@ -35,7 +35,27 @@ export function reasonOf(value: unknown, field: string, label: string): string {
 // ---- settings ----
 export async function supplySettings(db: Db): Promise<{ lead_days: number; bulk_percent: number }> {
   const [row] = await db.query(`select * from supply_settings order by id limit 1`);
-  return { lead_days: Number(row?.supply_lead_time_working_days ?? 2), bulk_percent: Number(row?.bulk_threshold_percent ?? 50) };
+  return { lead_days: Number(row?.supply_lead_time_working_days ?? 1), bulk_percent: Number(row?.bulk_threshold_percent ?? 50) };
+}
+/** Days on the road from the warehouse to a branch, by the zone of its province (Supply settings). */
+export async function travelOf(db: Db, locationId: number): Promise<{ days: number; zone: string }> {
+  const [row] = await db.query(`select days, name from supply_travel_zones where key = supply_travel_zone($1)`, [locationId]);
+  return { days: Number(row?.days ?? 5), zone: String(row?.name ?? '') };
+}
+
+/** Counted by the piece: a request cannot ask for part of one. Weights and volumes may have decimals. */
+const WHOLE_UNIT = /^(pcs?|pieces?|packs?|packets?|box(es)?|bottles?|cans?|sachets?|rolls?|sets?|trays?|bags?|bundles?|cups?|units?|jars?|tubs?|cartons?|cases?|pairs?|sleeves?|reams?|sacks?|loaves|loaf)$/i;
+export const isWholeUnit = (unit: unknown) => WHOLE_UNIT.test(String(unit ?? '').trim());
+
+/** A Philippine mobile (09…, +639…) or landline number, or what is wrong with it. */
+export function contactProblem(value: string): string | null {
+  if (!value) return 'Enter the contact number of the branch: the driver calls it.';
+  const digits = value.replace(/[\s()+.-]/g, '');
+  if (/^(09\d{9}|639\d{9}|0[2-8]\d{7,9}|\d{7,8})$/.test(digits)) return null;
+  return 'Enter a valid mobile (09XXXXXXXXX) or landline number.';
+}
+export function addressProblem(value: string): string | null {
+  return value.length >= 10 && /[A-Za-z]{3}/.test(value) ? null : 'Enter the complete delivery address (street, barangay and city).';
 }
 
 // ---- small building blocks ----
@@ -120,7 +140,7 @@ export async function availabilityOf(db: Db, sr: Row): Promise<Row[]> {
   return out;
 }
 
-// ---- creating and editing (Branch; Admin may also create) ----
+// ---- creating and editing (Branch only) ----
 async function generateRequestNumber(db: Db): Promise<string> {
   const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
   for (;;) {
@@ -139,7 +159,8 @@ export async function checkRequest(db: Db, actor: Row, input: RequestInput, exis
   const [location] = await db.query(`select * from franchise_locations where id = $1`, [locationId]);
   if (!location || location.type !== 'franchise') fail('location_id', 'Choose an existing branch.');
   if (!location.is_active || location.archived_at) fail('location_id', 'This branch is not active, so it cannot request supplies.');
-  if (isBranch(actor)) {
+  requireRole(actor, ['franchisee'], 'Only the branch can make a supply request.');
+  {
     const own = await resolveWorkspace(db, actor);
     if (!own || Number(own.id) !== locationId) abort(403, 'You can only request supplies for your assigned active branch.');
   }
@@ -161,6 +182,7 @@ export async function checkRequest(db: Db, actor: Row, input: RequestInput, exis
     const [product] = await db.query(`select id, name, unit, brand_id, is_active, archived_at from products where id = $1`, [productId]);
     if (!product || !product.is_active || product.archived_at) fail(`items.${index}.product_id`, 'This product is not in the catalog.');
     if (Number(product.brand_id) !== Number(location.brand_id)) fail(`items.${index}.product_id`, `${product.name} is not in this branch's brand catalog.`);
+    if (isWholeUnit(product.unit) && !Number.isInteger(round2(quantity))) fail(`items.${index}.quantity_requested`, `${product.name} is counted by the ${product.unit}: enter a whole number.`);
     items.push({ product_id: productId, quantity_requested: round2(quantity), name: product.name, unit: product.unit });
   }
 
@@ -179,14 +201,15 @@ export async function checkRequest(db: Db, actor: Row, input: RequestInput, exis
   }
   const settings = await supplySettings(db);
   const today = manilaDate();
-  const earliestNormal = earliestTargetDate(today, settings.lead_days);
-  const earliest = urgent ? earliestTargetDate(today, settings.lead_days, true) : earliestNormal;
-  const target = input.target_delivery_date ? String(input.target_delivery_date).slice(0, 10) : earliestNormal;
+  const travel = await travelOf(db, locationId);
+  const earliestNormal = earliestTargetDate(today, settings.lead_days, travel.days);
+  const earliest = urgent ? earliestTargetDate(today, settings.lead_days, travel.days, true) : earliestNormal;
+  const target = input.target_delivery_date ? String(input.target_delivery_date).slice(0, 10) : earliest;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(target)) fail('target_delivery_date', 'Enter a valid target delivery date.');
   if (target < earliest) {
     problem('target_delivery_date', urgent
-      ? `The earliest delivery date for an ${urgency} request is ${earliest}.`
-      : `The earliest delivery date is ${earliestNormal} (${settings.lead_days} working days). Mark the request Urgent or Critical, with a reason, to ask for an earlier date.`);
+      ? `The earliest delivery date is ${dayText(earliest)}: prepared the same day, then ${travel.days} days on the road to this branch.`
+      : `The earliest delivery date is ${dayText(earliestNormal)}: ${settings.lead_days} working day${settings.lead_days === 1 ? '' : 's'} to prepare, then ${travel.days} days on the road to this branch. Mark the request Urgent or Critical, with a reason, for same-day preparation.`);
   }
 
   // Bulk check against the existing estimate: more than the threshold above the suggestion needs a reason.
@@ -215,8 +238,11 @@ export async function checkRequest(db: Db, actor: Row, input: RequestInput, exis
   const bulkReason = bulkText || null;
 
   const address = String(input.delivery_address ?? existing?.delivery_address ?? location.address ?? '').trim();
-  if (!address) problem('delivery_address', 'Enter the delivery address.');
+  const badAddress = addressProblem(address);
+  if (badAddress) problem('delivery_address', badAddress);
   const contact = String(input.contact_number ?? existing?.contact_number ?? location.contact_number ?? '').trim() || null;
+  const badContact = contactProblem(contact ?? '');
+  if (badContact) problem('contact_number', badContact);
 
   // Warnings that never block: weekend target, another open request with the same product.
   const warnings: string[] = [];
@@ -231,7 +257,7 @@ export async function checkRequest(db: Db, actor: Row, input: RequestInput, exis
   return {
     location,
     fields: { location_id: locationId, urgency, urgency_reason: urgencyReason, bulk_reason: bulkReason, target_delivery_date: target, delivery_address: address, contact_number: contact, remarks: String(input.remarks ?? '').trim() || null },
-    items, warnings, earliest_date: earliest,
+    items, warnings, earliest_date: earliest, travel_days: travel.days,
     bulk_required: over.length > 0, bulk_percent: settings.bulk_percent, issues,
   };
 }
@@ -247,7 +273,7 @@ const writeItems = async (tx: Db, id: number, items: Row[]) => {
 };
 
 export async function createRequest(db: Db, actor: Row, input: RequestInput & { submit?: unknown }) {
-  requireRole(actor, ['franchisee', 'admin']);
+  requireRole(actor, ['franchisee'], 'Only the branch can make a supply request.');
   const checked = await checkRequest(db, actor, input);
   const submit = input.submit === undefined || input.submit === null ? true : Boolean(input.submit) && input.submit !== 'false' && input.submit !== '0';
   const status = submit ? 'submitted' : 'draft';
@@ -264,7 +290,7 @@ export async function createRequest(db: Db, actor: Row, input: RequestInput & { 
 }
 
 export async function updateRequest(db: Db, actor: Row, id: number, input: RequestInput) {
-  requireRole(actor, ['franchisee', 'admin']);
+  requireRole(actor, ['franchisee'], 'Only the branch can change its supply request. Return it for correction instead.');
   const [sr] = await db.query(`select * from supply_requests where id = $1`, [id]);
   if (!sr) abort(404, 'Record not found.');
   requireStatus(sr, S.EDITABLE, 'Only a draft, submitted or returned request can be edited.');
@@ -288,7 +314,7 @@ export async function updateRequest(db: Db, actor: Row, id: number, input: Reque
 
 /** Draft → submitted, or Returned → submitted again under the same number (history kept). */
 export async function submitRequest(db: Db, actor: Row, id: number) {
-  requireRole(actor, ['franchisee', 'admin']);
+  requireRole(actor, ['franchisee'], 'Only the branch can submit its supply request.');
   const result = await db.tx(async (tx) => {
     const sr = await lockRequest(tx, id);
     requireStatus(sr, ['draft', 'returned'], 'Only a draft or returned request can be submitted.');
@@ -430,6 +456,7 @@ export async function decideFulfillment(db: Db, actor: Row, id: number, input: R
     if (sr.stock_deducted_at) fail('status', 'This request was prepared under the previous workflow; its stock is already deducted.');
     // A new decision replaces this request's reservations.
     await releaseReservations(tx, id);
+    if (pending.shortage) await correctShortStock(tx, sr, pending.shortage, actor);
     const lines = await fulfillmentLines(tx, sr, pending, input, today, true);
     if (type === 'partial_ship_now' && !lines.some((l) => l.available > 0)) fail('type', 'Nothing is available to ship now. Choose Hold for Restock.');
     const restockDate = lines.map((l) => l.restock).filter(Boolean).sort().pop() ?? null;
@@ -484,6 +511,22 @@ export async function decideFulfillment(db: Db, actor: Row, id: number, input: R
   return result;
 }
 
+/** What the shelf count found missing leaves the warehouse stock, so the next request is not endorsed on it. */
+const missingOf = (line: Row) => Math.max(0, round2(num(line.system_stock) - num(line.actual_count)));
+async function correctShortStock(tx: Db, sr: Row, report: Row, actor: Row) {
+  const warehouse = await warehouseOf(tx);
+  for (const line of (report.items ?? []) as Row[]) {
+    if (line.system_stock === undefined || num(line.actual_count) >= num(line.to_ship) || missingOf(line) <= 0) continue;
+    const [inventory] = await tx.query(`select * from inventories where location_id = $1 and product_id = $2 for update`, [warehouse.id, line.product_id]);
+    if (!inventory) continue;
+    const before = num(inventory.current_stock);
+    const delta = Math.min(before, missingOf(line));
+    if (delta <= 0) continue;
+    await adjustStock(tx, inventory.id, -delta, 'adjustment_out', actor, { referenceType: SUPPLY_MODEL, referenceId: sr.id, remarks: `Shelf count on ${sr.request_number}: ${line.actual_count} found` });
+    await stockAudit(tx, actor, 'supply_request', `supply request ${sr.id}`, before, round2(before - delta), { inventory: { ...inventory, product: { name: line.name } }, note: `Shelf count on ${sr.request_number}: ${line.actual_count} found` });
+  }
+}
+
 /**
  * Per item: requested, available (capped by the warehouse net of other reservations and by a
  * pending shortage count), unavailable and restock date. Strict mode (the real decision) also
@@ -495,7 +538,10 @@ async function fulfillmentLines(db: Db, sr: Row, pending: { shortage: Row | null
   const lines: Row[] = [];
   for (const [index, item] of (await itemsOf(db, sr.id)).entries()) {
     const requested = num(item.quantity_requested);
-    const free = Math.max(0, await netAvailable(db, item.product_id, sr.id, strict));
+    // Before the decision is saved the count is not in the stock yet: the preview takes it off here.
+    const found = strict ? null : (pending.shortage?.items ?? []).find((r: Row) => Number(r.item_id) === Number(item.id));
+    const missing = found && found.system_stock !== undefined && num(found.actual_count) < num(found.to_ship) ? missingOf(found) : 0;
+    const free = Math.max(0, round2(await netAvailable(db, item.product_id, sr.id, strict) - missing));
     const cap = Math.min(requested, free, reported.has(Number(item.id)) ? reported.get(Number(item.id))! : Infinity);
     const row = given.get(Number(item.id));
     const name = item.product?.name ?? item.product_name_snapshot ?? 'This item';
@@ -599,6 +645,11 @@ export async function acceptSchedule(db: Db, actor: Row, id: number) {
     requireStatus(sr, ['waiting_logistics'], 'Only a request waiting for Logistics can be scheduled.');
     await requireNoPending(tx, sr);
     const date = sr.confirmed_delivery_date ?? sr.target_delivery_date;
+    const travel = await travelOf(tx, sr.location_id);
+    const earliest = earliestTargetDate(manilaDate(), 0, travel.days, true);
+    if (!date || String(date).slice(0, 10) < earliest) {
+      fail('status', `${date ? `${dayText(date)} can no longer be met` : 'This request has no delivery date'}: the earliest delivery is ${dayText(earliest)} (${travel.days} days on the road). Request a new date.`);
+    }
     await history(tx, sr, 'scheduled', 'schedule_accepted', actor, `Schedule confirmed for ${date ?? 'the target date'}.`, { confirmed_delivery_date: date });
     return setStatus(tx, sr, 'scheduled', { confirmed_delivery_date: date, scheduled_by_user_id: actor.id, scheduled_at: new Date() });
   });
@@ -616,6 +667,10 @@ export async function requestDateChange(db: Db, actor: Row, id: number, input: R
     const sr = await lockRequest(tx, id);
     requireStatus(sr, ['waiting_logistics', 'scheduled'], 'A new date can be requested before preparing starts.');
     await requireNoPending(tx, sr);
+    const travel = await travelOf(tx, sr.location_id);
+    const earliest = earliestTargetDate(manilaDate(), 0, travel.days, true);
+    if (date < earliest) fail('proposed_date', `The earliest delivery is ${dayText(earliest)} (${travel.days} days on the road to this branch).`);
+    if (date === String(sr.confirmed_delivery_date ?? sr.target_delivery_date ?? '').slice(0, 10)) fail('proposed_date', 'This is the current delivery date.');
     const revision = await insertRow(tx, 'supply_request_date_revisions', {
       supply_request_id: id, original_delivery_date: sr.confirmed_delivery_date ?? sr.target_delivery_date, revised_delivery_date: date, note: reason, reason, status: 'pending',
       proposed_by_user_id: actor.id, proposed_by_role: 'logistics',
@@ -654,7 +709,8 @@ export async function decideDateChange(db: Db, actor: Row, id: number, input: Ro
   return s;
 }
 
-/** Logistics reports the actual count per item; Admin must answer with a new Fulfillment Decision. Inventory is not changed. */
+/** Logistics counts what is on the shelf; Admin must answer with a new Fulfillment Decision, which also
+ * corrects the warehouse stock to that count (correctShortStock). */
 export async function reportShortage(db: Db, actor: Row, id: number, input: Row) {
   requireRole(actor, ['logistics']);
   const reason = reasonOf(input.reason, 'reason', 'A reason for the shortage');
@@ -664,6 +720,7 @@ export async function reportShortage(db: Db, actor: Row, id: number, input: Row)
     await requireNoPending(tx, sr);
     if (sr.stock_deducted_at) fail('status', 'This request was prepared under the previous workflow (stock already deducted). Ask Admin to cancel it, which restores the stock.');
     const given = new Map<number, Row>((Array.isArray(input.items) ? input.items : []).map((r: Row) => [Number(r.item_id), r]));
+    const warehouse = await warehouseOf(tx);
     const lines: Row[] = [];
     let short = false;
     for (const [index, item] of (await itemsOf(tx, id)).entries()) {
@@ -673,7 +730,7 @@ export async function reportShortage(db: Db, actor: Row, id: number, input: Row)
       const actual = num(row!.actual_count);
       if (!Number.isFinite(actual) || actual < 0) fail(`items.${index}.actual_count`, 'The actual count must be zero or more.');
       if (actual < toShip) short = true;
-      lines.push({ item_id: Number(item.id), product_id: Number(item.product_id), name: item.product?.name ?? item.product_name_snapshot, to_ship: toShip, actual_count: round2(actual) });
+      lines.push({ item_id: Number(item.id), product_id: Number(item.product_id), name: item.product?.name ?? item.product_name_snapshot, to_ship: toShip, actual_count: round2(actual), system_stock: num((await tx.query(`select i.current_stock from inventories i where i.product_id = $1 and i.location_id = $2`, [item.product_id, warehouse.id]))[0]?.current_stock) });
     }
     if (!short) fail('items', 'No item is short: every actual count covers the quantity to ship.');
     const report = await insertRow(tx, 'supply_shortage_reports', { supply_request_id: id, stage: sr.status, reason, items: lines, status: 'pending', reported_by_user_id: actor.id });
@@ -698,6 +755,8 @@ export async function startPreparing(db: Db, actor: Row, id: number) {
 const DRIVER_NAME = /^[\p{L} .'-]+$/u;
 const PLATE = /^[A-Z]{2,3}[ -]?\d{3,4}$|^\d{3,4}[ -]?[A-Z]{2,3}$/;
 const TOLERANCE_MS = 10 * 60_000;
+/** The shortest trip to a branch, in days. */
+export const MIN_ROAD_DAYS = 2;
 
 /** Dispatch: driver and vehicle details; prepared must equal endorsed; stock leaves the warehouse now. */
 export async function dispatchRequest(db: Db, actor: Row, id: number, input: Row) {
@@ -714,14 +773,28 @@ export async function dispatchRequest(db: Db, actor: Row, id: number, input: Row
   const eta = new Date(String(input.eta_at ?? ''));
   if (Number.isNaN(eta.getTime())) fail('eta_at', 'Enter the ETA.');
   if (eta < departed) fail('eta_at', 'The ETA must be on or after the departure.');
-  // Two clear days on the road. Weekends are fine: branches receive on weekends, Admin catches up on Monday.
-  const etaMinDay = addDays(manilaDate(departed), 2);
-  if (manilaDate(eta) < etaMinDay) fail('eta_at', `The ETA must be at least 2 days after the departure (not before ${dayText(etaMinDay)}).`);
   const given = new Map<number, number>((Array.isArray(input.items) ? input.items : []).map((r: Row) => [Number(r.item_id), num(r.prepared)]));
   const result = await db.tx(async (tx) => {
     const sr = await lockRequest(tx, id);
     requireStatus(sr, ['preparing'], 'Only a request being prepared can be dispatched.');
     await requireNoPending(tx, sr);
+    // Encoded late over a weekend is fine; older than that is a wrong date. (The demo seed dates its own rows back.)
+    const [{ seeding }] = await tx.query(`select nullif(current_setting('franchisetitan.history_at', true), '') as seeding`);
+    if (!seeding && manilaDate(departed) < addDays(manilaDate(), -3)) fail('departed_at', 'The departure cannot be more than 3 days ago.');
+    // The road takes the days of the branch's zone. Weekends are fine: branches receive on weekends.
+    const travel = await travelOf(tx, sr.location_id);
+    const etaMinDay = addDays(manilaDate(departed), travel.days);
+    if (!seeding && manilaDate(eta) < etaMinDay) fail('eta_at', `The ETA must be at least ${travel.days} days after the departure to this branch (not before ${dayText(etaMinDay)}).`);
+    const confirmed = String(sr.confirmed_delivery_date ?? sr.target_delivery_date ?? '').slice(0, 10);
+    const late = Boolean(confirmed) && manilaDate(eta) > confirmed;
+    const lateReason = late ? reasonOf(input.late_reason, 'late_reason', `The ETA is later than the confirmed date (${dayText(confirmed)}). A reason`) : null;
+    // One vehicle and one driver make one trip at a time; several branches on the same trip are fine.
+    const [busy] = await tx.query(
+      `select o.request_number, d.plate_number, d.driver_name, regexp_replace(upper(d.plate_number), '[ -]', '', 'g') = regexp_replace($2, '[ -]', '', 'g') as same_plate
+       from deliveries d join supply_requests o on o.id = d.supply_request_id
+       where o.status = 'dispatched' and d.pod_encoded_at is null and o.id <> $1 and abs(extract(epoch from (d.departed_at - $4::timestamptz))) > 12 * 3600
+         and (regexp_replace(upper(d.plate_number), '[ -]', '', 'g') = regexp_replace($2, '[ -]', '', 'g') or d.driver_contact = $3) order by d.departed_at desc limit 1`, [id, plate, contact, departed]);
+    if (busy) fail(busy.same_plate ? 'plate_number' : 'driver_contact', `${busy.same_plate ? `Vehicle ${busy.plate_number}` : `Driver ${busy.driver_name}`} is still on the road with ${busy.request_number}. Encode its proof of delivery first, or use another ${busy.same_plate ? 'vehicle' : 'driver'}.`);
     const warehouse = await warehouseOf(tx);
     const items = await itemsOf(tx, id);
     const lines: Row[] = [];
@@ -744,15 +817,16 @@ export async function dispatchRequest(db: Db, actor: Row, id: number, input: Row
       deducted.push({ product_id: item.product_id, stock_before: before, quantity_deducted: prepared, stock_after: round2(before - prepared) });
     }
     await tx.query(`update supply_reservations set status = 'consumed', consumed_at = now(), updated_at = now() where supply_request_id = $1 and status = 'active'`, [id]);
-    const fields = { driver_name: driver, driver_contact: contact, plate_number: plate, departed_at: departed, eta_at: eta, dispatched_at: departed };
+    const fields = { driver_name: driver, driver_contact: contact, plate_number: plate, departed_at: departed, eta_at: eta, dispatched_at: departed, late_reason: lateReason };
     const [existing] = await tx.query(`select id from deliveries where supply_request_id = $1`, [id]);
     if (existing) await updateRow(tx, 'deliveries', existing.id, fields);
     else await insertRow(tx, 'deliveries', { supply_request_id: id, ...fields });
-    await history(tx, sr, 'dispatched', 'dispatched', actor, `Dispatched with ${driver} (${plate}).`, { driver_name: driver, plate_number: plate, departed_at: departed, eta_at: eta, items: lines.map((l) => ({ item_id: l.item.id, prepared: l.prepared })), stock: deducted });
+    await history(tx, sr, 'dispatched', 'dispatched', actor, `Dispatched with ${driver} (${plate}).${lateReason ? ` Later than the confirmed date: ${lateReason}` : ''}`, { late_reason: lateReason, driver_name: driver, plate_number: plate, departed_at: departed, eta_at: eta, items: lines.map((l) => ({ item_id: l.item.id, prepared: l.prepared })), stock: deducted });
     const saved = await setStatus(tx, sr, 'dispatched', sr.stock_deducted_at ? {} : { stock_deducted_at: new Date() });
-    return { saved, warnings: isWeekend(manilaDate(eta)) ? ['The ETA is on a weekend. Branches can receive it, but Admin processes the papers on the next working day.'] : [] };
+    return { saved, late: lateReason, confirmed, warnings: isWeekend(manilaDate(eta)) ? ['The ETA is on a weekend. Branches can receive it, but Admin processes the papers on the next working day.'] : [] };
   });
-  await notifyBranch(db, result.saved, 'supply_request_dispatched', 'Supplies on the way', `${result.saved.request_number} left the warehouse with ${driver} (${plate}), ETA ${timeText(eta)}.`);
+  await notifyBranch(db, result.saved, 'supply_request_dispatched', 'Supplies on the way', `${result.saved.request_number} left the warehouse with ${driver} (${plate}), ETA ${dayText(manilaDate(eta))}.${result.late ? ` This is later than the confirmed ${dayText(result.confirmed)}: ${result.late}` : ''}`);
+  if (result.late) await notify(db, ['admin'], result.saved, 'supply_request_late', 'Delivery will be late', `${result.saved.request_number}: ETA ${dayText(manilaDate(eta))}, confirmed ${dayText(result.confirmed)}. ${result.late}`);
   return result;
 }
 
@@ -786,9 +860,9 @@ export async function encodePod(db: Db, actor: Row, id: number, input: Row) {
     if (!delivery) fail('status', 'This request has no dispatch record.');
     if (delivery.pod_encoded_at) fail('status', 'The POD is already encoded.');
     if (delivery.departed_at && actual < new Date(delivery.departed_at)) fail('actual_delivered_at', 'The actual delivery time must be on or after the departure.');
-    // A delivery cannot arrive on the day the dispatch was encoded: it needs the road, at least one night.
+    // The nearest branch is 2 days on the road.
     const dispatchDay = manilaDate(new Date(delivery.dispatched_at ?? delivery.departed_at ?? delivery.created_at));
-    if (manilaDate(actual) < addDays(dispatchDay, 1)) fail('actual_delivered_at', 'The actual delivery date must be at least a day after the dispatch date.');
+    if (manilaDate(actual) < addDays(dispatchDay, MIN_ROAD_DAYS)) fail('actual_delivered_at', `The actual delivery date must be at least ${MIN_ROAD_DAYS} days after the dispatch date.`);
     await updateRow(tx, 'deliveries', delivery.id, {
       recipient_name: receivedBy, actual_delivered_at: actual, delivered_at: actual, delivery_date: manilaDate(actual), pod_encoded_by_user_id: actor.id, pod_encoded_at: new Date(),
       pod_document_id: Number(input.document_id), delivered_by_user_id: actor.id, confirmed_by_party: 'logistics',
@@ -855,21 +929,46 @@ export async function resolveDiscrepancy(db: Db, actor: Row, id: number, input: 
   const saved = await db.tx(async (tx) => {
     const sr = await lockRequest(tx, id);
     requireStatus(sr, ['discrepancy_review'], 'Only a request in discrepancy review can be resolved.');
+    if (sr.investigation_asked_at && !sr.investigation_done_at) fail('action', 'Logistics is still investigating. Wait for its findings.');
+    if (action === 'logistics_investigation') {
+      if (sr.investigation_done_at) fail('action', 'Logistics already reported its findings. Choose Accept loss or Branch to re-request.');
+      // Not closed yet: Logistics reports what happened, then Admin decides.
+      await history(tx, sr, sr.status, 'investigation_asked', actor, remarks);
+      return setStatus(tx, sr, sr.status, { discrepancy_action: action, discrepancy_remarks: remarks, investigation_asked_at: new Date() });
+    }
     await history(tx, sr, 'completed_with_discrepancy', 'discrepancy_resolved', actor, remarks, { action });
     return setStatus(tx, sr, 'completed_with_discrepancy', {
       discrepancy_action: action, discrepancy_remarks: remarks, discrepancy_resolved_by_user_id: actor.id, discrepancy_resolved_at: new Date(), completed_at: new Date(),
     });
   });
+  if (action === 'logistics_investigation') {
+    await notify(db, ['logistics'], saved, 'supply_request_investigation', 'Findings needed', `${saved.request_number}: find out what happened to the damaged or short items. ${remarks}`);
+    return saved;
+  }
   const label = { accept_loss: 'Accept loss', logistics_investigation: 'For Logistics investigation', branch_rerequest: 'Branch to re-request' }[action];
   await notifyBranch(db, saved, 'supply_request_discrepancy_resolved', 'Discrepancy resolved', `${saved.request_number}: ${label}. ${remarks}`);
   await notify(db, ['logistics'], saved, 'supply_request_discrepancy_resolved', 'Discrepancy resolved', `${saved.request_number}: ${label}.`);
   return saved;
 }
 
-// ---- SLA: overdue (working days, Mon-Fri) ----
-export interface SlaContext { pendingDateAt?: unknown; pendingShortageAt?: unknown; etaAt?: unknown; pod?: boolean }
+/** Logistics answers a discrepancy sent for investigation; Admin then closes it. */
+export async function submitFindings(db: Db, actor: Row, id: number, input: Row) {
+  requireRole(actor, ['logistics']);
+  const findings = reasonOf(input.findings, 'findings', 'What you found');
+  const saved = await db.tx(async (tx) => {
+    const sr = await lockRequest(tx, id);
+    if (sr.status !== 'discrepancy_review' || !sr.investigation_asked_at || sr.investigation_done_at) fail('status', 'No investigation is waiting for this request.');
+    await history(tx, sr, sr.status, 'investigation_done', actor, findings);
+    return setStatus(tx, sr, sr.status, { investigation_findings: findings.slice(0, 2000), investigation_by_user_id: actor.id, investigation_done_at: new Date() });
+  });
+  await notify(db, ['admin'], saved, 'supply_request_investigation', 'Findings from Logistics', `${saved.request_number}: ${findings}`);
+  return saved;
+}
 
-/** Why a request is overdue, or null. Branch receipt is never overdue (a reminder is sent instead). */
+// ---- SLA: overdue (working days) ----
+export interface SlaContext { pendingDateAt?: unknown; pendingShortageAt?: unknown; etaAt?: unknown; pod?: boolean; podAt?: unknown; travelDays?: number | null }
+
+/** Why a request is overdue, or null. */
 export function overdueReason(sr: Row, ctx: SlaContext, today = manilaDate()): string | null {
   const day = (v: unknown) => (v ? manilaDate(new Date(v as string)) : null);
   const since = day(sr.status_changed_at ?? sr.updated_at ?? sr.created_at);
@@ -877,6 +976,16 @@ export function overdueReason(sr: Row, ctx: SlaContext, today = manilaDate()): s
   if (sr.status === 'waiting_logistics' && since && pastOneWorkingDay(since, today)) return 'No Logistics action after 1 working day.';
   const pendingAt = day(ctx.pendingDateAt) ?? day(ctx.pendingShortageAt);
   if (pendingAt && S.TO_SHIP.includes(sr.status) && pastOneWorkingDay(pendingAt, today)) return 'Admin has not answered the Logistics request after 1 working day.';
+  if (sr.status === 'returned' && since && today > addWorkingDays(nextWorkingDayOrSame(since), 2)) return 'The branch has not corrected it after 2 working days.';
+  // Not on the road yet: it must leave early enough to arrive on the confirmed date.
+  const due = String(sr.confirmed_delivery_date ?? sr.target_delivery_date ?? '').slice(0, 10);
+  if (['scheduled', 'preparing'].includes(sr.status) && due) {
+    const leaveBy = addDays(due, -(ctx.travelDays ?? MIN_ROAD_DAYS));
+    if (today > leaveBy) return `Not dispatched yet: it had to leave by ${dayText(leaveBy)} to arrive on ${dayText(due)}.`;
+  }
+  if (sr.status === 'discrepancy_review' && since && pastOneWorkingDay(since, today)) return sr.investigation_asked_at && !sr.investigation_done_at ? 'No findings from Logistics after 1 working day.' : 'The discrepancy has not been resolved after 1 working day.';
+  const podDay = day(ctx.podAt);
+  if (sr.status === 'delivered' && !sr.branch_received_at && podDay && today > addWorkingDays(nextWorkingDayOrSame(podDay), 2)) return 'The branch has not confirmed the receipt after 2 working days. Its stock is not updated yet.';
   if (sr.status === 'on_hold' && sr.expected_restock_date && String(sr.expected_restock_date).slice(0, 10) < today) return 'Past the expected restock date.';
   const eta = day(ctx.etaAt);
   if (sr.status === 'dispatched' && !ctx.pod && eta && today > addWorkingDays(nextWorkingDayOrSame(eta), 1)) return 'Past the ETA with no POD after 1 working day.';
@@ -887,12 +996,12 @@ export function overdueReason(sr: Row, ctx: SlaContext, today = manilaDate()): s
 export async function workflowState(db: Db, sr: Row): Promise<Row> {
   const pending = await pendingOf(db, sr.id);
   const [delivery] = await db.query(`select eta_at, pod_encoded_at from deliveries where supply_request_id = $1`, [sr.id]);
-  const ctx = { pod: Boolean(delivery?.pod_encoded_at), received: Boolean(sr.branch_received_at), pendingDate: Boolean(pending.date), pendingShortage: Boolean(pending.shortage) };
+  const ctx = { pod: Boolean(delivery?.pod_encoded_at), received: Boolean(sr.branch_received_at), pendingDate: Boolean(pending.date), pendingShortage: Boolean(pending.shortage), investigating: Boolean(sr.investigation_asked_at && !sr.investigation_done_at) };
   return {
     owners: S.ownersOf(sr.status, ctx),
     pending_date_change: pending.date, pending_shortage: pending.shortage,
     received: ctx.received, pod: ctx.pod,
-    overdue_reason: overdueReason(sr, { pendingDateAt: pending.date?.created_at, pendingShortageAt: pending.shortage?.created_at, etaAt: delivery?.eta_at, pod: ctx.pod }),
+    overdue_reason: overdueReason(sr, { pendingDateAt: pending.date?.created_at, pendingShortageAt: pending.shortage?.created_at, etaAt: delivery?.eta_at, pod: ctx.pod, podAt: delivery?.pod_encoded_at, travelDays: (await travelOf(db, sr.location_id)).days }),
   };
 }
 
@@ -909,7 +1018,8 @@ export async function reviewLines(db: Db, sr: Row): Promise<Row[]> {
   const [location] = await db.query(`select * from franchise_locations where id = $1`, [sr.location_id]);
   const availability = await availabilityOf(db, sr);
   const forecast = location ? await forecastFor(db, location, availability.map((l) => l.product_id)) : new Map();
-  const { lead_days } = await supplySettings(db);
+  // Until a new delivery can arrive: the preparation and the road.
+  const lead_days = (await supplySettings(db)).lead_days + (await travelOf(db, sr.location_id)).days;
   const materials = await db.query(
     `select m.*, (select to_jsonb(b) from profittrack_material_balances b where b.material_id = m.id limit 1) as balance
      from profittrack_materials m where m.location_id = $1 and m.is_active = true and m.warehouse_product_id = any($2::bigint[])`,

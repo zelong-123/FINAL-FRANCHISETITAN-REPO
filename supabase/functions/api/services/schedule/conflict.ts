@@ -53,7 +53,12 @@ export async function liveSessions(db: Db, from: Date, to: Date): Promise<Row[]>
     `select -n.id as id, true as held, s.activity_type, a.assigned_sales_user_id as handler_id, n.requested_start_at as start_at, n.requested_end_at as end_at, 'confirmed' as status,
        null as brand_id, null as brand, jsonb_build_object('id', u.id, 'full_name', u.full_name) as handler, '[]'::jsonb as active_participants
      from schedule_notices n join activity_schedules s on s.id = n.activity_schedule_id join applicants a on a.id = n.applicant_id left join users u on u.id = a.assigned_sales_user_id
-     where n.request_state = 'requested' and n.requested_session_id is null and n.hold_expires_at > now() and n.requested_start_at < $1 and n.requested_end_at > $2`,
+     where n.request_state = 'requested' and n.requested_session_id is null and n.hold_expires_at > now() and n.requested_start_at < $1 and n.requested_end_at > $2
+     union all
+     select -1000000000 - k.id, true, s.activity_type, coalesce(s.assigned_to_user_id, a.assigned_sales_user_id), k.start_at, k.end_at, 'confirmed',
+       null, null, jsonb_build_object('id', u.id, 'full_name', u.full_name), '[]'::jsonb
+     from schedule_changes k join activity_schedules s on s.id = k.activity_schedule_id join applicants a on a.id = s.applicant_id left join users u on u.id = coalesce(s.assigned_to_user_id, a.assigned_sales_user_id)
+     where k.state = 'waiting' and k.session_id is null and k.hold_expires_at > now() and k.start_at < $1 and k.end_at > $2`,
     [to, from],
   );
   return held.length ? [...sessions, ...held].sort((x, y) => new Date(x.start_at).getTime() - new Date(y.start_at).getTime()) : sessions;
@@ -61,7 +66,8 @@ export async function liveSessions(db: Db, from: Date, to: Date): Promise<Row[]>
 
 /** Seats of a session held for applicants who asked to move there. */
 export const heldSeats = async (db: Db, sessionId: number): Promise<number> => (await db.query(
-  `select count(*)::int as n from schedule_notices where requested_session_id = $1 and request_state = 'requested' and hold_expires_at > now()`, [sessionId]))[0].n;
+  `select ((select count(*) from schedule_notices where requested_session_id = $1 and request_state = 'requested' and hold_expires_at > now())
+     + (select count(*) from schedule_changes where session_id = $1 and state = 'waiting' and hold_expires_at > now()))::int as n`, [sessionId]))[0].n;
 
 const startOf = (s: Row) => new Date(s.start_at);
 const endOf = (s: Row) => new Date(s.end_at);

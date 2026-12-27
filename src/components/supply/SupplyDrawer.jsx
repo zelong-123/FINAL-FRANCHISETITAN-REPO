@@ -28,7 +28,7 @@ const ACTION_NAME = {
   fulfillment_partial_ship_now: 'Partial – Ship Now', backorder_created: 'Backorder created', resumed: 'Resumed', restock_date_updated: 'Restock date updated',
   schedule_accepted: 'Schedule accepted', date_change_requested: 'New date requested', date_change_approved: 'New date approved', date_change_rejected: 'New date rejected',
   shortage_reported: 'Shortage reported', preparing_started: 'Preparing started', dispatched: 'Dispatched', pod_encoded: 'POD encoded', receipt_confirmed: 'Receipt confirmed',
-  discrepancy_opened: 'Discrepancy review', discrepancy_resolved: 'Discrepancy resolved', completed: 'Completed', migrated: 'Moved to the new workflow',
+  discrepancy_opened: 'Discrepancy review', discrepancy_resolved: 'Discrepancy resolved', investigation_asked: 'Sent to Logistics to investigate', investigation_done: 'Findings from Logistics', completed: 'Completed', migrated: 'Moved to the new workflow',
 };
 const BRAND_LOGOS = [['kkopi', kkopiLogo], ['godo', godoLogo], ['dailydash', dailyDashLogo], ['lapasta', laPastaLogo]];
 /** Same brand-to-logo match the branch portal uses (name or code, ignoring punctuation and case). */
@@ -248,6 +248,9 @@ export default function SupplyDrawer({ requestId, role, onClose, onAction, onOpe
             )}
             {r.status === 'returned' && <Callout><b>Returned – waiting for branch:</b> {r.returned_reason}</Callout>}
             {r.status === 'on_hold' && <Callout><b>On hold</b> until the restock (expected {formatDate(r.expected_restock_date) || '—'}{r.restock_revision_count ? `, changed ${r.restock_revision_count}×` : ''}). {r.fulfillment_reason}</Callout>}
+            {r.restock_ready && <Callout tone="info"><b>Stock is back.</b> The warehouse can cover this request now.</Callout>}
+            {r.date_missed && !r.pending_date_change && <Callout tone="danger"><b>The delivery date can no longer be met.</b> The earliest delivery is {formatDate(r.earliest_delivery)}: {r.travel_days} days on the road to this branch.</Callout>}
+            {r.status === 'discrepancy_review' && r.investigation_asked_at && !r.investigation_done_at && <Callout><b>Logistics is investigating:</b> {r.discrepancy_remarks}</Callout>}
             {r.status === 'rejected' && <Callout tone="danger"><b>Rejected:</b> {r.rejected_reason || reasonOf('rejected')}</Callout>}
             {r.status === 'cancelled' && <Callout tone="danger"><b>Cancelled:</b> {r.cancelled_reason || reasonOf('cancelled')}</Callout>}
             {r.reservation_incomplete && ['scheduled', 'waiting_logistics', 'preparing'].includes(r.status) && <Callout><b>Reservation incomplete at migration.</b> Logistics: count the items and use Report shortage if they are short.</Callout>}
@@ -356,10 +359,11 @@ export default function SupplyDrawer({ requestId, role, onClose, onAction, onOpe
                   ['Driver', `${delivery.driver_name} · ${delivery.driver_contact}`],
                   ['Plate number', delivery.plate_number],
                   ['Departure', when(delivery.departed_at)],
-                  ['ETA', when(delivery.eta_at)],
+                  ['ETA', formatDate(delivery.eta_at)],
                   ['Actual delivery', delivery.actual_delivered_at ? when(delivery.actual_delivered_at) : 'POD not encoded yet'],
                   ['Received by', delivery.recipient_name || '—'],
                 ]} />
+                {delivery.late_reason && <Callout><b>Later than the confirmed date:</b> {delivery.late_reason}</Callout>}
                 {pod && (
                   <div className="mt-[10px] flex gap-[12px] items-center">
                     <Thumb requestId={r.id} doc={pod} label={`POD ${r.request_number}`} />
@@ -393,7 +397,8 @@ export default function SupplyDrawer({ requestId, role, onClose, onAction, onOpe
                   })}
                 </div>
                 <small className="block mt-[6px] text-muted text-[12px]">Confirmed by the branch {when(r.branch_received_at)}. Only the good quantity was added to the branch stock.</small>
-                {r.discrepancy_action && <Callout tone="info"><b>{DISCREPANCY_NAME[r.discrepancy_action]}:</b> {r.discrepancy_remarks}</Callout>}
+                {r.investigation_findings && <Callout tone="info"><b>Findings from Logistics:</b> {r.investigation_findings}</Callout>}
+                {r.discrepancy_action && r.status !== 'discrepancy_review' && <Callout tone="info"><b>{DISCREPANCY_NAME[r.discrepancy_action]}:</b> {r.discrepancy_remarks}</Callout>}
               </Section>
             )}
 

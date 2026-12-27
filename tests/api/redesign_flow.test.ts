@@ -298,7 +298,7 @@ test('settings: Admin publishes a new LOI version; documents already signed keep
   assert.equal(bySales.status, 403);
   const made = await call('POST', '/pipeline/settings/templates/loi', { token: admin, body: { body: 'To: Franchise Titan\n\nI, {applicant_name}, intend to apply for {brand} at {site_address}. Signed: {signature}' } });
   assert.equal(made.status, 200, JSON.stringify(made.json));
-  assert.equal(made.json.data.version, 2);
+  assert.equal(made.json.data.version, 3);
   const after = await q(`select template_id from signed_documents where applicant_id = $1 and kind = 'loi'`, [applicantId]);
   assert.deepEqual(after, before);
   const rules = await call('PUT', '/pipeline/settings/rules', { token: admin, body: { link_expiry_days: 5, otp_minutes: 10, otp_max_tries: 5, brands: [{ id: brand.id, min_floor_area_sqm: 4 }] } });

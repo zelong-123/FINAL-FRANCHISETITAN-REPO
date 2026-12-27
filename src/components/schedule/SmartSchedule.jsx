@@ -7,6 +7,8 @@ import {
   PICKER_WEEKDAYS, calendarWeeks, dayTitle, formWindow, joinConfirmText, liveActions, monthTitle, shiftMonth, slotLabel,
 } from '../../lib/smartSchedule';
 import { endTimeLabel, timeLabel } from '../../lib/scheduleRules';
+import { useAuth } from '../../context/AuthContext';
+import AgreedVia from './AgreedVia';
 
 /*
  * The Schedule activity modal's smart parts (both entry points: Activities & Schedules and the
@@ -216,13 +218,15 @@ export function SmartStartPicker({ availability, month, setMonth, form, onPick, 
 
 /** Confirmation, then the existing participant API; `onJoined` closes the modal with a toast. */
 function JoinConfirm({ row, applicantId, applicantName, onJoined, onCancel }) {
+  const isSales = useAuth().role === 'sales';
+  const [agreedVia, setAgreedVia] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const join = async () => {
     setBusy(true);
     setError('');
     try {
-      const response = await api.post(`/schedule-sessions/${row.id}/participants`, { applicant_id: Number(applicantId) });
+      const response = await api.post(`/schedule-sessions/${row.id}/participants`, { applicant_id: Number(applicantId), agreed_via: agreedVia || undefined });
       onJoined(response.message || 'Applicant added to the session.');
     } catch (failure) {
       setError(firstValidationMessage(failure));
@@ -232,10 +236,11 @@ function JoinConfirm({ row, applicantId, applicantName, onJoined, onCancel }) {
   return (
     <div className="grid gap-[8px] p-[10px] border border-accent rounded-[10px] [background:color-mix(in_srgb,_var(--accent)_8%,_transparent)]" role="alertdialog" aria-label="Join this session">
       <p className="m-0 text-[13px] text-text">{joinConfirmText(row, applicantName)}</p>
+      {isSales && <AgreedVia value={agreedVia} onChange={setAgreedVia} />}
       {error && <p className="m-0 text-danger text-[12.5px]" role="alert">{error}</p>}
       <div className="flex gap-2">
         <button type="button" className={smallButton} disabled={busy} onClick={onCancel}>Cancel</button>
-        <button type="button" className={`${smallButton} border-accent`} disabled={busy} onClick={join}>{busy ? 'Joining…' : 'Join'}</button>
+        <button type="button" className={`${smallButton} border-accent`} disabled={busy || (isSales && !agreedVia)} onClick={join}>{busy ? 'Joining…' : 'Join'}</button>
       </div>
     </div>
   );

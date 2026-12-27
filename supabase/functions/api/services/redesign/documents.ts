@@ -24,7 +24,7 @@ export async function fieldsFor(db: Db, a: Row, kind: string, version: number): 
   const home = String(form?.data?.sections?.contact?.home_address ?? '').trim();
   return {
     applicant_name: a.full_name,
-    applicant_city: [residence?.city, residence?.province].filter(Boolean).join(', ') || home || 'my city of residence',
+    applicant_city: [residence?.city, residence?.province].filter(Boolean).join(', ') || home || (kind === 'agreement' ? 'the address on the application form' : 'my city of residence'),
     brand: brand?.name ?? 'the chosen brand',
     site_address: formatLocation(a.site?.location) ?? 'the proposed site to be confirmed',
     signed_date: dateText(new Date()),
@@ -40,7 +40,7 @@ export async function preview(db: Db, a: Row, kind: 'loi' | 'agreement'): Promis
   const template = await activeTemplate(db, kind);
   const [{ v }] = await db.query(`select coalesce(max(version), 0) + 1 as v from signed_documents where applicant_id = $1 and kind = $2`, [a.id, kind]);
   const values = await fieldsFor(db, a, kind, Number(v));
-  return { kind, title: KIND_LABEL[kind], body: fill(template.body, values), template_id: template.id, version: Number(v), reference: values.reference, is_sample: template.is_sample };
+  return { kind, title: KIND_LABEL[kind], body: fill(template.body, values), template_id: template.id, version: Number(v), reference: values.reference, signer_name: a.full_name };
 }
 
 /** A drawn signature: a PNG data URL of reasonable size with real strokes. */

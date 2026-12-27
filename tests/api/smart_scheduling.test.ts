@@ -223,17 +223,17 @@ test('Sessions panel: Join this session allowed and refused with the reason', as
   const trainingPanel = (await call('GET', `/schedule-sessions/joinable?applicant_id=${who}&activity_type=training`, { token: sales })).json.data.sessions;
   assert.equal(trainingPanel.find((r: any) => r.id === trainingOther).reason, `This Training session is for ${brandB.name}; the applicant selected ${brandA.name}.`);
 
-  // Join via the existing participant API: official at once, audited.
-  const joined = await call('POST', `/schedule-sessions/${openId}/participants`, { token: sales, body: { applicant_id: who } });
+  // Join via the existing participant API: waits for Admin, audited.
+  const joined = await call('POST', `/schedule-sessions/${openId}/participants`, { token: sales, body: { applicant_id: who, agreed_via: 'Messenger' } });
   assert.equal(joined.status, 200, JSON.stringify(joined.json));
-  assert.equal(joined.json.data.status, 'confirmed');
+  assert.equal(joined.json.data.status, 'pending');
   assert.equal(joined.json.data.participant_count, 2);
-  assert.equal((await q(`select approval_status from activity_schedules where applicant_id = $1`, [who]))[0].approval_status, 'immediate');
+  assert.equal((await q(`select approval_status from activity_schedules where applicant_id = $1`, [who]))[0].approval_status, 'pending_admin');
   assert.equal((await q(`select count(*)::int n from audit_logs where action = 'schedule_session.participant_added' and auditable_id = $1`, [openId]))[0].n, 1);
   const again = (await call('GET', `/schedule-sessions/joinable?applicant_id=${who}&activity_type=orientation`, { token: sales })).json.data.sessions;
   assert.equal(again.find((r: any) => r.id === openId).reason, 'The applicant is already in this session.');
   // A refused join leaves the applicant out.
-  const refused = await call('POST', `/schedule-sessions/${full}/participants`, { token: sales, body: { applicant_id: await applicant() } });
+  const refused = await call('POST', `/schedule-sessions/${full}/participants`, { token: sales, body: { applicant_id: await applicant(), agreed_via: 'Messenger' } });
   assert.equal(refused.status, 422);
 });
 
@@ -245,8 +245,8 @@ test('Master Schedule form: an overlap of the same Sales user is refused, and Ad
   const evaluation = await evaluate(ot([who], start));
   assert.equal(evaluation.status, 'blocked');
   assert.deepEqual(evaluation.merge_targets.map((t: any) => t.session_id), [first.json.data.session.id]);
-  assert.equal((await call('POST', '/schedule-sessions', { token: sales, body: { ...ot([who], start), join_session_id: first.json.data.session.id } })).status, 403, 'Sales joins from the Sessions panel instead');
-  const joined = await call('POST', '/schedule-sessions', { token: admin, body: { ...ot([who], start), join_session_id: first.json.data.session.id } });
+  assert.equal((await call('POST', '/schedule-sessions', { token: sales, body: { ...ot([who], start), agreed_via: 'Call', join_session_id: first.json.data.session.id } })).status, 403, 'Sales joins from the Sessions panel instead');
+  const joined = await call('POST', '/schedule-sessions', { token: admin, body: { ...ot([who], start), agreed_via: 'Call', join_session_id: first.json.data.session.id } });
   assert.equal(joined.status, 201, JSON.stringify(joined.json));
   assert.equal(joined.json.data.joined_existing, true);
   assert.equal(joined.json.data.session.participant_count, 2);

@@ -36,6 +36,12 @@ if (!process.argv.includes('--empty') && !process.argv.includes('--quick') && !p
   console.log('Loading the full sample data (about two minutes)…');
   try { await seedLocalFull(pg, db, localFiles, () => linkSeedUsers(db, auth, password), (s) => console.log(`  ${s}`)); }
   catch (error) { console.error('Full sample data failed:', error.message); }
+  // Supply requests with today's dates, one for each step (supabase/seed/demo/freshSupply.ts).
+  const { freshSupply } = await import('../supabase/seed/demo/freshSupply.ts');
+  try {
+    const r = await db.tx((tx) => freshSupply(tx, localFiles));
+    console.log(`Fresh supply requests: ${Object.keys(r.made).length} made, ${r.closed} old ones closed.${r.skipped.length ? ` Left: ${r.skipped.join('; ')}` : ''}`);
+  } catch (error) { console.error('Fresh supply requests failed:', error.message); }
 }
 if (!process.argv.includes('--empty')) {
   const { seedRedesignDemo } = await import('../supabase/seed/redesignDemo.ts');

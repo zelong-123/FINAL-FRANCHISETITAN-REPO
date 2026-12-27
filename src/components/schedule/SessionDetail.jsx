@@ -11,7 +11,7 @@ import { STATUS_COLORS, activityLabel, formatSessionRange, participantDidNotAtte
  * Session details: participants, history and the actions the role may take.
  * Nothing happens without a click + confirmation; the backend re-checks every
  * rule. Removing the LAST participant never cancels the session by itself —
- * the user is asked: "Wala nang participant ang session na ito. I-cancel ba?"
+ * the user is asked: "This session has no participants left. Cancel it?"
  */
 export default function SessionDetail({ sessionId, can, onClose, onChanged, onEdit, onSetAgain }) {
   const [session, setSession] = useState(null);
@@ -183,7 +183,7 @@ export default function SessionDetail({ sessionId, can, onClose, onChanged, onEd
             <h4><FaUsers aria-hidden="true" className="text-muted" />Participants ({participants.length}){didNotAttendCount > 0 && (
               <em className="not-italic text-[10px] font-[700] whitespace-nowrap" style={{ color: '#ef4444' }}>{didNotAttendCount} did not attend</em>
             )}</h4>
-            {participants.length === 0 ? <p className="text-muted text-[12px]">Wala nang participant ang session na ito.</p> : (
+            {participants.length === 0 ? <p className="text-muted text-[12px]">This session has no participants left.</p> : (
               <ul className="grid gap-[6px] m-0 p-0 [list-style:none] [&_li]:flex [&_li]:flex-wrap [&_li]:items-center [&_li]:justify-between [&_li]:gap-2 [&_li]:p-[8px_10px] [&_li]:border [&_li]:border-line [&_li]:rounded-[9px] [&_li]:[background:var(--surface-subtle)] [&_li>div:first-child]:flex [&_li>div:first-child]:items-center [&_li>div:first-child]:gap-3 [&_small]:text-muted [&_small]:text-[11px]">
                 {participants.map((participant) => (
                   <li key={participant.id} onPointerDown={(event) => {
@@ -263,7 +263,7 @@ export default function SessionDetail({ sessionId, can, onClose, onChanged, onEd
             cancel: 'Cancel this session?',
             remove: 'Remove participant?',
             merge: `Merge ${participants.length} applicant(s) into this session?`,
-            empty: 'Wala nang participant ang session na ito. I-cancel ba?',
+            empty: 'This session has no participants left. Cancel it?',
           }[confirm.kind]}
           size="small"
           onClose={() => setConfirm(null)}
@@ -284,7 +284,7 @@ export default function SessionDetail({ sessionId, can, onClose, onChanged, onEd
                   <button type="button" className="ghost-button later:min-h-[38px] inline-flex items-center justify-center later:gap-[7px] later:p-[0_14px] border later:border-line-strong later:rounded-[10px] later:text-text-secondary later:[background:transparent] later:text-[13px] later:font-[650] later:[transition:color_.16s_ease,_background_.16s_ease,_border-color_.16s_ease] later:[&:hover:not(:disabled)]:text-text later:[&:hover:not(:disabled)]:border-accent later:[&:hover:not(:disabled)]:[background:var(--hover)] focus-visible:[outline:2px_solid_var(--accent)] focus-visible:[outline-offset:2px] [.branch-production-line_&]:min-h-[40px]" onClick={() => setConfirm(null)}>Back</button>
                   <button type="button" disabled={busy || (confirm.kind === 'merge' && mergePick.length === 0)} className={confirm.kind === 'confirm' || confirm.kind === 'merge' ? 'primary-button [-webkit-tap-highlight-color:transparent] min-h-[42px] inline-flex items-center justify-center gap-2 p-[0_16px] border border-transparent rounded-[12px] text-[#fff] [background:linear-gradient(135deg,_var(--accent),_var(--accent-2))] [box-shadow:0_12px_28px_color-mix(in_srgb,_var(--accent)_20%,_transparent)] text-[12px] font-[760] tracking-[.01em] [transition:transform_.18s_ease,_box-shadow_.18s_ease,_filter_.18s_ease] [&:hover:not(:disabled)]:[transform:translateY(-2px)] [&:hover:not(:disabled)]:[box-shadow:0_17px_34px_color-mix(in_srgb,_var(--accent)_27%,_transparent)] [&:hover:not(:disabled)]:[filter:saturate(1.08)] later:[&:active:not(:disabled)]:[transform:translateY(0)]' : 'danger-button [-webkit-tap-highlight-color:transparent] min-h-[42px] inline-flex items-center justify-center gap-2 p-[0_16px] border border-transparent rounded-[12px] text-[#fff] text-[12px] font-[760] tracking-[.01em] [transition:transform_.18s_ease,_box-shadow_.18s_ease,_filter_.18s_ease] later:[background:linear-gradient(135deg,_#ef596b,_#c9374a)] later:[box-shadow:0_12px_28px_color-mix(in_srgb,_var(--danger)_21%,_transparent)]'} disabled={busy}
                     onClick={() => {
-                      if (confirm.kind === 'confirm') void run(() => api.post(`/schedule-sessions/${session.id}/confirm`, {}), 'Session confirmed.');
+                      if (confirm.kind === 'confirm') void run(() => api.post(`/schedule-sessions/${session.id}/confirm`, {}), 'Session approved. The applicants are told by email.');
                       if (confirm.kind === 'cancel') void run(() => api.post(`/schedule-sessions/${session.id}/cancel`, { remarks: remarks || null }), 'Session cancelled.');
                       if (confirm.kind === 'remove') void removeParticipant(confirm.participant);
                       if (confirm.kind === 'merge') {
@@ -295,7 +295,7 @@ export default function SessionDetail({ sessionId, can, onClose, onChanged, onEd
                         );
                       }
                     }}>
-                    {{ confirm: 'Confirm', cancel: 'Cancel session', remove: 'Remove', merge: 'Merge' }[confirm.kind]}
+                    {{ confirm: 'Approve', cancel: 'Cancel session', remove: 'Remove', merge: 'Merge' }[confirm.kind]}
                   </button>
                 </>
               )}

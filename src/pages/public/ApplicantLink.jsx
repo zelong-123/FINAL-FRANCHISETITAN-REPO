@@ -1,6 +1,7 @@
 // What the applicant sees on the Applicant link (no account): a code emailed to them, then only the
 // current stage's tasks — the application form and valid ID (stage 3), the LOI (stage 4) or the franchise
 // agreement (stage 5), or the proof of payment (its own link). Works on phone and computer. Canvas: "Applicant link".
+import FormalDocument, { DownloadPdf } from '../../components/redesign/FormalDocument';
 import React, { useCallback, useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { PublicShell } from './InquireForm';
@@ -125,17 +126,16 @@ function SignDocument({ kind, call, back }) {
   };
   const title = kind === 'loi' ? 'Letter of Intent' : 'Franchise agreement';
   return (
-    <div className={`${box} relative`}>
+    <div className={`${box} !max-w-[860px] relative`}>
       <button type="button" className="self-start bg-transparent border-0 text-[#4f46e5] text-[13px] font-semibold cursor-pointer p-0" onClick={back}>← Back</button>
       <h1 className="m-0 text-[22px] font-extrabold">{title}</h1>
-      {doc?.is_sample && <span className="text-[12px] text-[#92400e] bg-[#fef3c7] rounded-[8px] px-3 py-2">Sample template prepared for the system. The franchisor's own agreement replaces it.</span>}
       <Err e={error} />
-      <pre className="m-0 whitespace-pre-wrap font-[Georgia,serif] text-[14.5px] leading-[1.6] bg-[#fafbff] border border-[#e1e4ee] rounded-[12px] p-4 max-h-[52vh] overflow-y-auto">{doc?.body ?? 'Loading…'}</pre>
+      {doc ? <div className="max-h-[70vh] overflow-y-auto rounded-[12px] bg-[#eef0f6] p-2 sm:p-4"><FormalDocument doc={doc} /></div> : <span className="text-[14px] text-[#5b6278]">Loading…</span>}
       {doc?.signed ? (
         <div className="flex flex-col gap-2 rounded-[12px] border border-[#bbf7d0] bg-[#f0fdf4] p-3">
           <b className="text-[14px] text-[#15803d]">Signed {new Date(doc.signed_at).toLocaleString('en-PH')}</b>
-          {doc.signature_png && <img src={doc.signature_png} alt="Your signature" className="max-h-[80px] self-start" />}
           <span className="text-[12px] text-[#5b6278]">Reference {doc.reference}. This copy is locked; a change would make a new version.</span>
+          <DownloadPdf doc={doc} className={`${ghost} self-start`}>Download a copy</DownloadPdf>
         </div>
       ) : (
         <>

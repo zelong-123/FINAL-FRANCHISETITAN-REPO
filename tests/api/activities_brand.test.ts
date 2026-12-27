@@ -82,7 +82,7 @@ test('No Show needs a reason, frees the slot, and Set Again reschedules the same
   assert.equal((await q(`select attendance_status from schedule_session_participants where activity_schedule_id = $1`, [activity]))[0].attendance_status, 'no_show');
   assert.equal((await call('PATCH', `/applicants/${id}/milestones`, { token: admin, body: { milestones: { orientation_attended: true } } })).status, 422, 'a No Show cannot be marked Attended');
 
-  const again = await call('POST', `/applicants/${id}/activities/set-again`, { token: sales, body: { starts_at: nextSlot(), duration_minutes: 60 } });
+  const again = await call('POST', `/applicants/${id}/activities/set-again`, { token: sales, body: { starts_at: nextSlot(), duration_minutes: 60, agreed_via: 'Viber' } });
   assert.equal(again.status, 201, JSON.stringify(again.json));
   assert.equal(again.json.data.activity_type, 'orientation');
   const [log] = await events(id, 'activity_no_show');

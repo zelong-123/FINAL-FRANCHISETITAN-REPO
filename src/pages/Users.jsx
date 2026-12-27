@@ -195,11 +195,11 @@ export default function Users() {
 
   const createUser = (event) => { event.preventDefault(); void sendInvite(false); };
 
-  const resend = async (user) => {
+  const resend = async (user, action = 'resend-invite') => {
     setActionError('');
     setSuccess('');
     try {
-      const response = await api.post(`/users/${user.id}/resend-invite`);
+      const response = await api.post(`/users/${user.id}/${action}`);
       setSuccess(response.message || `Invite email sent to ${user.email}.`);
       await remote.reload();
     } catch (error) {
@@ -258,6 +258,7 @@ export default function Users() {
   const onUpdate = (user, action) => {
     if (action === 'archive') openArchive(user);
     else if (action === 'resend') void resend(user);
+    else if (action === 'reset') void resend(user, 'send-password-reset');
     else if (action === 'cancel') { setActionError(''); setSuccess(''); setCancelTarget(user); }
   };
 
@@ -350,7 +351,10 @@ export default function Users() {
                                 <option value="cancel">Cancel invite</option>
                               </>
                             ) : (
-                              <option value="archive">Archive (suspend)</option>
+                              <>
+                                {user.account_status === 'active' && <option value="reset">Send password reset</option>}
+                                <option value="archive">Archive (suspend)</option>
+                              </>
                             )}
                           </select>
                         )}
