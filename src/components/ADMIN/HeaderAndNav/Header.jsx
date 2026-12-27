@@ -24,6 +24,8 @@ import FollowUpsTab from './FollowUpsTab';
 import { useAuth } from '../../../context/AuthContext';
 import { useChat } from '../../../context/ChatContext';
 import { initialsOf } from '../../../lib/initials';
+import { SkeletonShape } from '../../SkeletonView';
+import { NOTIFICATIONS } from '../../../lib/skeletonSamples';
 
 function initials(name = 'User') {
   return initialsOf(name);
@@ -357,12 +359,11 @@ export default function Header({ onMenu, mobileOpen }) {
                 />
               ) : (<>
               {error && <p className="m-0 p-[24px_16px] text-[10px] text-center later:text-danger-text [background:color-mix(in_srgb,_var(--danger)_6%,_transparent)]">{error}</p>}
-              {notificationLoading && notifications.length === 0 ? (
-                <div className="m-0 p-[24px_16px] text-muted text-[10px] text-center [&_.spinner]:w-[16px] [&_.spinner]:h-[16px] [&_.spinner]:mr-2 [&_.spinner]:[vertical-align:middle]"><span className="spinner w-[20px] h-[20px] inline-block flex-[0_0_auto] border-[2px] border-[color:color-mix(in_srgb,_var(--muted)_25%,_transparent)] border-t-accent rounded-[50%] [animation:spin_.8s_linear_infinite]" /> Loading updates…</div>
-              ) : notifications.length === 0 ? (
+              <SkeletonShape when={notificationLoading && notifications.length === 0} label="Loading updates">
+              {!notificationLoading && notifications.length === 0 ? (
                 <p className="m-0 p-[26px_18px] text-muted text-[14px] text-center">No notifications yet.</p>
-              ) : notifications.map((item) => (
-                <button
+              ) : (notifications.length ? notifications : NOTIFICATIONS).map((item) => (
+                <button data-sk-open=""
                   type="button"
                   className={`notification-item relative w-full grid grid-cols-[8px_minmax(0,_1fr)] gap-[12px] p-[15px_18px] border-0 border-b border-b-line text-text [background:transparent] text-left [transition:background_.18s_ease] hover:[background:var(--hover)] later:[&.unread]:[background:color-mix(in_srgb,_var(--accent)_6%,_transparent)] [&.unread:hover]:[background:color-mix(in_srgb,_var(--accent)_10%,_transparent)] [&>span:last-child]:min-w-0 [&_strong]:block [&_strong]:overflow-hidden later-2:[&_strong]:text-[15px] later:[&_strong]:font-[750] [&_strong]:text-ellipsis [&_strong]:whitespace-nowrap [&_p]:[display:-webkit-box] [&_p]:overflow-hidden [&_p]:m-[5px_0_7px] [&_p]:text-text-secondary [&_p]:text-[14px] [&_p]:leading-[1.5] [&_p]:[-webkit-box-orient:vertical] [&_p]:[-webkit-line-clamp:2] [&_small]:text-muted [&_small]:text-[12px] ${item.read_at ? '' : ' unread'}`}
                   key={item.id}
@@ -385,6 +386,7 @@ export default function Header({ onMenu, mobileOpen }) {
                   </span>
                 </button>
               ))}
+              </SkeletonShape>
               </>)}
             </section>
           )}

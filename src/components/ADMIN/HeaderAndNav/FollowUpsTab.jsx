@@ -2,6 +2,8 @@ import React from 'react';
 import { FaCircleCheck } from 'react-icons/fa6';
 import { formatDate, manilaDateTimeLabel } from '../../../lib/format';
 import { FollowUpChip } from '../../applicants/FollowUp';
+import { SkeletonShape } from '../../SkeletonView';
+import { FOLLOW_UPS } from '../../../lib/skeletonSamples';
 
 // The bell's Follow-ups tab (replaces the Sales dashboard's "Needs attention").
 //   Sales: their Overdue / Stalled / On hold applicants with Log follow-up.
@@ -13,10 +15,11 @@ const ROW_BUTTON = 'min-h-[34px] inline-flex items-center justify-center p-[0_12
 
 export default function FollowUpsTab({ role, items, notes = [], loading, error, onOpen, onOpenNote, onAction }) {
   const isAdmin = role === 'admin';
-  if (loading && !items) return <p className="m-0 p-[24px_18px] text-muted text-[14px] text-center">Loading follow-ups…</p>;
+  const waiting = loading && !items;
   if (error && !items) return <p className="m-0 p-[24px_18px] text-danger-text text-[14px] text-center">{error}</p>;
-  const rows = items || [];
+  const rows = waiting ? FOLLOW_UPS : items || [];
   return (
+    <SkeletonShape when={waiting} label="Loading follow-ups">
     <div className="readable-list">
       {!rows.length ? (
         <div className="flex items-center justify-center gap-[10px] p-[26px_18px] text-[14px] text-text-secondary">
@@ -82,5 +85,6 @@ export default function FollowUpsTab({ role, items, notes = [], loading, error, 
         </>
       )}
     </div>
+    </SkeletonShape>
   );
 }

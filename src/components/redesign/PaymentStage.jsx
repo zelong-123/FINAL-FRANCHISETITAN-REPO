@@ -7,7 +7,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { FaCircleInfo, FaFileLines, FaPen, FaPlus, FaReceipt, FaTrash } from 'react-icons/fa6';
 import { api, fetchBlob, firstValidationMessage } from '../../lib/api';
-import { LoadingState, Notice } from '../ApiUi';
+import { Notice } from '../ApiUi';
 import { Button, Card, Chip, SectionTitle, fmtDate, fmtDateTime } from './ui';
 
 const STATUS_STYLE = {
@@ -42,7 +42,16 @@ export default function PaymentStage({ applicantId, active, onChanged }) {
     try { const r = await promise; setRecord(r.data?.payment_record ?? r.data); setMsg(r.message ?? done); onChanged?.(); return true; } catch (e) { setMsg(firstValidationMessage(e)); return false; }
   };
   if (error && !record) return <Notice type="error">{error}</Notice>;
-  if (!record) return <LoadingState label="Loading the payments…" />;
+  if (!record) {
+    return (
+      <div role="status" aria-label="Loading the payments" className="flex flex-col gap-[14px]">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-[10px]">
+          {[0, 1, 2].map((i) => <span key={i} className="p-[14px_16px] rounded-[8px] border border-line bg-panel flex flex-col gap-[10px]"><span className="sk-fill h-[11px] w-[70px]" /><span className="sk-fill h-[20px] w-[110px]" /><span className="sk-fill h-[11px] w-[150px]" /></span>)}
+        </div>
+        <span className="p-[16px] rounded-[8px] border border-line bg-panel flex flex-col gap-[18px]"><span className="sk-fill h-[14px] w-[150px]" />{[0, 1, 2].map((i) => <span key={i} className="sk-fill h-[13px] w-[75%]" />)}</span>
+      </div>
+    );
+  }
 
   const total = record.required_count;
   const verified = record.verified_count;

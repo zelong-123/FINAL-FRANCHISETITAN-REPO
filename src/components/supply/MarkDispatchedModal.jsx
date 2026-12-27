@@ -3,7 +3,9 @@ import { FaCircleInfo } from 'react-icons/fa6';
 import { api, ApiError, firstValidationMessage } from '../../lib/api';
 import { printDeliveryReceipt } from '../../lib/deliveryReceipt';
 import useRemote from '../../lib/useRemote';
-import { EmptyState, Modal, Notice } from '../ApiUi';
+import { Modal, Notice } from '../ApiUi';
+import { SkeletonShape } from '../SkeletonView';
+import { SUPPLY_REQUEST } from '../../lib/skeletonSamples';
 import { Callout, Section } from './supplyUi';
 import { BTN_GHOST, BTN_PRIMARY, BTN_SMALL, INPUT, LABEL, qty } from './supplyStyles';
 import SchedulePicker from './SchedulePicker';
@@ -59,7 +61,8 @@ export default function MarkDispatchedModal({ requestId, onClose, onDispatched }
   const todayDay = nowLocal().slice(0, 10);
   const departureDay = form.departed_at.slice(0, 10);
   const remote = useRemote(async () => (await api.get(`/supply-requests/${requestId}`)).data, [requestId]);
-  const request = remote.data;
+  const waiting = !remote.data && !remote.error;
+  const request = remote.data ?? (waiting ? SUPPLY_REQUEST : null);
   // ETA: the travel days of the branch's zone after the departure. Until one is picked, the confirmed date when it can be met.
   const travelDays = Number(request?.travel_days ?? 2);
   const etaMinDay = addDays(departureDay || todayDay, travelDays);
@@ -108,13 +111,13 @@ export default function MarkDispatchedModal({ requestId, onClose, onDispatched }
   ) : request ? (
     <>
       <button type="button" className={`${BTN_GHOST} ${footerButton}`} onClick={onClose} disabled={saving}>Back</button>
-      <button type="button" className={`${BTN_PRIMARY} ${footerButton}`} onClick={confirm} disabled={saving || !complete}>{saving ? 'Dispatching…' : 'Confirm dispatch'}</button>
+      <button type="button" className={`${BTN_PRIMARY} ${footerButton}`} onClick={confirm} disabled={saving || waiting || !complete}>{saving ? 'Dispatching…' : 'Confirm dispatch'}</button>
     </>
   ) : null;
   const title = (
     <span className="flex flex-wrap items-baseline gap-x-[10px] gap-y-[2px]">
-      <span className="text-text text-[19px] font-[750] tracking-[-.01em]">{request ? 'Dispatch' : 'Dispatch request'}</span>
-      {request && <span className="text-muted text-[12px] font-[500] [font-family:ui-monospace,monospace]">{request.request_number}</span>}
+      <span className="text-text text-[19px] font-[750] tracking-[-.01em]">{request && !waiting ? 'Dispatch' : 'Dispatch request'}</span>
+      {request && !waiting && <span className="text-muted text-[12px] font-[500] [font-family:ui-monospace,monospace]">{request.request_number}</span>}
     </span>
   );
 
@@ -122,7 +125,6 @@ export default function MarkDispatchedModal({ requestId, onClose, onDispatched }
     <Modal title={title} onClose={done ? () => onDispatched(done) : onClose} footer={footer} size="dispatch">
       {remote.error && <Notice type="error">{remote.error}</Notice>}
       <Notice type="error">{error}</Notice>
-      {!request && !remote.error && <EmptyState label="Loading request…" />}
       {done && (
         <>
           <Notice type="success">{done.request_number} is on the way. The warehouse stock was deducted and the branch was notified.</Notice>
@@ -131,7 +133,7 @@ export default function MarkDispatchedModal({ requestId, onClose, onDispatched }
         </>
       )}
       {request && !done && (
-        <>
+        <SkeletonShape when={waiting} label="Loading the request">
           <Section title="Driver and vehicle">
             <div className="grid grid-cols-[1.2fr_1fr_1fr] gap-[12px] max-[680px]:grid-cols-1">
               {FIELDS.filter((f) => f.group === 'driver').map((field) => (
@@ -213,7 +215,7 @@ export default function MarkDispatchedModal({ requestId, onClose, onDispatched }
               <span>The prepared quantity must equal the endorsed one. If something is short, close this and use Report shortage.</span>
             </p>
           </Section>
-        </>
+        </SkeletonShape>
       )}
     </Modal>
   );

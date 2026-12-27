@@ -3,6 +3,8 @@ import { createPortal } from 'react-dom';
 import { FaBell, FaClock, FaPause, FaTriangleExclamation, FaXmark } from 'react-icons/fa6';
 import { api, firstValidationMessage } from '../../lib/api';
 import { manilaDateTimeLabel } from '../../lib/format';
+import { SkeletonShape } from '../SkeletonView';
+import { REMINDER } from '../../lib/skeletonSamples';
 import {
   FOLLOW_UP_REASONS, followUpChip, followUpFormErrors, holdFormErrors, manilaDayOffset, manilaToday, reasonLabel,
 } from '../../lib/followUpState';
@@ -179,9 +181,11 @@ function Summary({ applicant, followUp, role = 'admin' }) {
 }
 
 function SendReminderDialog({ applicantId, onClose, onDone }) {
-  const [draft, setDraft] = useState(null);
+  const [loaded, setDraft] = useState(null);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
+  const waiting = !loaded && !error;
+  const draft = loaded ?? (waiting ? REMINDER : null);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     let alive = true;
@@ -191,7 +195,7 @@ function SendReminderDialog({ applicantId, onClose, onDone }) {
     return () => { alive = false; };
   }, [applicantId]);
   const nextAt = draft?.follow_up?.next_reminder_at;
-  const tooShort = message.trim().length < 5;
+  const tooShort = !waiting && message.trim().length < 5;
   const send = async () => {
     setBusy(true);
     setError('');
@@ -210,13 +214,13 @@ function SendReminderDialog({ applicantId, onClose, onDone }) {
       footer={(
         <>
           <button type="button" className={DIALOG_SECONDARY} onClick={onClose} disabled={busy}>Cancel</button>
-          <button type="button" className={PRIMARY} disabled={busy || !draft || Boolean(nextAt) || tooShort} onClick={send} title={nextAt ? `Next reminder available at ${manilaDateTimeLabel(nextAt)}` : undefined}>
+          <button type="button" className={PRIMARY} disabled={busy || !loaded || Boolean(nextAt) || tooShort} onClick={send} title={nextAt ? `Next reminder available at ${manilaDateTimeLabel(nextAt)}` : undefined}>
             <FaBell aria-hidden="true" />{busy ? 'Sending…' : 'Send reminder'}
           </button>
         </>
       )}
     >
-      {!draft && !error && <p className="m-0 text-muted">Loading…</p>}
+      <SkeletonShape when={waiting} label="Loading the reminder" className="grid gap-[12px]">
       {draft && <Summary applicant={draft.applicant} followUp={draft.follow_up} />}
       {draft && (
         <p className="m-0 text-[13px]">
@@ -231,6 +235,7 @@ function SendReminderDialog({ applicantId, onClose, onDone }) {
           {tooShort && <FieldError>Write a message of at least 5 characters.</FieldError>}
         </label>
       )}
+      </SkeletonShape>
       <ErrorBox>{error}</ErrorBox>
     </FollowUpDialog>
   );

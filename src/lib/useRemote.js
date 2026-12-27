@@ -5,6 +5,9 @@ export default function useRemote(loader, dependencies = []) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  // Which inputs the data on screen was loaded for: `stale` while another page, filter or brand is loading.
+  const inputs = JSON.stringify(dependencies);
+  const [loadedFor, setLoadedFor] = useState(null);
   const requestId = useRef(0);
   const mounted = useRef(true);
 
@@ -19,7 +22,7 @@ export default function useRemote(loader, dependencies = []) {
     }
     try {
       const result = await loader();
-      if (mounted.current && currentRequest === requestId.current) setData(result);
+      if (mounted.current && currentRequest === requestId.current) { setData(result); setLoadedFor(inputs); }
       return result;
     } catch (requestError) {
       if (mounted.current && currentRequest === requestId.current) setError(firstValidationMessage(requestError));
@@ -35,5 +38,5 @@ export default function useRemote(loader, dependencies = []) {
     void reload();
   }, [reload]);
 
-  return { data, setData, loading, error, setError, reload };
+  return { data, setData, stale: loadedFor !== null && loadedFor !== inputs && !error, loading, error, setError, reload };
 }

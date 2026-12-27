@@ -1,6 +1,7 @@
 // The page behind "Request another schedule" in the schedule email (no account): the applicant's official
 // schedule and three schedules that are free right now. One request per schedule; the current one stays
 // official until the Sales contact approves.
+import { BoxSkeleton } from '../../components/redesign/PaperSkeleton';
 import React, { useCallback, useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { PublicShell } from './InquireForm';
@@ -33,7 +34,7 @@ export default function MySchedule() {
   };
 
   if (fatal) return <PublicShell><div className={box}><h1 className="m-0 text-[20px] font-extrabold">This link cannot be opened</h1><p className="m-0 text-[14px] text-[#5b6278]">{fatal}</p></div></PublicShell>;
-  if (!data) return <PublicShell><div className={box}>Loading…</div></PublicShell>;
+  if (!data) return <PublicShell><div className={box}><BoxSkeleton /></div></PublicShell>;
   const req = data.request;
   const waiting = data.current && req?.state === 'requested';
   const contact = data.sales?.name ? `${data.sales.name}${data.sales.phone ? `, ${data.sales.phone}` : ''}` : 'your Sales contact';

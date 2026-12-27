@@ -10,6 +10,7 @@ import FormalDocument, { DownloadPdf } from '../components/redesign/FormalDocume
 import { api, fetchBlob, firstValidationMessage } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { Notice } from '../components/ApiUi';
+import PaperSkeleton from '../components/redesign/PaperSkeleton';
 import { SkeletonShape } from '../components/SkeletonView';
 import { useSkeleton } from '../lib/skeletonContext';
 import { sampleRecord } from '../lib/skeletonSamples';
@@ -330,7 +331,7 @@ function SiteThumb({ applicantId, documentId, alt }) {
       .then((blob) => { if (!gone) { made = URL.createObjectURL(blob); setUrl(made); } }).catch(() => {});
     return () => { gone = true; if (made) URL.revokeObjectURL(made); };
   }, [applicantId, documentId, waiting]);
-  return url ? <img src={url} alt={alt} className="absolute inset-0 w-full h-full object-cover" /> : <span className="absolute inset-0 grid place-items-center text-muted text-[12px]">Loading…</span>;
+  return url ? <img src={url} alt={alt} className="absolute inset-0 w-full h-full object-cover" /> : <span role="status" aria-label="Loading the photo" className="sk-fill absolute! inset-0 rounded-none!" />;
 }
 
 /** Full view of one site photo, centred on the window. Opening it counts as "opened" (Admin review). */
@@ -354,7 +355,7 @@ function PhotoViewer({ applicantId, slot, photo, onClose }) {
         </span>
         {error ? <span className="text-[#fca5a5] text-[13px]">{error}</span>
           : url ? <img src={url} alt={slot.label} className="max-h-[80vh] max-w-full rounded-[8px] object-contain" />
-            : <span className="text-white/70 text-[13px] p-10">Loading…</span>}
+            : <span role="status" aria-label="Loading the photo" className="sk-fill w-[min(900px,88vw)] h-[min(70vh,600px)] [--text:#fff]" />}
       </figure>
     </div>, document.body,
   );
@@ -633,7 +634,8 @@ function SignedViewer({ applicantId, doc, onClose }) {
     // On document.body (portal): centred on the whole window, above the side menu and header.
     createPortal(<div className="fixed inset-0 z-[200] bg-black/60 grid place-items-center p-4" role="dialog" aria-modal="true" aria-label={full?.title ?? 'Signed document'} onClick={onClose}>
       <div className="w-full max-w-[820px] max-h-[92vh] overflow-y-auto bg-[#eef0f6] text-[#161a2b] rounded-[8px] p-5 flex flex-col gap-4" onClick={(e) => e.stopPropagation()}>
-        <div className="flex justify-between items-center gap-2"><b className="text-[17px]">{full?.title ?? 'Loading…'} · v{doc.version}</b><button type="button" className="border-0 bg-transparent text-[24px] leading-none text-[#161a2b]! cursor-pointer" aria-label="Close" onClick={onClose}>×</button></div>
+        <div className="flex justify-between items-center gap-2"><b className="text-[17px]">{full?.title ?? { loi: 'Letter of Intent', application: 'Application form', agreement: 'Franchise agreement' }[doc.kind]} · v{doc.version}</b><button type="button" className="border-0 bg-transparent text-[24px] leading-none text-[#161a2b]! cursor-pointer" aria-label="Close" onClick={onClose}>×</button></div>
+        {!full && <PaperSkeleton />}
         {full && (
           <>
             <FormalDocument doc={full} />

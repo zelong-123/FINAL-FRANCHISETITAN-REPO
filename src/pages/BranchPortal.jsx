@@ -9,7 +9,7 @@ import kkopiLogo from '../assets/kkopi_new.png';
 import godoLogo from '../assets/godo_new.png';
 import dailyDashLogo from '../assets/dailydash_new.png';
 import laPastaLogo from '../assets/lapasta_new.png';
-import { EmptyState, LoadingState, Notice } from '../components/ApiUi';
+import { EmptyState, Notice } from '../components/ApiUi';
 import BranchDashboardPanel from '../components/branch/BranchDashboardPanel';
 import BranchRawMaterialsPanel from '../components/branch/BranchRawMaterialsPanel';
 import BranchProductsPanel from '../components/branch/BranchProductsPanel';
@@ -128,7 +128,7 @@ function BranchPortal({ preview = false }) {
           <small>{ownerName}</small>
           {preview && <span className="inline-block mt-2 text-muted text-[11px] font-[700]">Admin read-only preview</span>}
         </div>
-        {workspace && (
+        {(workspace || loading) && (
           <nav className="flex-[1_0_auto] m-0 p-[18px_14px] [&_button]:relative [&_button]:w-full [&_button]:min-h-[54px] [&_button]:flex [&_button]:items-center [&_button]:gap-3 [&_button]:p-[7px_12px] later-2:[&_button]:border later-2:[&_button]:border-transparent later-2:[&_button]:rounded-[14px] [&_button]:text-text-secondary [&_button]:[background:transparent] later-2:[&_button]:text-[14px] later-2:[&_button]:font-[700] [&_button]:text-left [&_button]:[transition:transform_.18s_ease,_color_.18s_ease,_border-color_.18s_ease,_background_.18s_ease] [&_button:hover]:text-text [&_button:hover]:[background:var(--hover)] [&_button:hover]:[transform:translateX(2px)] [&_button>svg]:w-[38px] [&_button>svg]:h-[38px] [&_button>svg]:flex-[0_0_auto] [&_button>svg]:p-[11px] [&_button>svg]:rounded-[12px] [&_button>svg]:text-text-secondary [&_button>svg]:[background:var(--surface-subtle)] [&_button.active]:text-text [&_button.active]:border-[color:color-mix(in_srgb,_var(--branch-accent)_23%,_var(--border))] later:[&_button.active]:[background:linear-gradient(120deg,_color-mix(in_srgb,_var(--branch-accent)_13%,_transparent),_color-mix(in_srgb,_var(--branch-accent)_4%,_transparent))] [&_button.active]:[box-shadow:inset_3px_0_var(--branch-accent),_inset_0_1px_0_color-mix(in_srgb,_#fff_4%,_transparent)] [&_button.active>svg]:text-[#fff] [&_button.active>svg]:[background:linear-gradient(135deg,_var(--branch-accent),_color-mix(in_srgb,_var(--branch-accent)_72%,_#6d58ff))] [&_button.active>svg]:[box-shadow:0_6px_15px_color-mix(in_srgb,_var(--branch-accent)_22%,_transparent)] max-[761px]:flex max-[761px]:gap-2 max-[761px]:overflow-x-auto max-[761px]:later:p-[10px_16px] max-[761px]:border-b max-[761px]:border-b-line max-[761px]:later:[&_button]:w-auto max-[761px]:[&_button]:flex-[0_0_auto] max-[761px]:[&_button]:whitespace-nowrap" aria-label="Branch portal modules">
             {navGroups.map((group, index) => (
               <div className="grid gap-2 max-[761px]:later:flex" key={group[0][0]}>
@@ -173,7 +173,7 @@ function BranchPortal({ preview = false }) {
 
         <main className={`flex-1 min-w-0 max-[761px]:later:p-4 ${view === 'supply' ? 'p-[10px_12px]' : 'p-[22px_28px]'}`}>
           <Notice type="error">{error}</Notice>
-          {loading && !workspace ? <LoadingState label="Loading your branch workspace…" /> : !workspace ? (
+          {!loading && !workspace ? (
             <section className="data-panel overflow-hidden mb-[18px] border border-line rounded-[19px] [background:color-mix(in_srgb,_var(--panel)_96%,_transparent)] [box-shadow:var(--shadow-sm)] [transition:border-color_.2s_ease,_box-shadow_.2s_ease] hover:border-line-strong hover:[box-shadow:var(--shadow-md)] [.branch-detail-grid_&]:m-0 [.branch-portal-financial>&]:p-[18px] [.branch-portal-financial>section&]:p-[18px] [.branch-portal-financial_&>h2]:m-[0_0_8px] [.branch-portal-financial_&>h2]:text-text [.branch-portal-financial_&>h2]:text-[14px] [.branch-portal-financial_&>h2]:tracking-[-.02em] [.branch-portal-financial_&>p]:m-[0_0_14px] [.branch-portal-financial_&>p]:text-muted [.branch-portal-financial_&>p]:text-[10px] [.branch-portal-financial_&>p]:leading-[1.65]">
               <EmptyState label="Branch workspace unavailable" detail="Your account must be assigned to exactly one active branch. Contact an administrator." />
             </section>

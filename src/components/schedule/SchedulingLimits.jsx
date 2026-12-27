@@ -2,7 +2,8 @@ import React, { useState } from 'react';
 import { api, firstValidationMessage } from '../../lib/api';
 import useRemote from '../../lib/useRemote';
 import { setScheduleConfig } from '../../lib/scheduleConfig';
-import { LoadingState, Notice } from '../ApiUi';
+import { Notice } from '../ApiUi';
+import { SkeletonShape } from '../SkeletonView';
 
 const INPUT = 'w-[120px] [box-sizing:border-box] min-h-[40px] p-[8px_12px] border border-input-line rounded-[10px] [background:var(--input-bg)] text-text text-[14px] focus:[outline:2px_solid_color-mix(in_srgb,_var(--accent)_55%,_transparent)] focus:[outline-offset:1px]';
 
@@ -22,8 +23,9 @@ export default function SchedulingLimits() {
   const [success, setSuccess] = useState('');
   const saved = remote.data?.limits;
   const bounds = remote.data?.limit_bounds ?? { min: 1, max: 50 };
-  const form = edited ?? (saved ? Object.fromEntries(FIELDS.map(({ key }) => [key, String(saved[key])])) : null);
-  if (remote.loading || !form) return remote.error ? <Notice type="error" inline>{remote.error}</Notice> : <LoadingState label="Loading…" />;
+  const waiting = !remote.data && !remote.error;
+  const form = edited ?? (waiting ? Object.fromEntries(FIELDS.map(({ key }) => [key, '5'])) : saved ? Object.fromEntries(FIELDS.map(({ key }) => [key, String(saved[key])])) : null);
+  if (!form) return <Notice type="error" inline>{remote.error}</Notice>;
   const values = Object.fromEntries(FIELDS.map(({ key }) => [key, Number(form[key])]));
   const bad = FIELDS.find(({ key }) => !Number.isInteger(values[key]) || values[key] < bounds.min || values[key] > bounds.max);
   const problem = bad ? `${bad.label} must be a whole number from ${bounds.min} to ${bounds.max}.` : '';
@@ -46,6 +48,7 @@ export default function SchedulingLimits() {
     }
   };
   return (
+    <SkeletonShape when={waiting} label="Loading the limits">
     <form onSubmit={save} className="grid gap-[14px] max-w-[720px]" noValidate>
       <Notice type="success">{success}</Notice>
       <div>
@@ -73,5 +76,6 @@ export default function SchedulingLimits() {
         </button>
       </div>
     </form>
+    </SkeletonShape>
   );
 }

@@ -125,6 +125,7 @@ export default function ScheduleWindowFields({ form, setForm, onError, smart = n
           keepSlot={smart.keepSlot ?? null}
           locked={Boolean(smart.locked)}
           joinable={smart.joinable ?? null}
+          applicantId={smart.applicantId ?? null}
           durationField={durationField}
         />
       ) : (

@@ -303,7 +303,7 @@ function ActivityFormFields({ form, setForm, applicants, highlightApplicant, blo
   // Sessions to join instead of a new time (Crew training: one applicant per session, nothing to join).
   const joinOn = liveOn && form.activity_type !== 'training';
   const joinable = useJoinable(joinOn ? form.applicant_id : null, form.activity_type);
-  const joinRows = joinOn ? joinable.data?.sessions ?? [] : [];
+  const joinRows = joinOn && !joinable.loading ? joinable.data?.sessions ?? [] : [];
   const [dayOf, setDayOf] = useState(null); // { date, sessionId }: the window with the sessions of one day
   const closeDay = useCallback(() => setDayOf(null), []);
   const [allOpen, setAllOpen] = useState(false);
@@ -366,6 +366,7 @@ function ActivityFormFields({ form, setForm, applicants, highlightApplicant, blo
       </Field>
 
       <Field label="Applicant" full hint={applicantHint}>
+        {hasActivity && !listReady && !bookable.error ? <span className="sk-fill h-[42px] w-full rounded-[11px]" role="status" aria-label="Loading applicants" /> : (
         <select
           required
           disabled={!hasActivity || fixedPerson}
@@ -379,7 +380,9 @@ function ActivityFormFields({ form, setForm, applicants, highlightApplicant, blo
           {fixedPerson && form.applicant_id && !eligible.some((item) => String(item.id) === String(form.applicant_id))
             && <option value={form.applicant_id}>{form.attendee || byId(form.applicant_id)?.full_name || 'Selected applicant'}</option>}
         </select>
+        )}
       </Field>
+      {smartOn && !availability.data && !availability.error && <span className="col-span-full -mt-[6px] h-[17px] flex items-center"><span className="sk-fill h-[9px] w-[380px] max-w-full" /></span>}
       {smartOn && availability.data?.handler && (
         <small className="col-span-full -mt-[6px] text-muted text-[11.5px]">
           Showing {availability.data.handler.full_name}&apos;s {typeLabel} sessions only (the applicant&apos;s assigned Sales user).
@@ -390,7 +393,7 @@ function ActivityFormFields({ form, setForm, applicants, highlightApplicant, blo
         form={form}
         setForm={setForm}
         onError={onError}
-        smart={{ locked: !form.applicant_id, availability, month: pickerMonth, setMonth: setPickerMonth, activityLabel: typeLabel, keepSlot: startSlotOf(editing),
+        smart={{ locked: !form.applicant_id, applicantId: form.applicant_id, availability, month: pickerMonth, setMonth: setPickerMonth, activityLabel: typeLabel, keepSlot: startSlotOf(editing),
           joinable: joinOn ? { rows: joinRows, onDay: (date, sessionId) => setDayOf({ date, sessionId }), onAll: showAll } : null }}
       />
       {!isAdmin && <AgreedVia value={form.agreed_via} onChange={(value) => setForm((current) => ({ ...current, agreed_via: value }))} moving={Boolean(editing)} />}

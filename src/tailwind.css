@@ -1744,6 +1744,7 @@ td button:hover:not(:disabled) { color: var(--text); border-color: var(--border-
 .sk-shape [data-sk-content] h3::before { visibility: hidden; }
 /* A field keeps its box; its words and the arrow of a dropdown go. */
 .sk-shape [data-sk-content] select { color: transparent !important; }
+.sk-shape ::-webkit-calendar-picker-indicator { visibility: hidden; }
 .sk-shape [data-sk-content] ::placeholder { color: transparent !important; }
 /* What is inside stands still: only the light moves. */
 .sk-shape * { animation: none !important; transition: none !important; }
@@ -1752,5 +1753,9 @@ td button:hover:not(:disabled) { color: var(--text); border-color: var(--border-
 .sk-bar { position: absolute; overflow: hidden; background: color-mix(in srgb, var(--text) 9%, transparent); }
 .sk-fill::after, .sk-bar::after { content: ''; position: absolute; inset: 0; transform: translateX(-100%); animation: sk-pass 1.5s ease-in-out infinite; animation-delay: calc(var(--sk-x, 0) * .4ms);
   background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--text) 20%, transparent), transparent); }
+/* The suggested time and the picked time slide in from the right (Schedule Activity, Next). */
+.slot-slide { display: inline-block; animation: slot-slide .32s cubic-bezier(.2, .8, .2, 1) both; }
+@keyframes slot-slide { from { opacity: 0; transform: translateX(28px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .slot-slide { animation: none; } }
 @keyframes sk-pass { to { transform: translateX(100%); } }
 @media (prefers-reduced-motion: reduce) { .sk-bar::after, .sk-fill::after { animation: none; } }

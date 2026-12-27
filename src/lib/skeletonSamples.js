@@ -97,3 +97,95 @@ export const stockAlerts = (kind) => list(10, (i) => ({ id: -1 - i, material_id:
 export const PRODUCTS = list(10, (i) => ({ id: -1 - i, name: ['Sample product', 'Longer product name'][i % 2], sku: 'BRAND-PRODUCT-0001', brand: { name: 'Daily Dash' }, ingredients: [{ id: 1 }, { id: 2 }], recipe_complete: true, is_active: true }));
 export const STOCK_ITEMS = list(10, (i) => ({ id: -1 - i, name: ['Sample material', 'Longer material name'][i % 2], category: 'Category name', sku: 'BRAND-ITEM-0001', unit: 'pcs', quantity: 1000, reorder_level: 100, status: 'normal', last_activity_at: AT, added_at: AT }));
 export const PAGE_META = { current_page: 1, last_page: 4, per_page: 10, total: 40 };
+
+// ---- Accounts, history and settings ----
+export const USERS = list(5, (i) => ({
+  id: -1 - i, full_name: NAMES[i % 4], email: 'sample.name@example.com', user_code: 'USR-2026-00000', role: 'marketing', account_status: 'active', created_at: AT,
+  invite_state: null, presence: { is_online: false, time_in: AT, time_out: AT, last_active: AT },
+}));
+export const HISTORY = list(10, (i) => ({
+  id: -1 - i, first_name: 'Sample', last_name: ['Name', 'Longer name'][i % 2], lead_name: NAMES[i % 4], source: ['facebook', 'walk_in', 'referral'][i % 3], concept: 'Brand name',
+  preferred_brand: { name: 'Brand name' }, encoded_by: { full_name: 'Marketing user', user_code: 'USR-2026-00000' }, created_at: AT, archived_at: AT, endorsed_at: AT,
+}));
+export const ARCHIVE = Object.fromEntries(['users', 'inquiries', 'applicants'].map((key) => [key, { count: 10, items: list(6, (i) => ({
+  id: -1 - i, label: NAMES[i % 4], detail: 'sample.name@example.com · Brand name', badge: 'facebook', archived_at: AT, archived_by: 'System Administrator', reason: null,
+})) }]));
+const TEMPLATES = ['loi', 'agreement', 'declaration', 'privacy'];
+export const PIPELINE_SETTINGS = {
+  templates: TEMPLATES.map((kind, i) => ({ id: -1 - i, kind, version: 1, body: '', is_sample: kind === 'agreement', is_active: true, created_at: AT, created_by: null, used: 0 })),
+  brands: list(4, (i) => ({ id: -1 - i, name: 'Brand name', min_floor_area_sqm: '4' })), rules: { link_expiry_days: 7, otp_minutes: 10, otp_max_tries: 5 },
+  placeholders: ['applicant_name', 'applicant_city', 'brand', 'site_address', 'signed_date', 'signature', 'reference', 'required_payments'],
+};
+
+// ---- Schedule Activity form ----
+/** The month of the picker with every hour of the picked day free, and one suggested time. */
+export function sampleAvailability(month, date) {
+  const slots = list(9, (i) => ({ time: `${String(9 + i).padStart(2, '0')}:00`, start_at: AT, available: i < 8, reason: i < 8 ? null : 'Sessions must end by 5:00 PM.' }));
+  return { handler: { id: 0, full_name: 'Sales user' }, days: date?.startsWith(month) ? [{ date, available: true, reason: null, sessions: [], slots }] : [], month, suggestions: ['09:00', '13:00'].map((time) => ({ date: '', time, label: 'Mon, Dec 28 · 9:00–10:00 AM' })) };
+}
+export const JOINABLE = list(3, (i) => ({
+  id: -1 - i, activity_type: 'orientation', activity_label: 'Orientation/Tasting', start_at: AT, end_at: AT, date: '', date_label: 'Mon, Jan 18', time: '9:00–11:00 AM', venue: 'Main Office (In-person)',
+  status: 'confirmed', status_label: 'Confirmed', participant_count: 1, capacity: 5, occupancy: '1/5', people: [], joinable: true, reason: null,
+}));
+
+// ---- Analytics and Forecasting ----
+const SETTINGS = {
+  include_manual_deductions: true, cap_spikes_and_dips: true, trend_threshold_percent: 10, lead_time_days: 0, lookback_open_days: 28, minimum_open_days: 14, adi_cutoff: 1.32, cv2_cutoff: 0.49,
+  ses_alpha: 0.2, croston_alpha: 0.1, z_score: 1.65, low_cover_days: 4, overstock_days: 14, method_switch_days: 3, stale_count_days: 7,
+};
+export const FORECAST_SETTINGS = SETTINGS;
+export const NETWORK = {
+  branch_count: 11, brands: [], unmapped: [],
+  products: list(30, (i) => ({
+    product_id: -1 - i, name: ['Sample material', 'Longer sample material'][i % 2], sku: 'BRAND-ITEM-0000', unit: 'kg', warehouse_stock: 20, materials: 3, estimated_need: 3.08, suggested_reorder: 5, daily_usage: 0.44,
+    warehouse_days_of_cover: 45.4, low_cover_branches: 2, method_mix: { wma: 1, ses: 0, croston: 1 }, branches: [],
+  })),
+};
+const material = (i) => ({
+  material_id: -1 - i, name: ['Sample material', 'Longer sample material'][i % 2], variant: '', brand_name: 'Brand name', unit: 'kg', on_hand: 1.25, on_order: 2, avg_daily_use: 0.25, last_7_days: 1.75, open_days: 28,
+  zero_days_percent: 4, trend: { direction: 'up', change_percent: 12 }, days_since_count: 2, count_stale: false, status: 'normal', ready: true, method_label: 'Moving average', pattern: 'smooth', estimated_need: 1.8,
+  suggested_reorder: 2, days_of_cover: 6.5, days_on_hand: 5, forecast_error: 0.1, error_points: 20, on_order_note: null, outliers: { status: 'ok' },
+});
+export const ESTIMATE = {
+  timezone: 'Asia/Manila', settings: SETTINGS, locations: [], brands: [], location: { id: null, name: 'Brand name Sample City – Sample Barangay', effective_opening_date: '2026-01-01' }, items: list(15, material),
+  summary: { items_tracked: 15, stale_counts: 1, avg_zero_days_percent: 4, days_excluded: { total: 1, closed: 1 }, freshness: 'Last usage recorded today', low_cover: 1, overstocked: 1, reorders_suggested: 1, method_mix: { wma: 1, ses: 1, croston: 1 }, cover_days: 7 },
+};
+export const ESTIMATE_DETAIL = {
+  today: '2026-01-29', freshness: 'Last usage recorded today, in a few words', item: { ...material(0), days: list(28, (i) => ({ offset: i - 28, date: '2026-01-01', status: 'open', usage: 0.3 + (i % 5) * 0.1, avg7: 0.45 })) },
+  forecast: [], settings: SETTINGS, explanation: { descriptive: 'How the usage of this item was summarized, in one or two sentences about its open days.', steps: [] }, dips_and_spikes: [], left_out: [],
+};
+
+// ---- Branch portal ----
+export const PRODUCTION_ROWS = list(10, (i) => ({ id: -1 - i, date: AT, product: ['Sample product', 'Longer sample product'][i % 2], quantity: 12, submitted_by: 'Branch owner name', material_cost: 100, voided: false }));
+export const COUNT_ROWS = list(15, (i) => ({ id: -1 - i, occurred_at: AT, material: ['Sample material', 'Longer sample material'][i % 2], unit: 'kg', before: 1.25, counted: 1.2, delta: 0, reason: 'Counted, no change', recorded_by: 'Branch owner name' }));
+export const MATERIALS = list(26, (i) => ({
+  id: -1 - i, name: ['Sample material', 'Longer sample material'][i % 2], variant: '', unit: 'kg', source: 'Warehouse', low_level: 0.6, critical_level: 0.2, status: 'ok', status_label: 'Normal', levels_source: 'set',
+  on_hand: 1.25, last_counted_at: AT, balance: { quantity_milli: 1250 },
+}));
+export const BRANCH_PRODUCTS = {
+  brand: { name: 'your brand' }, has_materials: true,
+  products: list(9, (i) => ({
+    id: -1 - i, sku: 'BRAND-P0000', name: ['Sample product', 'Longer sample product'][i % 2], description: 'Sample group', image_url: null,
+    ingredients: list(7, (k) => ({ product_id: k, name: ['Sample material', 'Material'][k % 2], unit: 'kg', quantity_per_piece: 0.018, available: 1, missing: false })),
+  })),
+};
+const items = (n) => list(n, (i) => ({
+  id: -1 - i, product: { name: ['Sample material', 'Longer sample material'][i % 2], unit: 'kg' }, product_name_snapshot: 'Sample material', unit_snapshot: 'kg', quantity_requested: 7, quantity_endorsed: 7, received_good: null,
+}));
+export const SUPPLY_REQUEST = {
+  id: -1, request_number: 'FT-20260101-SAMPLE', status: 'preparing', urgency: 'normal', submitted_at: AT, created_at: AT, target_delivery_date: '2099-01-05', confirmed_delivery_date: '2099-01-05', effective_delivery_date: '2099-01-05',
+  travel_days: 2, location: { name: 'Brand name Sample City – Sample Barangay' }, items: items(2), delivery: null, branch_received_at: null,
+  pending_date_revision: { proposed_by_role: 'logistics', revised_delivery_date: '2026-01-07', reason: 'Why Logistics needs another date, in a few words' },
+};
+export const SUPPLY_REQUESTS = list(3, (i) => ({ ...SUPPLY_REQUEST, id: -1 - i }));
+export const FULFILLMENT_LINES = list(3, (i) => ({ item_id: -1 - i, name: 'Sample material', unit: 'kg', requested: 7, max_available: 7, available: '7', restock_date: '' }));
+
+// ---- The bell and its windows ----
+export const NOTIFICATIONS = list(6, (i) => ({ id: -1 - i, title: ['A short title', 'A longer title of a notification'][i % 2], message: 'What happened, who did it and what comes next, in about two lines of text here', created_at: AT, read_at: AT }));
+export const FOLLOW_UPS = list(5, (i) => ({
+  id: -1 - i, full_name: NAMES[i % 4], applicant_code: 'APL-2026-00000', status_label: 'Orientation & Tasting', assigned_sales: { full_name: 'Sales user' }, follow_up: { state: 'overdue', days: 9, last_reminder: null },
+}));
+export const REMINDER = {
+  applicant: { full_name: 'Sample Applicant', applicant_code: 'APL-2026-00000', status_label: 'Scheduled' }, assigned_sales: { full_name: 'Sales user' },
+  follow_up: { stage_label: 'Scheduled', state: null, last_update: { at: AT, by: 'Sales user' }, last_reminder: null },
+};

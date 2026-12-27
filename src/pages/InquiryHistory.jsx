@@ -3,7 +3,9 @@ import { useDebounced } from '../components/redesign/ui';
 import { api } from '../lib/api';
 import useRemote from '../lib/useRemote';
 import { titleCase } from '../lib/format';
-import { EmptyState, LoadingState, Notice } from '../components/ApiUi';
+import { EmptyState, Notice } from '../components/ApiUi';
+import { SkeletonShape } from '../components/SkeletonView';
+import { HISTORY } from '../lib/skeletonSamples';
 import { brandColor } from '../lib/brandColors';
 
 // Server stores times in Asia/Manila (APP_TIMEZONE) and returns ISO 8601 UTC ("...Z").
@@ -74,6 +76,8 @@ export default function InquiryHistory() {
 
   const inputMeta = inputs.data?.meta;
   const lastPage = Number(inputMeta?.last_page || 1);
+  // Each list loads in the shape of its own table.
+  const [inputsRows, endorsedRows, archiveRows] = [inputs, endorsed, archive].map((list) => (list.loading ? HISTORY : list.data?.rows ?? []));
 
   return (
     <div className="page-container w-full m-[0_auto] p-[clamp(10px,_1.2vw,_16px)] max-[861px]:later:p-[22px_17px_30px] [--sr-accent:var(--accent,_#2f7de1)] [--sr-accent-soft:rgba(47,_125,_225,_0.18)] [--sr-text:var(--text,_#f4f4f5)] [--sr-muted:var(--text-muted,_#a1a1aa)] [--sr-border:var(--border,_#2e2e33)] [--sr-border-strong:var(--border-strong,_#3f3f46)] [--sr-surface-hover:var(--surface-hover,_rgba(255,_255,_255,_0.04))] [--sr-danger:var(--danger-text,_#f87171)] [--sr-success:var(--success-text,_#4ade80)] [--sr-todo:#3a3a40] inquiries-page later-2:[&.page-container]:flex! [&.page-container]:flex-col! [&.page-container]:justify-start! [&.page-container]:gap-3! [&.page-container]:pt-[14px]! [&_.eyebrow]:hidden! later-3:[&>:empty]:hidden! [&_.toolbar]:m-0! [&_.toolbar]:p-[10px_12px] [&_.toolbar]:items-center [&_.data-panel]:m-0! [&.page-container_.toolbar]:[--toolbar-control-h:48px] [&.page-container_.toolbar]:flex! [&.page-container_.toolbar]:items-center! [&.page-container_.toolbar]:gap-[10px] [&.page-container_.toolbar>input]:min-w-0 [&.page-container_.toolbar>input]:flex-[1_1_auto] [&.page-container_.toolbar>input]:h-[var(--toolbar-control-h)]! [&.page-container_.toolbar>input]:min-h-[var(--toolbar-control-h)]! [&.page-container_.toolbar>input]:[box-sizing:border-box] [&.page-container_.toolbar_select]:h-[var(--toolbar-control-h)]! [&.page-container_.toolbar_select]:min-h-[var(--toolbar-control-h)]! [&.page-container_.toolbar_select]:[box-sizing:border-box] [&.page-container_.toolbar_button.tab]:h-[var(--toolbar-control-h)]! [&.page-container_.toolbar_button.tab]:min-h-[var(--toolbar-control-h)]! [&.page-container_.toolbar_button.tab]:[box-sizing:border-box] [&.page-container_.toolbar_button.tab]:inline-flex! [&.page-container_.toolbar_button.tab]:items-center [&.page-container_.toolbar_button.tab]:justify-center [&.page-container_.toolbar_button.tab]:gap-2 [&.page-container_.toolbar_button.tab]:flex-none [&.page-container_.toolbar_button.tab]:p-[0_20px]! [&.page-container_.toolbar_button.tab]:border! [&.page-container_.toolbar_button.tab]:border-[#1f2842]! [&.page-container_.toolbar_button.tab]:rounded-[12px]! [&.page-container_.toolbar_button.tab]:[background-color:#161d30]! [&.page-container_.toolbar_button.tab]:text-[#fff]! [&.page-container_.toolbar_button.tab]:text-[1rem]! [&.page-container_.toolbar_button.tab]:font-[600]! [&.page-container_.toolbar_button.tab]:whitespace-nowrap [&.page-container_.toolbar_button.tab]:cursor-pointer [&.page-container_.toolbar_button.tab]:[transition:background-color_0.2s_ease,_border-color_0.2s_ease,_color_0.2s_ease] [&.page-container_.toolbar_button.tab_svg]:m-0 [&.page-container_.toolbar_button.tab_svg]:text-[1rem] [&.page-container_.toolbar_button.tab:hover]:[background-color:rgba(123,_136,_255,_0.14)]! [&.page-container_.toolbar_button.tab:hover]:border-[rgba(123,_136,_255,_0.5)]! later:[&.page-container_.toolbar_button.tab.active]:[background-color:rgba(123,_136,_255,_0.22)]! later:[&.page-container_.toolbar_button.tab.active]:border-[#7b88ff]! [&.page-container_.toolbar_button.tab:focus-visible]:[outline:2px_solid_#7b88ff] [&.page-container_.toolbar_button.tab:focus-visible]:[outline-offset:2px] max-[721px]:[&.page-container_.toolbar]:flex-wrap max-[721px]:later:[&.page-container_.toolbar>input]:flex-[1_1_100%] max-[721px]:later:[&.page-container_.toolbar_button.tab]:flex-[1_1_100%] inquiry-history-page [&>.dashboard-tabpanel]:-mt-[1px] dashboard-page [--dash-radius-cell:6px] [--dash-accent:var(--accent,_#7b88ff)] [&_.dashboard-greeting]:m-[0_0_14px] [&_.dashboard-greeting]:text-[clamp(22px,_2.1vw,_28px)] [&_.dashboard-greeting]:font-[800] [&_.dashboard-greeting]:tracking-[-0.03em] [&_.dashboard-greeting]:leading-[1.15] [&_.dashboard-greeting]:text-text [&_.metric-card]:min-h-0 [&_.metric-card]:h-auto [&_.metric-card]:p-[10px_14px] [&_.metric-card]:gap-[6px] [&_.metric-card]:rounded-[16px] [&_.metric-top]:gap-2 [&_.metric-top]:text-[10px] [&_.metric-card_strong]:block later:[&_.metric-card_strong]:text-[clamp(20px,_1.9vw,_26px)] [&_.metric-card_strong]:leading-[1.05] [&_.metric-card_strong]:tracking-[-0.04em] [&_.metric-caption]:mt-[3px] [&_.metric-caption]:text-[9px] [&_.metric-caption]:leading-[1.3] [&_.row-actions]:flex [&_.row-actions]:items-center [&_.row-actions]:justify-between later:[&_.row-actions]:gap-4 [&_.row-actions]:flex-nowrap [&_.icon-button]:inline-grid [&_.icon-button]:place-items-center [&_.icon-button]:w-[36px] [&_.icon-button]:h-[36px] [&_.icon-button]:p-0 [&_.icon-button]:border later:[&_.icon-button]:border-transparent [&_.icon-button]:rounded-[var(--dash-radius-cell)] [&_.icon-button]:cursor-pointer [&_.icon-button]:[transition:background-color_0.2s_ease,_box-shadow_0.2s_ease,_color_0.2s_ease,_border-color_0.2s_ease] [&_.icon-button_svg]:m-0 [&_.icon-button:focus-visible]:[outline:2px_solid_var(--dash-accent)] [&_.icon-button:focus-visible]:[outline-offset:2px] [&_.icon-button:disabled]:cursor-not-allowed [&_.icon-button:disabled]:opacity-[0.5] [&_.archive-button]:[background:rgba(59,_130,_246,_0.16)] [&_.archive-button]:border-[rgba(59,_130,_246,_0.4)] [&_.archive-button]:text-[#60a5fa] [&_.archive-button:hover:not(:disabled)]:[background:rgba(59,_130,_246,_0.3)] [&_.archive-button:hover:not(:disabled)]:border-[rgba(96,_165,_250,_0.7)] [&_.archive-button:hover:not(:disabled)]:[box-shadow:0_0_12px_rgba(59,_130,_246,_0.4)] [&_.archive-button:hover:not(:disabled)]:text-[#93c5fd] [&_.restore-button]:[background:rgba(16,_185,_129,_0.16)] [&_.restore-button]:border-[rgba(16,_185,_129,_0.4)] [&_.restore-button]:text-[#34d399] [&_.restore-button:hover:not(:disabled)]:[background:rgba(16,_185,_129,_0.3)] [&_.restore-button:hover:not(:disabled)]:border-[rgba(52,_211,_153,_0.7)] [&_.restore-button:hover:not(:disabled)]:[box-shadow:0_0_12px_rgba(16,_185,_129,_0.4)] [&_.restore-button:hover:not(:disabled)]:text-[#6ee7b7] [&_.delete-button]:[background:rgba(239,_68,_68,_0.16)] [&_.delete-button]:border-[rgba(239,_68,_68,_0.4)] [&_.delete-button]:text-[#f87171] [&_.delete-button:hover:not(:disabled)]:[background:rgba(239,_68,_68,_0.3)] [&_.delete-button:hover:not(:disabled)]:border-[rgba(248,_113,_113,_0.7)] [&_.delete-button:hover:not(:disabled)]:[box-shadow:0_0_12px_rgba(239,_68,_68,_0.45)] [&_.delete-button:hover:not(:disabled)]:text-[#fca5a5] [&_.delete-button:disabled]:opacity-[0.35] [&_.delete-button:disabled]:cursor-not-allowed [&_.delete-button:disabled]:pointer-events-none [&_.delete-button.is-disabled]:opacity-[0.35] [&_.delete-button.is-disabled]:cursor-not-allowed [&_.delete-button.is-disabled]:pointer-events-none [&_.action-btn]:inline-flex [&_.action-btn]:items-center [&_.action-btn]:gap-[6px] [&_.action-btn]:p-[6px_12px] [&_.action-btn]:text-[12.5px] [&_.action-btn]:font-[650] [&_.action-btn]:border [&_.action-btn]:border-transparent [&_.action-btn]:rounded-[var(--dash-radius-cell)] [&_.action-btn]:cursor-pointer [&_.action-btn]:[transition:background-color_0.15s_ease,_color_0.15s_ease] [&_.action-btn.is-archive]:[background:rgba(59,_130,_246,_0.14)] [&_.action-btn.is-archive]:border-[rgba(59,_130,_246,_0.4)] [&_.action-btn.is-archive]:text-[#60a5fa] [&_.action-btn.is-archive:hover:not(:disabled)]:[background:rgba(59,_130,_246,_0.26)] [&_.action-btn.is-archive:hover:not(:disabled)]:text-[#93c5fd] [&_.action-btn.is-restore]:[background:rgba(16,_185,_129,_0.12)] [&_.action-btn.is-restore]:border-[rgba(16,_185,_129,_0.35)] [&_.action-btn.is-restore]:text-[#34d399] [&_.action-btn.is-restore:hover:not(:disabled)]:[background:rgba(16,_185,_129,_0.22)] [&_.action-btn.is-restore:hover:not(:disabled)]:text-[#6ee7b7] [&_.action-btn.is-delete]:[background:rgba(239,_68,_68,_0.12)] [&_.action-btn.is-delete]:border-[rgba(239,_68,_68,_0.35)] [&_.action-btn.is-delete]:text-[#f87171] [&_.action-btn.is-delete:hover:not(:disabled)]:[background:rgba(239,_68,_68,_0.22)] [&_.action-btn.is-delete:hover:not(:disabled)]:text-[#fca5a5] motion-reduce:[&_*]:[transition:none]! [&_.panel-title]:flex-wrap [&_.chart-surface]:p-[14px_12px_2px] [&_.chart-caption]:m-0 [&_.chart-caption]:p-[4px_14px_15px] [&_.chart-caption]:text-[8.5px] [&_.chart-caption]:leading-[1.5] [&_.chart-legend-item]:inline-flex [&_.chart-legend-item]:items-center [&_.chart-legend-item]:gap-[7px] [&_.chart-legend-item]:text-muted [&_.chart-legend-item]:text-[8.5px] [&_.chart-legend-item]:font-[680] later:[&_.legend-swatch]:inline-block [&_.legend-swatch]:w-[15px] [&_.legend-swatch]:h-[8px] [&_.legend-swatch]:rounded-[4px] later:[&_.legend-line]:h-[3px] later:[&_.legend-line]:rounded-[999px] [&_.legend-line]:[background:#32c997] [&_.dashboard-tab-indicator]:absolute [&_.dashboard-tab-indicator]:top-0 [&_.dashboard-tab-indicator]:-bottom-[1px] [&_.dashboard-tab-indicator]:left-0 [&_.dashboard-tab-indicator]:z-0 [&_.dashboard-tab-indicator]:[box-sizing:border-box] [&_.dashboard-tab-indicator]:[background:var(--panel)] [&_.dashboard-tab-indicator]:border [&_.dashboard-tab-indicator]:border-[color:var(--border-strong,_var(--border))] [&_.dashboard-tab-indicator]:border-b-0 [&_.dashboard-tab-indicator]:rounded-[10px_14px_0_0] [&_.dashboard-tab-indicator]:pointer-events-none [&_.dashboard-tab-indicator]:[will-change:transform,_width] [&_.dashboard-tab-indicator.is-ready]:[transition:transform_340ms_cubic-bezier(0.22,_0.8,_0.3,_1),_width_340ms_cubic-bezier(0.22,_0.8,_0.3,_1)] [&_.dashboard-tab-indicator::before]:[content:''] [&_.dashboard-tab-indicator::before]:absolute [&_.dashboard-tab-indicator::before]:bottom-0 [&_.dashboard-tab-indicator::before]:w-[12px] [&_.dashboard-tab-indicator::before]:h-[12px] [&_.dashboard-tab-indicator::before]:pointer-events-none [&_.dashboard-tab-indicator::after]:[content:''] [&_.dashboard-tab-indicator::after]:absolute [&_.dashboard-tab-indicator::after]:bottom-0 [&_.dashboard-tab-indicator::after]:w-[12px] [&_.dashboard-tab-indicator::after]:h-[12px] [&_.dashboard-tab-indicator::after]:pointer-events-none [&_.dashboard-tab-indicator::before]:-left-[12px] [&_.dashboard-tab-indicator::before]:[background:radial-gradient(_circle_at_0_0,_transparent_11px,_var(--border-strong,_var(--border))_11px,_var(--border-strong,_var(--border))_12px,_var(--panel)_12px_)] [&_.dashboard-tab-indicator::after]:-right-[12px] [&_.dashboard-tab-indicator::after]:[background:radial-gradient(_circle_at_100%_0,_transparent_11px,_var(--border-strong,_var(--border))_11px,_var(--border-strong,_var(--border))_12px,_var(--panel)_12px_)] motion-reduce:[&_.dashboard-tab-indicator.is-ready]:[transition:none]!">
@@ -115,7 +119,8 @@ export default function InquiryHistory() {
               <span>Archived leads.</span>
             </div>
           </div>
-          {archive.loading ? <LoadingState /> : archive.error ? <Notice type="error">{archive.error}</Notice> : !archive.data?.rows.length ? (
+          <SkeletonShape when={archive.loading} label="Loading the list">
+          {archive.error && !archive.loading ? <Notice type="error">{archive.error}</Notice> : !archiveRows.length ? (
             <EmptyState label="No archived inquiries." detail="Archived leads appear here." />
           ) : (
             <>
@@ -123,7 +128,7 @@ export default function InquiryHistory() {
                 <table>
                   <thead><tr><th>Name</th><th>Source</th><th>Concept</th><th>Date and time archived</th></tr></thead>
                   <tbody>
-                    {archive.data.rows.map((row) => (
+                    {archiveRows.map((row) => (
                       <tr key={row.id} style={ROW_HEIGHT}>
                         <td><strong className="[.data-panel_.table-wrap_table_tbody_td_&]:block [.data-panel_.table-wrap_table_tbody_td_&]:text-text! [.data-panel_.table-wrap_table_tbody_td_&]:text-[1rem]! [.data-panel_.table-wrap_table_tbody_td_&]:font-[600]! [.data-panel_.table-wrap_table_tbody_td_&]:leading-[1.3]! [.data-panel_.table-wrap_table_tbody_td_&]:tracking-[-.005em] [.data-panel_.table-wrap_table_tbody_td_&]:[overflow-wrap:anywhere] [.table-wrap_table_tbody_td_&]:block [.table-wrap_table_tbody_td_&]:text-text! [.table-wrap_table_tbody_td_&]:text-[1rem]! [.table-wrap_table_tbody_td_&]:font-[600]! [.table-wrap_table_tbody_td_&]:leading-[1.3]! [.table-wrap_table_tbody_td_&]:tracking-[-.005em] [.table-wrap_table_tbody_td_&]:[overflow-wrap:anywhere]">{leadName(row)}</strong></td>
                         <td>{titleCase(row.source)}</td>
@@ -145,10 +150,12 @@ export default function InquiryHistory() {
               )}
             </>
           )}
+          </SkeletonShape>
         </section>
       ) : section === 'input' ? (
         <section className="data-panel overflow-hidden mb-[18px] border border-line rounded-[10px] [background:color-mix(in_srgb,_var(--panel)_96%,_transparent)] [box-shadow:var(--shadow-sm)] [transition:border-color_.2s_ease,_box-shadow_.2s_ease] hover:border-line-strong hover:[box-shadow:var(--shadow-md)] [.branch-detail-grid_&]:m-0 [.branch-portal-financial>&]:p-[18px] [.branch-portal-financial>section&]:p-[18px] [.branch-portal-financial_&>h2]:m-[0_0_8px] [.branch-portal-financial_&>h2]:text-text [.branch-portal-financial_&>h2]:text-[14px] [.branch-portal-financial_&>h2]:tracking-[-.02em] [.branch-portal-financial_&>p]:m-[0_0_14px] [.branch-portal-financial_&>p]:text-muted [.branch-portal-financial_&>p]:text-[10px] [.branch-portal-financial_&>p]:leading-[1.65]">
-          {inputs.loading ? <LoadingState /> : inputs.error ? <Notice type="error">{inputs.error}</Notice> : !inputs.data?.rows.length ? (
+          <SkeletonShape when={inputs.loading} label="Loading the list">
+          {inputs.error && !inputs.loading ? <Notice type="error">{inputs.error}</Notice> : !inputsRows.length ? (
             <EmptyState label="No input leads yet." detail="Leads you record will appear here." />
           ) : (
             <>
@@ -156,7 +163,7 @@ export default function InquiryHistory() {
                 <table>
                   <thead><tr><th>Name</th><th>Encoded by</th><th>Source</th><th>Concept</th><th>Date and time entered</th></tr></thead>
                   <tbody>
-                    {inputs.data.rows.map((row) => (
+                    {inputsRows.map((row) => (
                       <tr key={row.id}>
                         <td><strong className="block text-text! text-[0.9375rem]! font-[600]! leading-[1.3]! [overflow-wrap:anywhere]">{leadName(row)}</strong></td>
                         <td className="[&_strong]:text-[0.875rem] [&_strong]:text-text [&_small]:text-[0.75rem] [&_small]:text-muted [&_small]:whitespace-nowrap">
@@ -183,10 +190,12 @@ export default function InquiryHistory() {
               )}
             </>
           )}
+          </SkeletonShape>
         </section>
       ) : (
         <section className="data-panel overflow-hidden mb-[18px] border border-line rounded-[10px] [background:color-mix(in_srgb,_var(--panel)_96%,_transparent)] [box-shadow:var(--shadow-sm)] [transition:border-color_.2s_ease,_box-shadow_.2s_ease] hover:border-line-strong hover:[box-shadow:var(--shadow-md)] [.branch-detail-grid_&]:m-0 [.branch-portal-financial>&]:p-[18px] [.branch-portal-financial>section&]:p-[18px] [.branch-portal-financial_&>h2]:m-[0_0_8px] [.branch-portal-financial_&>h2]:text-text [.branch-portal-financial_&>h2]:text-[14px] [.branch-portal-financial_&>h2]:tracking-[-.02em] [.branch-portal-financial_&>p]:m-[0_0_14px] [.branch-portal-financial_&>p]:text-muted [.branch-portal-financial_&>p]:text-[10px] [.branch-portal-financial_&>p]:leading-[1.65]">
-          {endorsed.loading ? <LoadingState /> : endorsed.error ? <Notice type="error">{endorsed.error}</Notice> : !endorsed.data?.rows.length ? (
+          <SkeletonShape when={endorsed.loading} label="Loading the list">
+          {endorsed.error && !endorsed.loading ? <Notice type="error">{endorsed.error}</Notice> : !endorsedRows.length ? (
             <EmptyState label="No endorsements yet." detail="Each time you endorse a lead to Admin, it is logged here." />
           ) : (
             <>
@@ -194,7 +203,7 @@ export default function InquiryHistory() {
               <table>
                 <thead><tr><th>Name</th><th>Concept</th><th>Date and time endorsed</th></tr></thead>
                 <tbody>
-                  {endorsed.data.rows.map((row) => (
+                  {endorsedRows.map((row) => (
                     <tr key={row.id} style={ENDORSE_ROW_HEIGHT}>
                       <td><strong className="block text-text! text-[0.9375rem]! font-[600]! leading-[1.3]! [overflow-wrap:anywhere]">{row.lead_name || '—'}</strong></td>
                       <td><BrandCell name={row.concept} /></td>
@@ -206,7 +215,7 @@ export default function InquiryHistory() {
             </div>
             <nav className="inquiry-pagination flex items-center justify-between flex-wrap gap-3 p-[14px_18px] border-t border-t-[#1a2133] [&_.page-count]:text-[0.88rem] [&_.page-count]:text-[#8590a8] [&_.page-nav]:flex [&_.page-nav]:items-center [&_.page-nav]:gap-[6px] [&_.page-nav]:ml-auto [&_button]:h-[36px] later-2:[&_button]:border later-4:[&_button]:border-[#1f2842] later-3:[&_button]:[background:transparent] later-2:[&_button]:text-[#b4bdd4] later:[&_button]:cursor-pointer later-2:[&_button]:[transition:background-color_0.2s_ease,_border-color_0.2s_ease,_color_0.2s_ease] [&_.page-step]:p-[0_14px] [&_.page-step]:rounded-[10px] [&_.page-step:hover:not(:disabled)]:[background:rgba(123,_136,_255,_0.1)] [&_.page-step:hover:not(:disabled)]:border-[rgba(123,_136,_255,_0.35)] [&_.page-step:hover:not(:disabled)]:text-[#e6e9f2] [&_button:disabled]:opacity-[0.4] [&_button:disabled]:cursor-not-allowed later:[&_button:focus-visible]:[outline:2px_solid_#7b88ff] later:[&_button:focus-visible]:[outline-offset:2px] max-[521px]:later:justify-center max-[521px]:later:[&_.page-nav]:ml-0" aria-label="Endorsed history pagination">
               <span className="page-count">
-                Page {endorsedPage} of {endorsedLast} · {Number(endorsed.data.meta?.total || 0)} records
+                Page {endorsedPage} of {endorsedLast} · {Number(endorsed.data?.meta?.total || 0)} records
               </span>
               <div className="page-nav">
                 <button type="button" className="page-step" onClick={() => setEndorsedPage(endorsedPage - 1)} disabled={endorsedPage <= 1}>Previous</button>
@@ -215,6 +224,7 @@ export default function InquiryHistory() {
             </nav>
             </>
           )}
+          </SkeletonShape>
         </section>
       )}
       </div>

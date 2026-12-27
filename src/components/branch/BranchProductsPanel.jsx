@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { FaMagnifyingGlass } from 'react-icons/fa6';
 import { api, firstValidationMessage } from '../../lib/api';
-import { EmptyState, LoadingState, Modal, Notice } from '../ApiUi';
+import { EmptyState, Modal, Notice } from '../ApiUi';
+import { SkeletonShape } from '../SkeletonView';
+import { BRANCH_PRODUCTS } from '../../lib/skeletonSamples';
 import ProductImage from '../ProductImage';
 import { formatNumber } from '../../lib/format';
 
@@ -11,8 +13,10 @@ import { formatNumber } from '../../lib/format';
  * Picture + recipe live on the brand product; Admin edits them in Products.
  */
 export default function BranchProductsPanel({ branchQuery = {}, role }) {
-  const [data, setData] = useState(null);
+  const [loaded, setData] = useState(null);
   const [loading, setLoading] = useState(true);
+  const waiting = loading && !loaded;
+  const data = waiting ? BRANCH_PRODUCTS : loaded;
   const [error, setError] = useState('');
   const [openProduct, setOpenProduct] = useState(null);
   const [query, setQuery] = useState('');
@@ -124,8 +128,7 @@ export default function BranchProductsPanel({ branchQuery = {}, role }) {
           )}
         </div>
 
-        {loading && !data ? <LoadingState label="Loading products…" /> : (
-          <>
+        <SkeletonShape when={waiting} label="Loading products">
             {!hasMaterials && tab === 'active' && (
               <Notice type="info">
                 This branch has no raw materials yet, so these products cannot be produced until stock is received.
@@ -150,6 +153,7 @@ export default function BranchProductsPanel({ branchQuery = {}, role }) {
                   className="grid border border-line rounded-[8px] [background:var(--surface-subtle)] text-text [transition:transform_.16s_ease,_border-color_.16s_ease,_box-shadow_.16s_ease] hover:[transform:translateY(-2px)] hover:border-[color:color-mix(in_srgb,_var(--branch-accent)_40%,_var(--border))] hover:[box-shadow:var(--shadow-md)]"
                 >
                   <button
+                    data-sk-open=""
                     type="button"
                     className="grid gap-3 p-4 text-left text-text border-0 [background:transparent] cursor-pointer"
                     onClick={() => setOpenProduct(product)}
@@ -188,8 +192,7 @@ export default function BranchProductsPanel({ branchQuery = {}, role }) {
               ))}
             </div>
             )}
-          </>
-        )}
+        </SkeletonShape>
       </section>
 
       {confirmTarget && (

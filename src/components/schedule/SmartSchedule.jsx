@@ -10,6 +10,8 @@ import { endTimeLabel, timeLabel } from '../../lib/scheduleRules';
 import { useAuth } from '../../context/AuthContext';
 import AgreedVia from './AgreedVia';
 import { Modal } from '../ApiUi';
+import { SkeletonShape } from '../SkeletonView';
+import { JOINABLE, sampleAvailability } from '../../lib/skeletonSamples';
 
 /*
  * The Schedule activity modal's smart parts (both entry points: Activities & Schedules and the
@@ -86,8 +88,15 @@ export function SmartStartPicker({ availability, month, setMonth, form, onPick, 
   // View-only calendar: the days and their free hours are shown, but no start time can be picked.
   slotsLocked = false, slotsLockedHint = '',
   // Sessions the applicant may join: { rows, onDay(date, sessionId?), onAll }. Without it (Edit, Master Schedule) nothing is offered.
-  joinable = null }) {
-  const { data, loading, error } = availability;
+  joinable = null,
+  // The applicant the times are for: another one loads the whole picker again.
+  applicantId = null }) {
+  const { loading, error } = availability;
+  const loaded = availability.data;
+  const first = loading && !error && (!loaded || (applicantId && String(loaded.applicant_id) !== String(applicantId)));
+  // Another month: only the days and the hours load again, the rest stays (so the suggestion can slide).
+  const turning = loading && !first && loaded.month !== month;
+  const data = first ? sampleAvailability(month, form.start_date) : turning ? { ...loaded, days: sampleAvailability(month, form.start_date).days } : loaded;
   const weeks = calendarWeeks(month, data?.days ?? []);
   const today = todayKey();
   const isPast = (cell) => cell.date < today && cell.date !== keepSlot?.date;
@@ -138,6 +147,7 @@ export function SmartStartPicker({ availability, month, setMonth, form, onPick, 
       {error && <p className="m-0 text-danger text-[12.5px]" role="alert">{error}</p>}
       {data && !data.handler && <p className="m-0 text-danger text-[12.5px]" role="alert">{noHandlerText}</p>}
 
+      <SkeletonShape when={first} label="Loading the free times">
       <div className="grid grid-cols-[minmax(0,_1fr)_1px_minmax(0,_1fr)] max-[639px]:grid-cols-[minmax(0,_1fr)] gap-x-[20px] max-[639px]:gap-y-[20px] items-start [&>*]:min-w-0">
         <div className="grid gap-[8px]" aria-busy={loading}>
           <div className="flex items-center justify-between mb-[6px]">
@@ -145,6 +155,7 @@ export function SmartStartPicker({ availability, month, setMonth, form, onPick, 
             <strong className="text-[13px]">{monthTitle(month)}</strong>
             <button type="button" aria-label="Next month" disabled={locked} title={locked ? lockedTitle : undefined} className="disabled:opacity-30 disabled:cursor-not-allowed w-[28px] h-[28px] inline-grid place-items-center border border-line rounded-[7px] [background:transparent] text-text cursor-pointer" onClick={() => setMonth(shiftMonth(month, 1))}><FaChevronRight aria-hidden="true" /></button>
           </div>
+          <SkeletonShape when={turning} label="Loading the month">
           <table className="w-full table-fixed border-collapse" aria-label={`${monthTitle(month)}, Monday to Friday`}>
             <thead className="static!"><tr>{PICKER_WEEKDAYS.map((d) => <th key={d} className="text-muted text-[11px] font-[750] pb-[4px]">{d}</th>)}</tr></thead>
             <tbody>
@@ -177,6 +188,7 @@ export function SmartStartPicker({ availability, month, setMonth, form, onPick, 
               ))}
             </tbody>
           </table>
+          </SkeletonShape>
           {hover && <DayCard cell={hover.cell} anchor={hover.anchor} activityLabel={activityLabel} />}
         </div>
 
@@ -187,6 +199,7 @@ export function SmartStartPicker({ availability, month, setMonth, form, onPick, 
             <span className="text-muted text-[13px] font-[600]">{form.start_date ? `Start time · ${form.start_date}` : 'Pick a day to see the start times.'}</span>
           </div>
           {slotsLocked && slotsLockedHint && <p className="m-0 text-muted text-[12px]">{slotsLockedHint}</p>}
+          <SkeletonShape when={turning} label="Loading the hours">
           {selectedDay && (
             <div className="grid grid-cols-[repeat(3,_minmax(0,_1fr))] gap-[6px]" role="group" aria-label="Hour slots">
               {selectedDay.slots.map((slot) => {
@@ -225,23 +238,30 @@ export function SmartStartPicker({ availability, month, setMonth, form, onPick, 
               })}
             </div>
           )}
-          <div className="flex items-center gap-[6px] flex-wrap" role="group" aria-label="Suggested times">
-            <button type="button" className="inline-flex items-center h-[36px] px-[8px] rounded-[8px] border-0 [background:transparent] text-[#aab4ff] text-[13px] font-[600] whitespace-nowrap cursor-pointer hover:bg-[#222a40] disabled:text-muted disabled:cursor-not-allowed" disabled={!suggested || locked || slotsLocked} title={suggested ? 'Use this time' : 'No free time in the next 60 days.'} onClick={() => suggest(Math.max(at, 0))}>
-              {suggested ? `${at > 0 ? 'Suggested' : 'Next available'}: ${suggested.label}` : 'No available slots'}
+          </SkeletonShape>
+          {/* Two fixed rows: the suggested time slides in on its own row, Next stays where it is. */}
+          <div className="grid justify-items-start gap-[8px]" role="group" aria-label="Suggested times">
+            <button type="button" className="max-w-full inline-flex items-center gap-[5px] h-[36px] px-[8px] -ml-[8px] rounded-[8px] border-0 [background:transparent] text-[#aab4ff] text-[13px] font-[600] whitespace-nowrap cursor-pointer hover:bg-[#222a40] disabled:text-muted disabled:cursor-not-allowed" disabled={!suggested || locked || slotsLocked} title={suggested ? 'Use this time' : 'No free time in the next 60 days.'} onClick={() => suggest(Math.max(at, 0))}>
+              {suggested ? (
+                <>
+                  <span>Suggested:</span>
+                  <span className="overflow-hidden"><span key={suggested.label} className={at >= 0 ? 'slot-slide' : 'inline-block'}>{suggested.label}</span></span>
+                </>
+              ) : 'No available slots'}
             </button>
-            {at >= 0 && suggestions.length > 1 && !locked && !slotsLocked && (
-              <button type="button" className={`${smallButton} whitespace-nowrap`} title={`Suggestion ${at + 1} of ${suggestions.length}: show another free time`} onClick={() => suggest(at + 1)}>
+            {suggestions.length > 1 && !locked && !slotsLocked && (
+              <button type="button" className={`${smallButton} whitespace-nowrap ${at < 0 ? 'invisible' : ''}`} title={`Suggestion ${at + 1} of ${suggestions.length}: show another free time`} onClick={() => suggest(at + 1)}>
                 Next <FaChevronRight aria-hidden="true" className="text-[10px]" />
               </button>
             )}
           </div>
-          <div className="inline-flex items-center justify-self-start h-[36px] px-[10px] rounded-[8px] border border-[#2f3752] [background:#0a0e1a] text-[14px] text-text whitespace-nowrap" role="status" aria-live="polite">
+          <div className="inline-flex items-center justify-self-start overflow-hidden h-[36px] px-[10px] rounded-[8px] border border-[#2f3752] [background:#0a0e1a] text-[14px] text-text whitespace-nowrap" role="status" aria-live="polite">
             {form.start_date ? (
-              <>
+              <span key={`${form.start_date} ${form.start_hour}:${form.start_minute}`} className="slot-slide">
                 <strong>{formatPickedDay(form.start_date)}</strong>
                 <span className="text-muted mx-[6px]">·</span>
                 {timeLabel(form.start_hour, form.start_minute)} to {endTimeLabel(form)}
-              </>
+              </span>
             ) : (
               <span className="text-muted">No date picked yet</span>
             )}
@@ -258,6 +278,7 @@ export function SmartStartPicker({ availability, month, setMonth, form, onPick, 
           )}
         </div>
       </div>
+      </SkeletonShape>
     </div>
   );
 }
@@ -315,7 +336,7 @@ export function LiveScheduleCheck({ form, hours, applicantId, applicantName, act
 
   if (!key) return null;
   const evaluation = settledKey === key ? check.data : null;
-  if (!evaluation) return check.error && settledKey === key ? null : <p className="col-span-full m-0 text-muted text-[12.5px]" role="status">Checking this time…</p>;
+  if (!evaluation) return check.error && settledKey === key ? null : <div className="col-span-full h-[19px] flex items-center" role="status" aria-label="Checking this time"><span className="sk-fill h-[11px] w-[310px] max-w-full" /></div>;
   if (evaluation.status === 'ok') {
     return <p className="col-span-full m-0 text-[12.5px] text-[#22c55e]" role="status">This time is free for the Sales user and the facility.</p>;
   }
@@ -391,10 +412,10 @@ export function DaySessions({ date, sessionId = null, rows, activityLabel, onClo
 /** Upcoming sessions of the activity by the applicant's Sales user (Orientation & Tasting only: Crew training is one applicant per session, so the modal shows no list for it). */
 export function SessionsPanel({ applicantId, applicantName, activityType, activityLabel, onJoined, onOpenMaster, remote, open, setOpen }) {
   const [joining, setJoining] = useState(null);
-  const rows = remote.data?.sessions ?? null;
+  const loading = remote.loading && !remote.error && (!remote.data || String(remote.data.applicant_id ?? applicantId) !== String(applicantId));
+  const rows = loading ? JOINABLE : remote.data?.sessions ?? null;
   const handler = remote.data?.handler ?? null;
   const error = remote.error || remote.data?.reason || '';
-  const loading = remote.loading && !remote.data;
 
   // One reason that blocks every session for this applicant (not a full or cancelled session):
   // shown once above the list instead of on every row.
@@ -408,7 +429,7 @@ export function SessionsPanel({ applicantId, applicantName, activityType, activi
       <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}
         className="w-full flex items-center gap-3 flex-wrap text-left p-[12px_14px] rounded-[8px] border border-line [background:var(--surface-subtle)] text-text cursor-pointer hover:border-line-strong hover:[background:var(--hover)]">
         <FaChevronRight aria-hidden="true" className={`flex-none text-[12px] text-muted [transition:transform_.16s_ease] ${open ? 'rotate-90' : ''}`} />
-        <b className="text-[14px]">Upcoming sessions{rows ? ` (${rows.length})` : ''}</b>
+        <b className="text-[14px]">Upcoming sessions{rows && !loading ? ` (${rows.length})` : ''}</b>
         <span className="text-[12px] text-text-secondary">{handler ? `${handler.full_name}'s ` : ''}confirmed {activityLabel} slots</span>
         <span className="ml-auto text-[12.5px] font-[650] text-[#aab4ff]">{open ? 'Hide' : 'Show'}</span>
       </button>
@@ -419,12 +440,15 @@ export function SessionsPanel({ applicantId, applicantName, activityType, activi
         </div>
       )}
       {open && <div className="border border-line rounded-[8px] divide-y divide-line overflow-hidden">
-        {loading && <p className="m-0 p-[14px_16px] text-muted text-[12.5px]">Loading sessions…</p>}
         {error && <p className="m-0 p-[14px_16px] text-danger text-[12.5px]" role="alert">{error}</p>}
         {rows && !loading && !rows.length && !error && (
           <p className="m-0 p-[14px_16px] text-muted text-[12.5px]">No upcoming {activityLabel} sessions for {handler?.full_name ?? 'this Sales user'}. Pick a date and time above to start one.</p>
         )}
-        {(rows ?? []).map((row) => <SessionRow key={row.id} row={row} joining={joining} setJoining={setJoining} applicantId={applicantId} applicantName={applicantName} onJoined={onJoined} onOpenMaster={onOpenMaster} locked={locked} />)}
+        <SkeletonShape when={loading} label="Loading sessions">
+          <div className="divide-y divide-line">
+            {(rows ?? []).map((row) => <SessionRow key={row.id} row={row} joining={joining} setJoining={setJoining} applicantId={applicantId} applicantName={applicantName} onJoined={onJoined} onOpenMaster={onOpenMaster} locked={locked} />)}
+          </div>
+        </SkeletonShape>
       </div>}
     </div>
   );

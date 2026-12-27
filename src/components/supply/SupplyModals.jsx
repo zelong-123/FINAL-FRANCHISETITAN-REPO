@@ -5,6 +5,8 @@ import { api, ApiError, firstValidationMessage } from '../../lib/api';
 import { Modal, Notice } from '../ApiUi';
 import { Callout } from './supplyUi';
 import { BTN_DANGER, BTN_GHOST, BTN_PRIMARY, INPUT, LABEL, qty } from './supplyStyles';
+import { SkeletonShape } from '../SkeletonView';
+import { FULFILLMENT_LINES } from '../../lib/skeletonSamples';
 
 const REASON_MIN = 5;
 const todayInput = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
@@ -221,11 +223,12 @@ export function FulfillmentModal({ request, onClose, onDone }) {
       </fieldset>
 
       <div className="mt-[14px] overflow-x-auto">
-        {!lines ? <p className="text-muted text-[12px]">{previewError || 'Loading the warehouse availability…'}</p> : (
+        <SkeletonShape when={!lines && !previewError} label="Loading the warehouse availability">
+        {!lines && previewError ? <p className="text-muted text-[12px]">{previewError}</p> : (
           <table className="w-full min-w-[620px] [border-collapse:collapse] text-[12.5px] [&_th]:p-[8px] [&_th]:text-left [&_th]:text-muted [&_th]:text-[10.5px] [&_th]:font-[750] [&_th]:tracking-[.08em] [&_th]:uppercase [&_td]:p-[8px] [&_td]:border-t [&_td]:border-line [&_td]:align-top">
             <thead><tr><th>Item</th><th>Requested</th><th>Available (max)</th><th>Unavailable</th><th>Expected restock</th></tr></thead>
             <tbody>
-              {lines.map((line, index) => {
+              {(lines ?? FULFILLMENT_LINES).map((line, index) => {
                 const unavailable = Math.max(0, Number(line.requested) - Number(line.available || 0));
                 return (
                   <tr key={line.item_id}>
@@ -252,6 +255,7 @@ export function FulfillmentModal({ request, onClose, onDone }) {
             </tbody>
           </table>
         )}
+        </SkeletonShape>
       </div>
 
       {previewError && lines && <Callout tone="danger">{previewError}</Callout>}

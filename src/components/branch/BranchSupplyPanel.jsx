@@ -9,7 +9,9 @@ import { api, firstValidationMessage } from '../../lib/api';
 import {
   BRANCH_EDITABLE, BRANCH_STEPS, branchStep, combineLine, findDuplicate, putLine, removeLine, toRequestItems,
 } from '../../lib/branchWorkspace';
-import { EmptyState, LoadingState, Notice } from '../ApiUi';
+import { EmptyState, Notice } from '../ApiUi';
+import { SkeletonShape } from '../SkeletonView';
+import { SUPPLY_REQUESTS } from '../../lib/skeletonSamples';
 import { formatDate, formatNumber } from '../../lib/format';
 import { estimateNotice } from '../../lib/supplyEstimate';
 import useRemote from '../../lib/useRemote';
@@ -269,7 +271,8 @@ export default function BranchSupplyPanel({ branchQuery = {}, location = null, p
     async () => (await api.get('/supply-requests', { tab: 'all', sort: 'newest', per_page: 50, ...(preview && locationId ? { location_id: locationId } : {}), ...(FILTER_QUERY[filter] || {}) })).data || [],
     [filter, preview, locationId],
   );
-  const requests = remote.data || [];
+  const waiting = remote.loading && !remote.data;
+  const requests = waiting ? SUPPLY_REQUESTS : remote.data || [];
   const updates = useRemote(async () => (preview ? [] : (await api.get('/notifications', { unread_only: 1, per_page: 20 })).data || []), [preview]);
   const reloadUpdates = updates.reload;
   const { reload } = remote;
@@ -383,7 +386,8 @@ export default function BranchSupplyPanel({ branchQuery = {}, location = null, p
           </header>
           <div className="p-[14px_16px_16px] max-[761px]:p-[12px]">
             {editing?.status === 'returned' && <Callout><b>Admin returned it:</b> {editing.returned_reason}</Callout>}
-            {loadingProducts ? <LoadingState label="Loading warehouse items…" /> : products.length === 0 ? (
+            <SkeletonShape when={loadingProducts} label="Loading warehouse items">
+            {!loadingProducts && products.length === 0 ? (
               <EmptyState label="No warehouse items are available for this brand yet." detail="Admin adds warehouse products per brand." />
             ) : (
               <div className="grid gap-[16px] mt-[2px]">
@@ -527,6 +531,7 @@ export default function BranchSupplyPanel({ branchQuery = {}, location = null, p
                 )}
               </div>
             )}
+            </SkeletonShape>
           </div>
         </section>
 
@@ -543,8 +548,9 @@ export default function BranchSupplyPanel({ branchQuery = {}, location = null, p
               <button type="button" className={`${BTN_GHOST} ${BTN_SMALL}`} onClick={() => void reload()}>Retry</button>
             </div>
           )}
-          {!preview && <SupplyUpdates updates={updates} requests={requests} onShow={showRequest} />}
-          {remote.loading && !remote.data ? <LoadingState label="Loading requests…" /> : requests.length === 0 ? (
+          {!preview && <SupplyUpdates updates={updates} requests={waiting ? [] : requests} onShow={showRequest} />}
+          <SkeletonShape when={waiting} label="Loading requests">
+          {requests.length === 0 ? (
             <div className="py-[48px] flex flex-col items-center justify-center gap-[6px] text-center text-[#98a2b8]">
               <p className="m-0 text-[15px] font-[500]">{filter ? 'No requests in this view.' : 'No requests yet.'}</p>
               <p className="m-0 text-[13px]">{filter ? 'Choose another view.' : 'Submitted requests will appear here.'}</p>
@@ -556,6 +562,7 @@ export default function BranchSupplyPanel({ branchQuery = {}, location = null, p
               ))}
             </div>
           )}
+          </SkeletonShape>
         </section>
       </div>
 
