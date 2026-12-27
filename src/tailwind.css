@@ -1740,10 +1740,14 @@ td button:hover:not(:disabled) { color: var(--text); border-color: var(--border-
 .sk-shape tbody td *, .sk-shape [role='listitem'] * { visibility: hidden !important; }
 /* A side panel (data-sk-content): its lines and boxes stay, the words, icons and buttons are hidden. */
 .sk-shape [data-sk-content], .sk-shape [data-sk-content] * { -webkit-text-fill-color: transparent !important; }
-.sk-shape [data-sk-content] :is(button, svg, img, [data-sk-block], tbody td *) { visibility: hidden !important; }
+.sk-shape [data-sk-content] :is(button, svg, img, [data-sk-block], .status-pill, tbody td *) { visibility: hidden !important; }
 .sk-shape [data-sk-content] h3::before { visibility: hidden; }
+/* What is inside stands still: only the light moves. */
+.sk-shape * { animation: none !important; transition: none !important; }
+/* A shape drawn by the loading view itself (dashboard/ChartShapes.jsx). */
+.sk-fill { position: relative; display: block; overflow: hidden; border-radius: 5px; background: color-mix(in srgb, var(--text) 9%, transparent); }
 .sk-bar { position: absolute; overflow: hidden; background: color-mix(in srgb, var(--text) 9%, transparent); }
-.sk-bar::after { content: ''; position: absolute; inset: 0; transform: translateX(-100%); animation: sk-pass 1.5s ease-in-out infinite; animation-delay: calc(var(--sk-x, 0) * .4ms);
+.sk-fill::after, .sk-bar::after { content: ''; position: absolute; inset: 0; transform: translateX(-100%); animation: sk-pass 1.5s ease-in-out infinite; animation-delay: calc(var(--sk-x, 0) * .4ms);
   background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--text) 20%, transparent), transparent); }
 @keyframes sk-pass { to { transform: translateX(100%); } }
-@media (prefers-reduced-motion: reduce) { .sk-bar::after { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .sk-bar::after, .sk-fill::after { animation: none; } }

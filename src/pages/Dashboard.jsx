@@ -17,7 +17,7 @@ import { formatDate, formatNumber, localDateInputValue, titleCase } from '../lib
 import { kpiConversionRate } from '../lib/conversion';
 import RecordCode from '../components/RecordCode';
 import { downloadCsv, downloadPdf } from '../lib/export';
-import { EmptyState, LoadingState, Notice, PageHeader, Pagination, StatusBadge } from '../components/ApiUi';
+import { EmptyState, Notice, PageHeader, Pagination, StatusBadge } from '../components/ApiUi';
 import { useAuth } from '../context/AuthContext';
 import { can, panelsFor } from '../lib/roleAccess';
 import {
@@ -33,6 +33,7 @@ import {
   SupplyStageTracker,
   TopBranchesBars,
 } from '../components/dashboard/Charts';
+import SkeletonView from '../components/SkeletonView';
 import { FollowUpBySalesTable } from '../components/dashboard/FollowUpPanels';
 
 /* ------------------------------------------------------------------ */
@@ -63,13 +64,31 @@ function PanelShell({ title, subtitle, actions, children, chart = false, large =
   );
 }
 
+/** Sample data that gives the first loading view of each panel its shape. Never shown as text. */
+const repeat = (length, make) => Array.from({ length }, (_, i) => make(i));
+const SAMPLE = {
+  kpis: { total_inquiries: 100, active_applicants: 100, conversion_rate_percent: 75.25, supply_requests: 100, fulfillment_rate_percent: 75.25, critical_inventory_items: 10, endorsed_inquiries: 100, converted_inquiries: 75 },
+  funnel: { inquiry: 100, qualified: 10, scheduled: 50, approved: 15, active_franchisee: 10 },
+  inventory: { normal: 100, low: 10, critical: 10 },
+  branches: repeat(8, (i) => ({ location_id: i, name: 'Brand Branch City Name', quantity: 80 - i * 8, sales: 80 - i * 8 })),
+  applications: repeat(6, (i) => ({ id: i, full_name: 'Applicant name', applicant_code: 'APL-2026-00000', brand: 'Brand', application_date: '2026-01-01', status: 'scheduled' })),
+  transactions: repeat(7, (i) => ({ id: i, transaction_date: '2026-01-01T09:00:00+08:00', type: 'replenishment', quantity: -10, balance_after: 1000, inventory: { product: { name: 'Fresh Milk' }, location: { name: 'Franchise Titan Central Warehouse' } }, recorded_by: { full_name: 'Sample name' } })),
+  meta: { current_page: 1, last_page: 9, per_page: 7, total: 63 },
+  performance: { on_time_rate: 95.5, delivered: 100, on_time: 95, returned_rate: 5.5, submitted: 100, returned: 5 },
+  insights: {
+    insights: ['Three branches with their names are the most produced this week across branches.', 'Candidates are in the pipeline across the active branches.', 'A shorter line about the network.'].map((message, i) => ({ type: `sample-${i}`, message })),
+    alerts: ['Inventory items have reached the critical level.', 'Scheduled applicants have no activity in the last 14 days.', 'Supply requests are past their target delivery date.'].map((message, i) => ({ severity: 'none', message, id: i })),
+  },
+};
+
 /**
  * Panel body: loading and error always win, then `empty` — but only when the
  * caller actually passes one (pass `null` once real rows exist). This used to
  * render the empty state unconditionally, which is why every panel looked blank.
  */
 function PanelBody({ loading, error, empty, children }) {
-  if (loading) return <LoadingState label="Loading panel…" />;
+  // The panel itself, drawn with the last data or with samples (SAMPLE below), as a loading view of the same shape.
+  if (loading) return <SkeletonView label="Loading panel"><div data-sk-content="">{children}</div></SkeletonView>;
   if (error) return <Notice type="error" inline>{error}</Notice>;
   if (empty) return empty;
   return children;
@@ -279,7 +298,7 @@ function kpiTone(descriptor, value) {
 
 function KpiGrid({ role, kpi, loading, error }) {
   const descriptors = KPI_SETS[role] || KPI_SETS.admin;
-  const data = kpi || {};
+  const data = kpi || (loading ? SAMPLE.kpis : {});
 
   return (
     <PanelBody
@@ -429,7 +448,7 @@ function ApplicantFunnelPanel({ funnel, loading, error }) {
   return (
     <PanelShell chart title="Applicant funnel" subtitle="Drop-off between pipeline stages">
       <PanelBody loading={loading} error={error}>
-        <ApplicantFunnel funnel={funnel} />
+        <ApplicantFunnel funnel={funnel ?? (loading ? SAMPLE.funnel : undefined)} />
       </PanelBody>
     </PanelShell>
   );
@@ -439,7 +458,7 @@ function InventoryHealthPanel({ status, loading, error, title, subtitle }) {
   return (
     <PanelShell chart title={title} subtitle={subtitle}>
       <PanelBody loading={loading} error={error}>
-        <InventoryDonut status={status} />
+        <InventoryDonut status={loading && !Object.values(status ?? {}).some(Number) ? SAMPLE.inventory : status} />
       </PanelBody>
     </PanelShell>
   );
@@ -505,7 +524,7 @@ function TopBranchesPanel({ rows, loading, error }) {
       )}
     >
       <PanelBody loading={loading} error={error}>
-        <TopBranchesBars rows={shown} metric={metric} />
+        <TopBranchesBars rows={loading && !rows ? SAMPLE.branches : shown} metric={metric} />
       </PanelBody>
     </PanelShell>
   );
@@ -554,7 +573,7 @@ function RecentApplicationsPanel({ applications, loading, error }) {
         empty={rows.length ? null : <EmptyState label="No franchise applications yet." detail="Applications appear here as soon as a candidate is added." />}
       >
         <div className="p-[5px_18px_15px] [&>div]:min-h-[42px] [&>div]:flex [&>div]:items-center [&>div]:justify-between [&>div]:gap-3 [&>div]:border-b [&>div]:border-b-line [&>div]:text-text-secondary [&>div]:text-[9px] [&>div:last-child]:border-b-0 [&_strong]:text-text">
-          {rows.map((applicant) => (
+          {(loading && !rows.length ? SAMPLE.applications : rows).map((applicant) => (
             <div key={applicant.id}>
               <span>
                 {applicant.full_name}
@@ -639,7 +658,7 @@ function TransactionsPanel({ from, to }) {
           <table>
             <thead><tr><th>When</th><th>Type</th><th>Product</th><th>Location</th><th>Change</th><th>Balance after</th><th>Recorded by</th></tr></thead>
             <tbody>
-              {rows.map((row) => {
+              {(loading && !rows.length ? SAMPLE.transactions : rows).map((row) => {
                 const change = Number(row.quantity || 0);
                 return (
                   <tr key={row.id}>
@@ -658,15 +677,14 @@ function TransactionsPanel({ from, to }) {
             </tbody>
           </table>
         </div>
-        <Pagination meta={data?.meta} onPage={setPage} />
+        <Pagination meta={data?.meta ?? (loading ? SAMPLE.meta : undefined)} onPage={setPage} />
       </PanelBody>
     </PanelShell>
   );
 }
 
 function FranchisingInsights({ data, loading, error }) {
-  const insights = data?.insights || [];
-  const alerts = data?.alerts || [];
+  const { insights = [], alerts = [] } = data ?? (loading ? SAMPLE.insights : {});
   return (
     <PanelShell large title="Insights" subtitle="What the network is telling you right now">
       <PanelBody loading={loading} error={error}>
@@ -717,7 +735,7 @@ function StageBreakdownPanel({ stages, loading, error }) {
 /** The two results of the supply process, for the requests of the chosen dates: how many arrived on time,
  * and how many went back to the branch because of missing details (Logistics never sees those). */
 function SupplyPerformancePanel({ data, isAdmin, loading, error }) {
-  const p = data ?? {};
+  const p = data ?? (loading ? SAMPLE.performance : {});
   const rows = [
     { label: 'On-time deliveries', rate: p.on_time_rate, of: p.delivered, detail: `${formatNumber(p.on_time)} of ${formatNumber(p.delivered)} arrived on or before the confirmed date`, none: 'No deliveries in these dates', good: Number(p.on_time_rate) >= 80 },
     ...(isAdmin ? [{ label: 'Returned for incomplete details', rate: p.returned_rate, of: p.submitted, detail: `${formatNumber(p.returned)} of ${formatNumber(p.submitted)} requests went back to the branch`, none: 'No requests in these dates', good: Number(p.returned_rate) <= 20 }] : []),
@@ -729,7 +747,7 @@ function SupplyPerformancePanel({ data, isAdmin, loading, error }) {
           {rows.map((r) => (
             <div key={r.label} className="min-w-0 flex flex-col gap-[8px]">
               <span className="flex items-baseline justify-between gap-3"><span className="text-text text-[13.5px] font-[600]">{r.label}</span><b className={`text-[22px] font-[700] leading-none tabular-nums ${!r.of ? 'text-muted' : r.good ? 'text-success-text' : 'text-warning-text'}`}>{r.of ? `${formatNumber(r.rate, 1)}%` : '—'}</b></span>
-              <span className="block h-[6px] overflow-hidden rounded-[3px] [background:var(--surface-strong)]" aria-hidden="true"><i className={`block h-full rounded-[3px] ${r.good ? '[background:var(--success)]' : '[background:var(--warning)]'}`} style={{ width: `${r.of ? Math.min(100, Number(r.rate)) : 0}%` }} /></span>
+              <span data-sk-block="" className="block h-[6px] overflow-hidden rounded-[3px] [background:var(--surface-strong)]" aria-hidden="true"><i className={`block h-full rounded-[3px] ${r.good ? '[background:var(--success)]' : '[background:var(--warning)]'}`} style={{ width: `${r.of ? Math.min(100, Number(r.rate)) : 0}%` }} /></span>
               <span className="text-muted text-[12px]">{r.of ? r.detail : r.none}</span>
             </div>
           ))}
@@ -972,7 +990,7 @@ function DashboardBody({ role, panels }) {
       case 'stageTracker':
         return <SupplyStageTracker key="tracker" data={pipeline.data} loading={pipeline.loading} error={pipeline.error} />;
       case 'stageChevrons':
-        if (pipeline.loading) return <LoadingState key="chevrons" label="Loading supply pipeline…" />;
+        if (pipeline.loading) return <SkeletonView key="chevrons-loading" label="Loading supply pipeline"><div data-sk-content=""><StageChevronChart stages={[]} avgCycleTime={3.6} /></div></SkeletonView>;
         if (pipeline.error) return <Notice key="chevrons" type="error" inline>{pipeline.error}</Notice>;
         return (
           <StageChevronChart
@@ -1052,7 +1070,11 @@ function FranchiseeDashboard() {
     ]);
     return { applicants: applicants.data, inventories: inventories.data, requests: requests.data };
   }, []);
-  if (loading) return <LoadingState label="Loading franchise overview…" />;
+  if (loading) return (
+    <SkeletonView label="Loading franchise overview">
+      <div data-sk-content="" className="metric-grid grid gap-[13px] mb-[18px] grid-cols-4 max-[681px]:grid-cols-2">{repeat(4, (i) => <Metric key={i} label="Sample label" value={100} caption="Sample caption text" />)}</div>
+    </SkeletonView>
+  );
   if (error) return <Notice type="error" inline>{error}</Notice>;
   const critical = data.inventories.filter((item) => item.stock_status === 'critical').length;
   const openRequests = data.requests.filter((item) => !['completed', 'cancelled', 'rejected'].includes(item.status)).length;

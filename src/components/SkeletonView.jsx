@@ -2,6 +2,7 @@
 // seen) rows, its contents hidden, and a moving bar is laid over every text, icon, badge and button.
 // Table headings, card borders and row lines stay visible, so nothing jumps when the data arrives.
 import React, { useLayoutEffect, useRef, useState } from 'react';
+import { SkeletonContext } from '../lib/skeletonContext';
 
 const BLOCKS = 'button, .status-pill, [data-sk-block]';
 const SKIP = '[data-sk-skip]'; // stays as it is (e.g. a close button shown over the loading view)
@@ -13,7 +14,7 @@ function measure(root) {
   const out = [];
   const add = (r, clip, extra = {}) => {
     const left = Math.max(r.left, clip.left); const right = Math.min(r.right, clip.right);
-    if (right - left < 6 || r.height < 4 || r.top > window.innerHeight * 2) return;
+    if (right - left < 6 || r.height < 4 || r.top - base.top > 6000) return;
     // Pieces of one line of text make one bar.
     const last = out[out.length - 1];
     if (extra.text && last?.text && Math.abs(last.top - (r.top - base.top)) < 2 && Math.abs(last.left + last.width - (left - base.left)) < 9) { last.width = right - base.left - last.left; return; }
@@ -32,7 +33,7 @@ function measure(root) {
         if (child.matches(SKIP)) continue;
         const box = child.getBoundingClientRect();
         if (!box.width || !box.height) continue;
-        if (child.matches(BLOCKS) && box.width > 30) add(box, clip, { radius: Math.min(parseFloat(getComputedStyle(child).borderRadius) || 6, box.height / 2) });
+        if (child.matches(BLOCKS) && (box.width > 30 || child.hasAttribute('data-sk-block'))) add(box, clip, { radius: Math.min(parseFloat(getComputedStyle(child).borderRadius) || 6, box.height / 2) });
         else if (['svg', 'img'].includes(child.tagName.toLowerCase())) { if (box.width >= 12) add(box, clip, { radius: 4 }); }
         else walk(child, getComputedStyle(child).overflowX === 'visible' ? clip : { left: Math.max(clip.left, box.left), right: Math.min(clip.right, box.right) });
       }
@@ -57,7 +58,7 @@ export default function SkeletonView({ label = 'Loading', children }) {
   }, []);
   return (
     <div className="relative" role="status" aria-label={label}>
-      <div ref={ref} className="sk-shape" aria-hidden="true" inert>{children}</div>
+      <div ref={ref} className="sk-shape" aria-hidden="true" inert><SkeletonContext.Provider value>{children}</SkeletonContext.Provider></div>
       <div aria-hidden="true" className="absolute inset-0 z-[6] overflow-hidden pointer-events-none">
         {bars.map((b, i) => <span key={i} className="sk-bar" style={{ left: b.left, top: b.top, width: b.width, height: b.height, borderRadius: b.radius, '--sk-x': Math.round(b.left) }} />)}
       </div>
