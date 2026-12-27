@@ -1853,11 +1853,6 @@ export default function Branches() {
                     </span>
                     {view !== 'half' && <LayoutToggle value={layout} onChange={setLayout} />}
                   </div>
-                  <div className="flex flex-wrap items-center gap-[6px_18px] text-[12.5px] text-muted">
-                    <span className="mr-auto">Needs attention first, oldest count first</span>
-                    <label className="inline-flex items-center gap-[6px] cursor-pointer"><input type="checkbox" className="accent-[var(--primary)]" checked={showDemo} onChange={(event) => setShowDemo(event.target.checked)} /> Show demo data</label>
-                    {role === 'admin' && <ArchivedSwitch on={showArchived} onChange={setShowArchived} />}
-                  </div>
                 </div>
                 {!ordered.length ? (
                   <EmptyState label="No branches match your search." detail="Try a different branch name, location or brand." />
@@ -1870,6 +1865,11 @@ export default function Branches() {
                     {ordered.map((branch) => <BranchGridCard key={branch.id} {...viewOf(branch)} onOpen={() => openBranch(branch)} />)}
                   </div>
                 )}
+                <div className="flex flex-wrap items-center gap-[6px_18px] p-[12px_18px] border-t border-line text-[12.5px] text-muted">
+                  <span className="mr-auto">Needs attention first, oldest count first</span>
+                  <label className="inline-flex items-center gap-[6px] cursor-pointer"><input type="checkbox" className="accent-[var(--primary)]" checked={showDemo} onChange={(event) => setShowDemo(event.target.checked)} /> Show demo data</label>
+                  {role === 'admin' && <ArchivedSwitch on={showArchived} onChange={setShowArchived} />}
+                </div>
               </section>
 
               {view === 'half' && selected && (
