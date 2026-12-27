@@ -15,7 +15,7 @@ const DAY_MS = 24 * 3600_000;
 const manilaDay = (ms: number) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila' }).format(new Date(ms));
 const onBreak = (ms: number) => { const d = manilaDay(ms).slice(5); return d >= '12-24' || d <= '01-01'; };
 
-export async function shiftOpenSessions(db: Db, keep: string[] = ['Wendy Chua']) {
+export async function shiftOpenSessions(db: Db, keep: string[] = ['Wendy Chua', 'Wilma Chan']) {
   const kept = `{${keep.map((n) => `"${n.replace(/"/g, '')}"`).join(',')}}`;
   // Sessions not to move: someone in them is logged, or an applicant to keep is in them.
   const fixed = `select p.session_id from schedule_session_participants p

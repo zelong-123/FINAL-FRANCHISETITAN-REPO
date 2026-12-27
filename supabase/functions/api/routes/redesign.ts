@@ -19,7 +19,7 @@ import { readLocation, formatLocation, branchNameFromSite } from '../services/ps
 import { inviteAccount, inviteDelivery } from '../services/accounts.ts';
 import {
   checklist, enterStage, assertNotInReview, isLateLog, latestActivity, latestSigned, loiOutdated, preload, REVIEWED_STAGES, sessionActions, sessionStatus, reviewFiles, reviewStage, SITE_PHOTOS, SITE_TYPES, siteState, STAGE_INFO, STAGES,
-  stageOf, submissionOf, submitStage, unopened, waitingOn, type Preload, type Stage,
+  stageOf, submissionOf, submitStage, unopenedFiles, waitingOn, type Preload, type Stage,
 } from '../services/redesign/stages.ts';
 import { logEvent } from '../services/applicantStage.ts';
 import { CLEARANCE_STAGES, clearanceOf, clearanceProofs, decideClearance, saveClearance } from '../services/redesign/clearance.ts';
@@ -142,7 +142,8 @@ redesignRoutes.get('/pipeline/applicants/:applicant', staff, async (c) => {
   }
   const signed = await db.query(
     `select id, kind, version, signer_name, signed_at, method, reference, otp_contact, signer_device, document_id, (select k.signed_at from agreement_countersigns k where k.signed_document_id = d.id) as countersigned_at,
-       exists (select 1 from signed_document_views v where v.signed_document_id = d.id and v.user_id = $2) as opened_by_me
+       (exists (select 1 from signed_document_views v where v.signed_document_id = d.id and v.user_id = $2)
+         or exists (select 1 from activity_document_views w where w.document_id = d.document_id and w.user_id = $2)) as opened_by_me -- a paper copy is opened as a file
      from signed_documents d where applicant_id = $1 order by kind, version desc`, [a.id, c.get('user').id],
   );
   const site = await siteState(db, a);
@@ -170,6 +171,7 @@ redesignRoutes.get('/pipeline/applicants/:applicant', staff, async (c) => {
   const [franchisee] = await db.query(`select id, invite_sent_at, invite_accepted_at from franchisees where applicant_id = $1 limit 1`, [a.id]);
   const [branch] = await db.query(`select id, name, address, branch_code from franchise_locations where applicant_id = $1 order by id limit 1`, [a.id]);
   const files = REVIEWED_STAGES.includes(current) ? await reviewFiles(db, a, current) : { documents: [], signed: [] };
+  const left = roleName(c) === 'admin' ? await unopenedFiles(db, a, current, Number(c.get('user').id)) : null;
   return ok(c, {
     ...sum,
     applicant: {
@@ -185,7 +187,7 @@ redesignRoutes.get('/pipeline/applicants/:applicant', staff, async (c) => {
     links, application: form ? { data: form.data, submitted_at: form.submitted_at, updated_at: form.updated_at } : null, valid_id: validId ?? null,
     follow_ups: followUps, history, franchisee: franchisee ?? null, branch: branch ?? null,
     branch_preview: { name: branchNameFromSite(a.brand_name, a.site?.location), address: site.text },
-    review: { files: files.documents.length + files.signed.length, unopened: roleName(c) === 'admin' ? await unopened(db, a, current, Number(c.get('user').id)) : null },
+    review: { files: files.documents.length + files.signed.length, unopened: left?.length ?? null, unopened_files: left ?? [] },
   });
 });
 

@@ -71,7 +71,7 @@ if (!process.argv.includes('--empty')) {
     from activity_schedules s join applicants a on a.id = s.applicant_id where a.full_name = 'Cristina Manalo' and s.status = 'confirmed' and s.starts_at > now() order by s.id desc limit 1`);
   await db.query(`update activity_schedules s set news_kind = 'request', news_at = now() from schedule_notices n where n.activity_schedule_id = s.id and n.link_hash = 'local-request'`);
   const [paid] = await db.query(`insert into applicants (full_name, email, phone, status, stage, stage_entered_at, preferred_brand_id, application_date, applicant_code, assigned_sales_user_id)
-    values ('Dennis Aquino', 'dennis.aquino@example.com', '09176000006', 'scheduled', 'training', now() - interval '1 day', (select id from brands order by id limit 1), current_date, 'APL-LOCAL-6', (select id from users where email = 'sales@franchisetitan.local')) returning id`);
+    values ('Danilo Arceo', 'danilo.arceo@example.com', '09176000006', 'scheduled', 'training', now() - interval '1 day', (select id from brands order by id limit 1), current_date, 'APL-LOCAL-6', (select id from users where email = 'sales@franchisetitan.local')) returning id`);
   await db.query(`update applicants set milestones = coalesce(milestones, '{}'::jsonb) || '{"orientation_attended": true}'::jsonb where id = $1`, [paid.id]);
   await db.query(`insert into activity_schedules (applicant_id, activity_type, title, starts_at, ends_at, status, attended, scheduled_by_user_id, assigned_to_user_id)
     select $1, 'orientation', 'Orientation/Tasting', now() - interval '9 days', now() - interval '9 days' + interval '2 hours', 'completed', true, u.id, u.id from users u where u.email = 'sales@franchisetitan.local'`, [paid.id]);

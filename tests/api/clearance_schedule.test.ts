@@ -211,7 +211,7 @@ test('schedule email: sent when Admin approves, formal, with a live choice of th
   await q(`update schedule_sessions set max_capacity = 10 where max_capacity = 1`);
   // The new schedule allows one request; joining a session with a seat; declined with a reason.
   const mate = await person('orientation');
-  assert.equal((await book(mate.id, day(23), '13:00')).status, 201);
+  assert.equal((await book(mate.id, day(18), '13:00')).status, 201); // inside the 30 days the options look ahead, on any weekday
   const next = page(moved);
   const join = (await pub('GET', `/public/schedule/${next}`)).json.data.options.find((o: any) => o.session_id !== null);
   assert.ok(join, 'a session of the same Sales user with a seat is offered');

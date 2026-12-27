@@ -120,7 +120,7 @@ export default function ApplicantRecord() {
           {view === 'inquiry' ? <InquiryView data={data} />
             : shown && <StageView data={data} stage={shown} role={role} canEdit={canEdit && shown.state === 'current'} onChanged={done} reload={load} />}
           {shown?.state === 'current' && isSales && current.key !== 'activation' && <SubmitBar data={data} stage={current} onDone={done} />}
-          {shown?.state === 'current' && isAdmin && sub?.state === 'submitted' && <ReviewBox data={data} stage={current} onDone={done} />}
+          {shown?.state === 'current' && isAdmin && sub?.state === 'submitted' && <ReviewBox data={data} stage={current} onDone={done} reload={load} />}
           {shown?.state === 'current' && current.key === 'activation' && <Activation data={data} isAdmin={isAdmin} onDone={done} />}
         </main>
         <aside aria-label="Applicant details" className="min-w-0 flex flex-col gap-[14px]">
@@ -268,8 +268,8 @@ function StageView({ data, stage, role, canEdit, onChanged, reload }) {
       </section>
       {stage.key === 'orientation' && stage.state === 'current' && <SessionCard data={data} stage={stage} role={role} what="Orientation" />}
       {stage.key === 'loi_site' && !locked && <LoiSite data={data} canEdit={canEdit} role={role} onChanged={onChanged} reload={reload} />}
-      {stage.key === 'application' && !locked && <Application data={data} canEdit={canEdit} onChanged={onChanged} />}
-      {stage.key === 'payment' && !locked && <Agreement data={data} canEdit={canEdit} onChanged={onChanged} />}
+      {stage.key === 'application' && !locked && <Application data={data} canEdit={canEdit} onChanged={onChanged} reload={reload} />}
+      {stage.key === 'payment' && !locked && <Agreement data={data} canEdit={canEdit} onChanged={onChanged} reload={reload} />}
       {['payment', 'training', 'activation'].includes(stage.key) && !locked && <PaymentClearance data={data} role={role} onDone={onChanged} reload={reload} />}
       {stage.key === 'training' && stage.state === 'current' && <SessionCard data={data} stage={stage} role={role} what="Training" />}
     </>
@@ -395,7 +395,7 @@ function LoiSite({ data, canEdit, role, onChanged, reload }) {
       <Card>
         <SectionTitle right={loi ? <span className="text-[12px] font-bold text-[#16a34a]">{loi.method === 'esign' ? 'E-signed' : 'Paper copy'} · {fmtDateTime(loi.signed_at)}</span> : null}>1 · Letter of Intent</SectionTitle>
         {loi && data.loi_outdated && <Notice type="warning">The proposed site changed after this LOI was signed. The applicant must sign the LOI with the new address.</Notice>}
-        {loi && <SignedRow data={data} doc={loi} />}
+        {loi && <SignedRow data={data} doc={loi} onOpened={reload} />}
         {canSign ? (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-[10px]">
             <div className="flex flex-col gap-2 p-[14px] rounded-[8px] border-[1.5px] border-[#6366f1] bg-surface-subtle">
@@ -515,7 +515,7 @@ function LoiSite({ data, canEdit, role, onChanged, reload }) {
   );
 }
 
-function Application({ data, canEdit, onChanged }) {
+function Application({ data, canEdit, onChanged, reload }) {
   const [busy, setBusy] = useState(false);
   const [link, setLink] = useState(null);
   const [msg, setMsg] = useState('');
@@ -546,7 +546,7 @@ function Application({ data, canEdit, onChanged }) {
                 <span className={`text-[10.5px] font-extrabold ${k === 'Address' ? 'text-muted' : id.source === 'qr' ? 'text-[#16a34a]' : 'text-[#d97706]'}`}>{k === 'Address' ? 'TYPED' : id.source === 'qr' ? 'FROM QR' : 'CHECK'}</span></span>
             ))}
             {id.name_matches === false && <span className="sm:col-span-2"><Notice type="warning">The name on the ID does not match the applicant record. Check it before approving.</Notice></span>}
-            {id.document_id && <button type="button" className="w-max bg-transparent border-0 p-0 text-[13px] font-bold text-accent cursor-pointer" onClick={() => openDocument(data.id, id.document_id)}>Open the ID photo</button>}
+            {id.document_id && <button type="button" className="w-max bg-transparent border-0 p-0 text-[13px] font-bold text-accent cursor-pointer" onClick={() => openDocument(data.id, id.document_id).then(reload)}>Open the ID photo</button>}
           </div>
         ) : <p className="m-0 text-[13px] text-muted">PhilSys card and ePhilID are read from the QR. Driver's license, passport and UMID are typed by the applicant and checked by Admin.</p>}
       </Card>
@@ -565,7 +565,7 @@ function Application({ data, canEdit, onChanged }) {
 }
 
 /** Stage 5: the franchise agreement, e-signed by the applicant on the Applicant link, then by Admin for Franchise Titan. */
-function Agreement({ data, canEdit, onChanged }) {
+function Agreement({ data, canEdit, onChanged, reload }) {
   const [busy, setBusy] = useState(false);
   const [link, setLink] = useState(null);
   const [msg, setMsg] = useState('');
@@ -580,7 +580,7 @@ function Agreement({ data, canEdit, onChanged }) {
   return (
     <Card>
       <SectionTitle right={<span className={`text-[12px] font-bold ${item?.done ? 'text-[#16a34a]' : 'text-[#d97706]'}`}>{item?.done ? (signed ? `E-signed · ${fmtDateTime(signed.signed_at)}` : 'Older record') : 'Not signed yet'}</span>}>Franchise agreement</SectionTitle>
-      {signed && <SignedRow data={data} doc={signed} />}
+      {signed && <SignedRow data={data} doc={signed} onOpened={reload} />}
       {signed && !(canEdit && returned) ? null
         : item?.done && !signed ? <p className="m-0 text-[13px] text-muted">{item.detail}.</p>
           : (
@@ -596,7 +596,8 @@ function Agreement({ data, canEdit, onChanged }) {
   );
 }
 
-export function SignedRow({ data, doc }) {
+/** `onOpened` reloads the record after the document was opened, so the review sees it at once. */
+export function SignedRow({ data, doc, onOpened }) {
   const [open, setOpen] = useState(false);
   return (
     <>
@@ -606,16 +607,16 @@ export function SignedRow({ data, doc }) {
             <span className="text-[11.5px] text-muted">{doc.method === 'esign' ? `E-signed ${fmtDateTime(doc.signed_at)} · code sent to ${doc.otp_contact ?? 'email'}` : `Paper copy uploaded ${fmtDateTime(doc.signed_at)}`}</span>
             {doc.countersigned_at && <span className="text-[11.5px] text-muted">Signed for Franchise Titan {fmtDateTime(doc.countersigned_at)}</span>}</span></span>
         <span className="flex items-center gap-[10px]">{doc.opened_by_me !== undefined && <span className={`text-[11.5px] font-bold ${doc.opened_by_me ? 'text-[#16a34a]' : 'text-muted'}`}>{doc.opened_by_me ? 'Opened by you' : 'Not opened by you'}</span>}
-          <Button variant="outline" className="min-h-[36px]" onClick={() => (doc.method === 'paper' && doc.document_id ? openDocument(data.id, doc.document_id) : setOpen(true))}>Open</Button></span>
+          <Button variant="outline" className="min-h-[36px]" onClick={() => (doc.method === 'paper' && doc.document_id ? openDocument(data.id, doc.document_id).then(() => onOpened?.()) : setOpen(true))}>Open</Button></span>
       </div>
-      {open && <SignedViewer applicantId={data.id} doc={doc} onClose={() => setOpen(false)} />}
+      {open && <SignedViewer applicantId={data.id} doc={doc} onClose={() => { setOpen(false); onOpened?.(); }} />}
     </>
   );
 }
 
-function SignedList({ data }) {
+function SignedList({ data, onOpened }) {
   if (!data.signed.length) return null;
-  return <Card><SectionTitle>Signed documents</SectionTitle>{data.signed.map((d) => <SignedRow key={d.id} data={data} doc={d} />)}</Card>;
+  return <Card><SectionTitle>Signed documents</SectionTitle>{data.signed.map((d) => <SignedRow key={d.id} data={data} doc={d} onOpened={onOpened} />)}</Card>;
 }
 
 function SignedViewer({ applicantId, doc, onClose }) {
@@ -662,13 +663,22 @@ function SubmitBar({ data, stage, onDone }) {
   );
 }
 
-function ReviewBox({ data, stage, onDone }) {
+function ReviewBox({ data, stage, onDone, reload }) {
   const [remarks, setRemarks] = useState('');
   const [visited, setVisited] = useState('');
   const [visitedOn, setVisitedOn] = useState('');
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const left = data.review?.unopened ?? 0;
+  const files = data.review?.unopened_files ?? [];
+  // Opens a file from here: the same viewers as the sections above.
+  const [viewing, setViewing] = useState(null);
+  const openFile = (f) => {
+    const slot = data.site.slots.find((s) => Number(data.site.photo_ids?.[s.key]) === f.id);
+    if (f.kind === 'document' && !slot) { openDocument(data.id, f.id).then(reload); return; }
+    setViewing(slot ? { slot, photo: data.site.photos.find((p) => Number(p.id) === f.id) } : { doc: data.signed.find((d) => Number(d.id) === f.id) });
+  };
+  const closeFile = () => { setViewing(null); reload(); };
   // Stage 5: Admin signs the applicant's e-signed agreement for Franchise Titan before approving.
   const agreement = stage.key === 'payment' ? data.signed.find((d) => d.kind === 'agreement' && d.method === 'esign') : null;
   const unsigned = Boolean(agreement) && !agreement.countersigned_at;
@@ -708,6 +718,14 @@ function ReviewBox({ data, stage, onDone }) {
       <label className="flex flex-col gap-[6px] text-[12px] font-semibold text-muted">Remarks (required for Return or Reject)
         <textarea rows={2} value={remarks} onChange={(e) => setRemarks(e.target.value)} placeholder="e.g. The front photo is blurry; please retake it." className="border border-input-line rounded-[6px] bg-input-bg text-text text-[14px] p-[10px_12px] resize-y" />
       </label>
+      {files.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 text-[12.5px] text-text-secondary">
+          <span>Open {files.length > 1 ? 'these files' : 'this file'} to approve:</span>
+          {files.map((f) => <button key={`${f.kind}-${f.id}`} type="button" onClick={() => openFile(f)} className="inline-flex items-center gap-[6px] min-h-[30px] px-[10px] rounded-[6px] border border-line-strong bg-transparent text-text text-[12.5px] font-semibold cursor-pointer hover:bg-hover"><FaRegEye aria-hidden="true" />{f.label}</button>)}
+        </div>
+      )}
+      {viewing?.photo && <PhotoViewer applicantId={data.id} slot={viewing.slot} photo={viewing.photo} onClose={closeFile} />}
+      {viewing?.doc && <SignedViewer applicantId={data.id} doc={viewing.doc} onClose={closeFile} />}
       {error && <span className="text-[12.5px] text-[#ef4444]">{error}</span>}
       <div className="flex gap-2 flex-wrap">
         <Button variant="approve" className="flex-1" busy={busy === 'approve'} disabled={left > 0 || unsigned} onClick={() => decide('approve')}>Approve {label}</Button>

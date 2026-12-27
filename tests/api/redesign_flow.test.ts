@@ -202,7 +202,11 @@ test('LOI & Site review: Admin must open every file first', async () => {
   assert.equal(blocked.status, 422, JSON.stringify(blocked.json));
   const record = await call('GET', `/pipeline/applicants/${applicantId}`, { token: admin });
   assert.equal(record.status, 200, JSON.stringify(record.json));
+  const names = ['Front view', 'Foot traffic', 'Inside the space', 'Nearby stores', 'Letter of Intent'];
+  assert.deepEqual(record.json.data.review.unopened_files.map((f: any) => f.label), names, 'the page names what is left');
+  assert.match(blocked.json.errors.files[0], /Not opened yet: .*Letter of Intent/);
   for (const p of record.json.data.site.photos) await call('GET', `/applicants/${applicantId}/documents/${p.id}/download`, { token: admin });
+  assert.deepEqual((await call('GET', `/pipeline/applicants/${applicantId}`, { token: admin })).json.data.review.unopened_files.map((f: any) => f.label), ['Letter of Intent']);
   for (const s of record.json.data.signed) await call('GET', `/pipeline/applicants/${applicantId}/signed/${s.id}`, { token: admin });
   const approved = await call('POST', `/pipeline/applicants/${applicantId}/review`, { token: admin, body: { decision: 'approve', site_visited: 'no' } });
   assert.equal(approved.status, 200, JSON.stringify(approved.json));
