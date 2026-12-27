@@ -347,7 +347,7 @@ test('approval: Sales moves an approved schedule: the old one is official and th
   const start = async () => new Date((await q(`select starts_at from activity_schedules where id = $1`, [id]))[0].starts_at).toISOString();
   const at = (d: number, h: string) => new Date(`${day(d)}T${h}:00+08:00`).toISOString();
   const move = (d: number, h: string) => call('PUT', `/activities/${id}`, { token: sales, body: { starts_at: `${day(d)}T${h}`, duration_minutes: 120, agreed_via: 'SMS' } });
-  assert.match(err(await call('PUT', `/activities/${id}`, { token: sales, body: { starts_at: `${day(38)}T09:00`, duration_minutes: 120 } })), /how you agreed/);
+  assert.match(err(await call('PUT', `/activities/${id}`, { token: sales, body: { starts_at: `${day(38)}T09:00`, duration_minutes: 120, agreed_via: 'Pigeon' } })), /listed ways/);
   assert.match((await move(38, '09:00')).json.message, /stays official/);
   assert.equal(await start(), at(37, '09:00'));
   const other = await person('orientation');

@@ -214,8 +214,8 @@ test('Sales sessions wait for Admin; merge, confirm, cancel and Set Again', asyn
 test('Activities API: a Sales booking waits for Admin, the Complete and Attended halves, and order', async () => {
   const id = await schedulable();
   const body = (hour: string, days = 15) => ({ applicant_id: id, activity_type: 'orientation', title: 'Orientation/Tasting', starts_at: slot(days, hour), duration_minutes: 60, venue: 'Main Office (In-person)' });
-  assert.match((await call('POST', '/activities', { token: sales, body: body('09:00') })).json.errors.agreed_via[0], /how you agreed/);
-  const created = await call('POST', '/activities', { token: sales, body: { ...body('09:00'), agreed_via: 'Viber' } });
+  assert.match((await call('POST', '/activities', { token: sales, body: { ...body('09:00'), agreed_via: 'Pigeon' } })).json.errors.agreed_via[0], /listed ways/);
+  const created = await call('POST', '/activities', { token: sales, body: body('09:00') }); // how it was agreed is optional
   assert.equal(created.status, 201, JSON.stringify(created.json));
   const activity = created.json.data;
   assert.equal(activity.approval_status, 'pending_admin');

@@ -812,7 +812,6 @@ export default function Activities() {
       setActionError(multi ? 'Select at least one applicant.' : 'Select an applicant.');
       return;
     }
-    if (role === 'sales' && !form.agreed_via) { setActionError('Choose how you agreed on this schedule with the applicant.'); return; }
     // Whole-hour window (whole hours, 9 AM–5 PM starts, never past 6 PM).
     let window;
     try {

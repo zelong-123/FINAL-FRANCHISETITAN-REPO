@@ -98,7 +98,7 @@ async function moveBySales(c: Context<AppEnv>, session: Row, v: Row, move: () =>
   const start = v.start_at ? parseLocal(v.start_at) : new Date(session.start_at);
   const end = v.end_at ? parseLocal(v.end_at) : v.start_at ? new Date(start.getTime() + from[1] - from[0]) : new Date(session.end_at);
   if (start.getTime() === from[0] && end.getTime() === from[1]) return null;
-  const agreed = agreedVia(v.agreed_via, user);
+  const agreed = agreedVia(v.agreed_via);
   const seats = (session.active_participants ?? []).filter((p: Row) => applicantId === null || Number(p.applicant_id) === applicantId);
   const rows = await db.query(`select * from activity_schedules where id = any($1::bigint[]) and status in ('pending', 'confirmed') order by id`, [`{${seats.map((p: Row) => p.activity_schedule_id).filter(Boolean).join(',')}}`]);
   const official = rows.filter((r) => r.approval_status === 'immediate');
@@ -282,7 +282,7 @@ sessionRoutes.post('/schedule-sessions', gate, async (c) => {
   await assertApplicantsExist(db, v.applicant_ids);
   v.applicant_ids = v.applicant_ids.map(Number);
   await assertOwnApplicants(c, v.applicant_ids);
-  v.agreed_via = agreedVia(v.agreed_via, c.get('user'));
+  v.agreed_via = agreedVia(v.agreed_via);
   const result = await service.createSession(db, v, c.get('user'));
   const waits = await tellAdminOf(c, result.session, v.applicant_ids);
   return ok(c, { session: present(result.session), joined_existing: result.joined }, waits ? 'Schedule sent to Admin for approval.' : result.joined ? 'Added to the existing session.' : 'Session scheduled.', 201);
@@ -372,7 +372,7 @@ sessionRoutes.post('/schedule-sessions/:session/participants', gate, async (c) =
   const v = await validate(db, await readInput(c), { applicant_id: ['required', 'integer', 'exists:applicants,id'], agreed_via: ['nullable', 'string', 'max:40'] });
   const before = await load(c);
   await assertOwnApplicants(c, [v.applicant_id]);
-  const session = await service.addParticipant(db, before, v.applicant_id, c.get('user'), agreedVia(v.agreed_via, c.get('user')));
+  const session = await service.addParticipant(db, before, v.applicant_id, c.get('user'), agreedVia(v.agreed_via));
   const [applicant] = await db.query(`select id, applicant_code, full_name from applicants where id = $1`, [v.applicant_id]);
   await audit(c, db, 'schedule_session.participant_added', { type: 'App\\Models\\ScheduleSession', id: session.id }, { status: before.status }, { status: session.status, applicant_id: Number(v.applicant_id) });
   const waits = await tellAdminOf(c, session, [v.applicant_id]);

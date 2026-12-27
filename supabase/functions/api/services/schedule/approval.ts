@@ -17,11 +17,11 @@ import { activityLabel } from '../pipeline.ts';
 export const AGREED_VIA = ['Messenger', 'Viber', 'Call', 'SMS', 'In person'];
 export const NOT_IN_TIME = 'Not approved before the scheduled time.';
 
-/** Sales tells how the schedule was agreed with the applicant; Admin may leave it out. */
-export function agreedVia(value: unknown, actor: Row): string | null {
+/** How the schedule was agreed with the applicant: optional, one of the list when given. */
+export function agreedVia(value: unknown): string | null {
   const text = String(value ?? '').trim();
-  if (!text && isAdmin(actor)) return null;
-  if (!AGREED_VIA.includes(text)) fail('agreed_via', 'Choose how you agreed on this schedule with the applicant.');
+  if (!text) return null;
+  if (!AGREED_VIA.includes(text)) fail('agreed_via', 'Choose one of the listed ways, or leave it blank.');
   return text;
 }
 export const approvalOf = (actor: Row) => (isAdmin(actor) ? 'immediate' : 'pending_admin');

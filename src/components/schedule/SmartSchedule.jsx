@@ -240,7 +240,7 @@ function JoinConfirm({ row, applicantId, applicantName, onJoined, onCancel }) {
       {error && <p className="m-0 text-danger text-[12.5px]" role="alert">{error}</p>}
       <div className="flex gap-2">
         <button type="button" className={smallButton} disabled={busy} onClick={onCancel}>Cancel</button>
-        <button type="button" className={`${smallButton} border-accent`} disabled={busy || (isSales && !agreedVia)} onClick={join}>{busy ? 'Joining…' : 'Join'}</button>
+        <button type="button" className={`${smallButton} border-accent`} disabled={busy} onClick={join}>{busy ? 'Joining…' : 'Join'}</button>
       </div>
     </div>
   );

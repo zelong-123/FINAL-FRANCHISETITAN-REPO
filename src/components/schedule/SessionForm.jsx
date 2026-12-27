@@ -257,7 +257,7 @@ export default function SessionForm({ mode = 'create', session = null, applicant
       : `Set Again — ${applicant.full_name}`;
 
   // ---- Save area: what the user may do, by status and role ----
-  const baseDisabled = saving || checking || !ready || !evaluation || brandBlocked || (!isAdmin && mode !== 'edit' && !agreedVia);
+  const baseDisabled = saving || checking || !ready || !evaluation || brandBlocked;
   let actions;
   if (status === 'mergeable') {
     actions = (

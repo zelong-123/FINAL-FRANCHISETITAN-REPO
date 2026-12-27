@@ -214,7 +214,7 @@ activityRoutes.post('/activities', staff, async (c) => {
   const [applicant] = await db.query(`select * from applicants where id = $1`, [applicantId]);
   if (!isSchedulable(applicant)) fail('applicant_id', NOT_SCHEDULABLE);
   if (roleName(c) === 'sales') await assertAssignedSales(c, applicant);
-  const agreed = agreedVia(v.agreed_via, user);
+  const agreed = agreedVia(v.agreed_via);
   const window = rules.resolveWindow(parseLocal(v.starts_at), v.duration_minutes ?? null, v.ends_at ?? null, v.activity_type);
   const sessionKey = await resolveSessionKey(db, v, window.starts_at, applicant.preferred_brand_id);
   await rules.assertCapacity(db, v.activity_type, window.starts_at, applicant.preferred_brand_id, null, sessionKey);
@@ -255,7 +255,7 @@ activityRoutes.post('/applicants/:applicant/activities/set-again', staff, async 
   });
   const window = rules.resolveWindow(parseLocal(v.starts_at), v.duration_minutes ?? null, v.ends_at ?? null, firstTarget);
   if (roleName(c) === 'sales') await assertAssignedSales(c, applicant);
-  const agreed = agreedVia(v.agreed_via, user);
+  const agreed = agreedVia(v.agreed_via);
   await rules.assertCapacity(db, firstTarget, window.starts_at, applicant.preferred_brand_id);
   const activity = await db.tx(async (tx) => {
     const [locked] = await tx.query(`select * from applicants where id = $1 for update`, [id]);
@@ -327,7 +327,7 @@ async function adjust(c: Context<AppEnv>) {
   // Another time set by Sales needs Admin: the approved schedule stays official until then.
   const timeChanged = window.starts_at.getTime() !== new Date(activity.starts_at).getTime() || window.ends_at.getTime() !== new Date(activity.ends_at).getTime();
   const bySales = roleName(c) === 'sales';
-  if (bySales && timeChanged) v.agreed_via = agreedVia(v.agreed_via, user); else delete v.agreed_via;
+  if (bySales && timeChanged) v.agreed_via = agreedVia(v.agreed_via); else delete v.agreed_via;
   if (bySales && timeChanged && activity.approval_status === 'immediate' && new Date(activity.starts_at).getTime() > Date.now()) {
     if (nextType !== activity.activity_type) fail('activity_type', 'The activity of an approved schedule cannot be changed.');
     await db.tx((tx) => proposeChange(tx, activity, window, user, v.agreed_via));
