@@ -298,6 +298,7 @@ const STATUS_TEXT = { pending: 'text-[#f59e0b]', confirmed: 'text-[#22c55e]', ca
 
 /** Upcoming sessions of the activity by the applicant's Sales user (Orientation & Tasting only: Crew training is one applicant per session, so the modal shows no list for it). */
 export function SessionsPanel({ applicantId, applicantName, activityType, activityLabel, onJoined, onOpenMaster }) {
+  const [open, setOpen] = useState(false); // hidden until asked for
   const [joining, setJoining] = useState(null);
   const remote = useRemote(async () => (applicantId && activityType
     ? (await api.get('/schedule-sessions/joinable', { applicant_id: applicantId, activity_type: activityType })).data
@@ -316,17 +317,20 @@ export function SessionsPanel({ applicantId, applicantName, activityType, activi
   if (!applicantId || !activityType) return null;
   return (
     <div className="col-span-full flex flex-col gap-[10px]" aria-busy={loading}>
-      {locked && (
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}
+        className="w-full flex items-center gap-3 flex-wrap text-left p-[12px_14px] rounded-[8px] border border-line [background:var(--surface-subtle)] text-text cursor-pointer hover:border-line-strong hover:[background:var(--hover)]">
+        <FaChevronRight aria-hidden="true" className={`flex-none text-[12px] text-muted [transition:transform_.16s_ease] ${open ? 'rotate-90' : ''}`} />
+        <b className="text-[14px]">Upcoming sessions{rows ? ` (${rows.length})` : ''}</b>
+        <span className="text-[12px] text-text-secondary">{handler ? `${handler.full_name}'s ` : ''}confirmed {activityLabel} slots</span>
+        <span className="ml-auto text-[12.5px] font-[650] text-[#aab4ff]">{open ? 'Hide' : 'Show'}</span>
+      </button>
+      {open && locked && (
         <div role="note" className="flex gap-3 p-[12px_14px] rounded-[8px] border border-[rgba(245,158,11,.55)] bg-[rgba(245,158,11,.06)]">
           <FaLock aria-hidden="true" className="flex-none mt-[2px] text-[#f59e0b] text-[13px]" />
           <span className="flex flex-col gap-[2px]"><b className="text-[13px] text-text">Joining is locked for {applicantName || 'this applicant'}</b><span className="text-[12.5px] text-text-secondary">{locked}</span></span>
         </div>
       )}
-      <div className="flex justify-between items-baseline gap-3 flex-wrap">
-        <b className="text-[14px] text-text">Upcoming sessions</b>
-        <span className="text-[12px] text-text-secondary">{handler ? `${handler.full_name}'s ` : ''}confirmed {activityLabel} slots</span>
-      </div>
-      <div className="border border-line rounded-[8px] divide-y divide-line overflow-hidden">
+      {open && <div className="border border-line rounded-[8px] divide-y divide-line overflow-hidden">
         {loading && <p className="m-0 p-[14px_16px] text-muted text-[12.5px]">Loading sessions…</p>}
         {error && <p className="m-0 p-[14px_16px] text-danger text-[12.5px]" role="alert">{error}</p>}
         {rows && !loading && !rows.length && !error && (
@@ -356,7 +360,7 @@ export function SessionsPanel({ applicantId, applicantName, activityType, activi
             </div>
           );
         })}
-      </div>
+      </div>}
     </div>
   );
 }

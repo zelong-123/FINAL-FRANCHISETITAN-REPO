@@ -83,6 +83,20 @@ const cancelScheduleRequest = (id) => api.delete(`/activities/${id}`);
 // Starts/Duration/Venue live in components/ScheduleActivityFields.jsx so the
 // Applicant modal (Phase 2) uses exactly the same whole-hour rules.
 
+/** The footer buttons of the Schedule Activity modal, a size up from the other modals. */
+const FOOTER_BUTTON = 'text-[14px]! min-h-[42px]! p-[0_18px]!';
+
+/** What the form still needs before it can be sent. */
+function missingFields(form, fixedApplicant) {
+  const missing = [];
+  if (!form.activity_type) missing.push('activity');
+  if (!(form.mode === 'multiple' && !fixedApplicant ? form.applicant_ids.length : form.applicant_id)) missing.push('applicant');
+  if (!form.start_date) missing.push('date and time');
+  else { try { buildScheduleWindow(form); } catch { missing.push('a valid time'); } }
+  if (!form.venue) missing.push('venue');
+  return missing;
+}
+
 const blankForm = () => ({
   mode: 'single', // 'single' | 'multiple'
   activity_type: '',
@@ -800,6 +814,7 @@ export default function Activities() {
     });
   };
 
+  const missing = missingFields(form, Boolean(editing || lockedApplicantId));
   const submitActivity = async (event) => {
     event.preventDefault();
     if (!form.activity_type) {
@@ -1355,13 +1370,13 @@ export default function Activities() {
       {(showCreate || editing) && createPortal(
         <div className="activities-page [--act-radius-panel:10px] [--act-radius-control:8px] [--act-radius-cell:6px] [--act-pad:22px] [--act-line:var(--border,_#262f45)] [--act-cell:var(--surface-subtle,_rgba(255,_255,_255,_0.03))] [--act-accent:var(--accent,_#7b88ff)] [&_.data-panel]:rounded-[var(--act-radius-panel)] [&_.muted-note]:text-[color:var(--muted,_#8590a8)] [&_.muted-note]:text-[12px] later-4:[&.page-container]:flex! [&.page-container]:flex-col! [&.page-container]:justify-start! [&.page-container]:gap-3! [&.page-container]:pt-[14px]! later-5:[&>:empty]:hidden! [&_.data-panel]:m-0 [&_.duration-presets]:flex [&_.duration-presets]:flex-wrap [&_.duration-presets]:gap-2 [&_.duration-preset]:inline-flex [&_.duration-preset]:items-center [&_.duration-preset]:gap-[6px] [&_.duration-preset]:p-[7px_14px] [&_.duration-preset]:rounded-[var(--act-radius-cell)] [&_.duration-preset]:[border:1px_solid_var(--act-line)] [&_.duration-preset]:[background:transparent] [&_.duration-preset]:text-[color:inherit] [&_.duration-preset]:text-[13px] [&_.duration-preset]:font-[600] [&_.duration-preset]:cursor-pointer [&_.duration-preset]:[transition:background_0.15s_ease,_border-color_0.15s_ease] [&_.duration-preset:hover]:border-[color:var(--act-accent)] [&_.duration-preset.active]:[background:rgba(123,_136,_255,_0.16)] [&_.duration-preset.active]:border-[color:var(--act-accent)] [&_.duration-preset.active]:text-[color:var(--accent,_#aeb6ff)] max-[721px]:later:[--act-pad:16px] [&_tr.is-archived]:opacity-[0.88] [&_tr.is-archived:hover]:opacity-[1] [&_.drawer-archive-btn]:[background:rgba(59,_130,_246,_0.14)] [&_.drawer-archive-btn]:border-[rgba(59,_130,_246,_0.4)] [&_.drawer-archive-btn]:text-[#60a5fa] [&_.drawer-archive-btn:hover:not(:disabled)]:[background:rgba(59,_130,_246,_0.26)] [&_.drawer-archive-btn:hover:not(:disabled)]:text-[#93c5fd] motion-reduce:[&_*]:[transition:none]! activities-modal-root contents [&_.danger-button]:[background:#dc2626] [&_.danger-button]:border-[#b91c1c] [&_.danger-button]:text-[#fff] [&_.danger-button:hover:not(:disabled)]:[filter:brightness(1.08)]">
         <Modal
-          title={editing ? `Edit ${activityLabel(editing)}` : 'Schedule activity'}
+          title={<span className="text-[19px] font-[750]">{editing ? `Edit ${activityLabel(editing)}` : 'Schedule Activity'}</span>}
           onClose={closeForm}
           footer={(
             <>
-              <button onClick={closeForm}>Cancel</button>
-              <button className="primary-button [-webkit-tap-highlight-color:transparent] min-h-[42px] inline-flex items-center justify-center gap-2 p-[0_16px] border border-transparent rounded-[12px] text-[#fff] [background:linear-gradient(135deg,_var(--accent),_var(--accent-2))] [box-shadow:0_12px_28px_color-mix(in_srgb,_var(--accent)_20%,_transparent)] text-[12px] font-[760] tracking-[.01em] [transition:transform_.18s_ease,_box-shadow_.18s_ease,_filter_.18s_ease] [&:hover:not(:disabled)]:[transform:translateY(-2px)] [&:hover:not(:disabled)]:[box-shadow:0_17px_34px_color-mix(in_srgb,_var(--accent)_27%,_transparent)] [&:hover:not(:disabled)]:[filter:saturate(1.08)] later:[&:active:not(:disabled)]:[transform:translateY(0)]" form="activity-form" disabled={saving || (!applicants.length && !lockedApplicantId && !editing)}>
-                {saving ? 'Saving…' : editing ? (role === 'sales' ? 'Send to Admin' : 'Save activity') : role === 'sales' ? 'Send to Admin' : 'Schedule activity'}
+              <button type="button" className={FOOTER_BUTTON} onClick={closeForm}>Cancel</button>
+              <button className={`${FOOTER_BUTTON} disabled:opacity-45! disabled:cursor-not-allowed! primary-button [-webkit-tap-highlight-color:transparent] min-h-[42px] inline-flex items-center justify-center gap-2 p-[0_16px] border border-transparent rounded-[12px] text-[#fff] [background:linear-gradient(135deg,_var(--accent),_var(--accent-2))] [box-shadow:0_12px_28px_color-mix(in_srgb,_var(--accent)_20%,_transparent)] text-[12px] font-[760] tracking-[.01em] [transition:transform_.18s_ease,_box-shadow_.18s_ease,_filter_.18s_ease] [&:hover:not(:disabled)]:[transform:translateY(-2px)] [&:hover:not(:disabled)]:[box-shadow:0_17px_34px_color-mix(in_srgb,_var(--accent)_27%,_transparent)] [&:hover:not(:disabled)]:[filter:saturate(1.08)] later:[&:active:not(:disabled)]:[transform:translateY(0)]`} form="activity-form" disabled={saving || missing.length > 0} title={missing.length ? `Still needed: ${missing.join(', ')}` : undefined}>
+                {saving ? 'Saving…' : editing ? (role === 'sales' ? 'Send to Admin' : 'Save activity') : role === 'sales' ? 'Send to Admin' : 'Schedule Activity'}
               </button>
             </>
           )}

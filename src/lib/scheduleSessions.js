@@ -25,12 +25,13 @@ export const SESSION_STATUSES = [
   { value: 'merged', label: 'Merged' },
 ];
 
-/** Pending yellow · Confirmed green · Completed blue · Cancelled (and closed) grey. */
+/** Pending amber · Confirmed green · Completed blue · Cancelled red · Rescheduled and Merged grey.
+ * The pinned cards of the Master schedule use the same families (tailwind.css, .ms-event). */
 export const STATUS_COLORS = {
   pending: '#f4b84a',
   confirmed: '#32c997',
   completed: '#54a8ff',
-  cancelled: '#6b7488',
+  cancelled: '#da5656',
   rescheduled: '#6b7488',
   merged: '#6b7488',
 };

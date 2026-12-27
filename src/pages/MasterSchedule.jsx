@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import FullCalendar from '@fullcalendar/react';
 import dayGridPlugin from '@fullcalendar/daygrid';
@@ -12,7 +12,7 @@ import { useAuth } from '../context/AuthContext';
 import { can } from '../lib/roleAccess';
 import SessionForm from '../components/schedule/SessionForm';
 import { MiniCalendar, MonthYearWheel, StatusPanel, WeekSidePanels } from '../components/schedule/MasterSchedulePanels';
-import { addDays, isOutsideHours, manilaToday, mondayOf, monthOf, panelCounts, panelRange, sessionsInRange, shiftBusinessDay, shiftMonth } from '../lib/masterScheduleDays';
+import { addDays, isOutsideHours, isWeekend, manilaToday, mondayOf, monthOf, panelCounts, panelRange, sessionsInRange, shiftBusinessDay, shiftMonth } from '../lib/masterScheduleDays';
 import SessionDetail from '../components/schedule/SessionDetail';
 import DropDialog from '../components/schedule/DropDialog';
 import { ACTIVITY_TYPES, SESSION_STATUSES, STATUS_COLORS, activityLabel, formatSessionRange, sessionDidNotAttend, statusLabel } from '../lib/scheduleSessions';
@@ -117,7 +117,8 @@ export default function MasterSchedule({ embedded = false, refreshKey = 0, sessi
   }, [refreshKey]);
 
   const outsideHours = useMemo(() => sessions.filter(isOutsideHours), [sessions]);
-  const dayDate = viewDate;
+  // Weekends are not on the calendar: on a Saturday or Sunday it shows the next working day and its week.
+  const dayDate = isWeekend(viewDate) ? shiftBusinessDay(viewDate, 1) : viewDate;
   const pickDay = (date) => setViewDate(date);
 
   // Day is the default. The mode lives in the URL (?mode=day|week|month) so refresh and links keep it.
@@ -549,9 +550,6 @@ export default function MasterSchedule({ embedded = false, refreshKey = 0, sessi
             const { session, didNotAttend } = info.event.extendedProps;
             info.el.dataset.sessionId = info.event.id;
             info.el.title = eventTooltip(session, didNotAttend);
-            // The whole card takes the status colour; red while an applicant did not attend.
-            const edge = didNotAttend ? DID_NOT_ATTEND_RED : (STATUS_COLORS[session.status] || '#6b7488');
-            info.el.style.setProperty('--ms-tone', edge);
             eventEls.current.set(info.event.id, info.el);
           }}
           eventWillUnmount={(info) => {
@@ -625,7 +623,6 @@ export default function MasterSchedule({ embedded = false, refreshKey = 0, sessi
 }
 
 /** "9:00 AM – 11:00 AM" in Manila time — the schedule's own timezone. */
-const manilaTime = new Intl.DateTimeFormat('en-PH', { timeZone: 'Asia/Manila', hour: 'numeric', minute: '2-digit' });
 /** Hover tooltip: the whole story without opening the session. */
 function eventTooltip(session, didNotAttend = false) {
   return [
@@ -645,11 +642,14 @@ const DID_NOT_ATTEND_RED = '#ef4444';
 const initialsOf = (name) => String(name ?? '').trim().split(/\s+/).map((part) => part[0]).slice(0, 2).join('').toUpperCase();
 
 /** One circle per seat: the applicant's initials, or an empty ring. */
-function Seats({ session, taken, capacity }) {
+function Seats({ session, taken: seated, capacity }) {
+  // A cancelled session has nobody in it any more: its circles still tell who it was for.
+  const names = seated ? (session.active_participants ?? []).map((p) => p.applicant?.full_name) : session.cancelled_names ?? [];
+  const taken = seated || names.length;
   return (
     <span className="ms-seats" role="img" aria-label={`${taken} of ${capacity} applicants`}>
       {Array.from({ length: Math.max(capacity, taken) }, (_, index) => {
-        const name = session.active_participants?.[index]?.applicant?.full_name;
+        const name = names[index];
         const filled = index < taken;
         return <i key={index} title={name} className={filled ? 'is-taken' : ''}>{filled ? initialsOf(name) || '•' : ''}</i>;
       })}
@@ -657,24 +657,31 @@ function Seats({ session, taken, capacity }) {
   );
 }
 
-/** The pinned session card: the whole card carries the status colour (stroke and tint; red while an
- * applicant did not attend) and shows the applicants as circles. In a short or narrow slot it drops the
- * brand and handler first, then the circles (container rules in tailwind.css), so nothing overlaps. */
+const cardDay = (value, options) => new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Manila', ...options }).format(new Date(value));
+const cardTime = (value) => cardDay(value, { hour: 'numeric', minute: '2-digit' }).replace(/\s/g, '').toLowerCase();
+/** "Jan 8/Fri - 9:00am - 11:00am" */
+function When({ session }) {
+  if (!session.start_at) return null;
+  return <span className="ms-card-when"><b>{cardDay(session.start_at, { month: 'short', day: 'numeric' })}/{cardDay(session.start_at, { weekday: 'short' })} -</b> {cardTime(session.start_at)}{session.end_at ? ` - ${cardTime(session.end_at)}` : ''}</span>;
+}
+
+/** The pinned session card: a gradient in the colour of its status (red also while an applicant did not
+ * attend), a light bar on the left, then the activity, the day and time, and one circle per seat with the
+ * applicant's initials. The colours are in tailwind.css (.ms-event.is-…). */
 function EventBody({ session, isAdmin, menu, view = 'week' }) {
   const taken = session.participant_count ?? 0;
   const capacity = session.max_capacity ?? 5;
   const [menuOpen, setMenuOpen] = useState(false);
   const items = menu ? menu(session) : [];
   const label = activityLabel(session.activity_type);
-  const short = session.activity_type === 'orientation' ? 'Orientation' : session.activity_type === 'training' ? 'Training' : label;
   const brand = session.brand?.name || (session.activity_type === 'orientation' ? 'Any brand' : 'No brand');
   const handler = session.handler?.full_name || 'No handler';
-  const struck = session.status === 'cancelled' ? 'line-through decoration-[1.5px] opacity-70' : '';
+  const struck = session.status === 'cancelled' ? 'line-through decoration-[1.5px]' : '';
 
   if (view === 'month') {
     return (
-      <div className="ms-event-body ms-chip">
-        <span className="ms-chip-line"><span className="tabular-nums">{session.start_at ? manilaTime.format(new Date(session.start_at)) : ''}</span> <b className={struck}>{short}</b></span>
+      <div className={`ms-event-body ms-chip ${capacity === 1 ? 'is-single' : ''}`}>
+        <span className="ms-card-head"><strong className={struck}>{label}</strong><When session={session} /></span>
         <Seats session={session} taken={taken} capacity={capacity} />
       </div>
     );
@@ -682,9 +689,9 @@ function EventBody({ session, isAdmin, menu, view = 'week' }) {
   return (
     <div className="ms-event-body ms-card">
       <div className="ms-card-in">
-        <span className="ms-card-top"><span className="ms-event-time tabular-nums">{session.start_at ? manilaTime.format(new Date(session.start_at)) : ''}{session.end_at && <span className="ms-event-end"> – {manilaTime.format(new Date(session.end_at))}</span>}</span><span className="ms-card-count tabular-nums">{taken}/{capacity}</span></span>
-        <span className="ms-card-title"><strong className={struck}>{view === 'day' ? label : short}</strong>{isAdmin && session.merge_suggested && <em className="ms-merge-badge">Merge</em>}</span>
-        <span className="ms-event-meta">{brand} · {handler}{view === 'day' && session.venue ? ` · ${session.venue}` : ''}</span>
+        <span className="ms-card-title"><strong className={struck}>{label.split('/').map((part, index) => <Fragment key={part}>{index > 0 && <>/<wbr /></>}{part}</Fragment>)}</strong>{isAdmin && session.merge_suggested && <em className="ms-merge-badge">Merge</em>}</span>
+        <When session={session} />
+        {view === 'day' && <span className="ms-event-meta">{brand} · {handler}{session.venue ? ` · ${session.venue}` : ''}</span>}
         <Seats session={session} taken={taken} capacity={capacity} />
       </div>
       {items.length > 0 && (

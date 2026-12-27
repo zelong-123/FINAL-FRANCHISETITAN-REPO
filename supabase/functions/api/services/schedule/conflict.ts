@@ -36,7 +36,9 @@ export const SESSION_RELATIONS = (alias: string) => `
   (select jsonb_build_object('id', u.id, 'full_name', u.full_name) from users u where u.id = ${alias}.handler_id) as handler,
   coalesce((select jsonb_agg(to_jsonb(p) || jsonb_build_object('applicant', (select jsonb_build_object('id', a.id, 'applicant_code', a.applicant_code, 'full_name', a.full_name, 'status', a.status, 'preferred_brand_id', a.preferred_brand_id, 'assigned_sales_user_id', a.assigned_sales_user_id,
       'preferred_brand', (select jsonb_build_object('id', b2.id, 'name', b2.name) from brands b2 where b2.id = a.preferred_brand_id)) from applicants a where a.id = p.applicant_id)) order by p.id)
-    from schedule_session_participants p where p.session_id = ${alias}.id and p.attendance_status not in ${inactive}), '[]'::jsonb) as active_participants`;
+    from schedule_session_participants p where p.session_id = ${alias}.id and p.attendance_status not in ${inactive}), '[]'::jsonb) as active_participants,
+  case when ${alias}.status = 'cancelled' then coalesce((select jsonb_agg(a.full_name order by p.id) from schedule_session_participants p join applicants a on a.id = p.applicant_id
+    where p.session_id = ${alias}.id and p.attendance_status = 'cancelled'), '[]'::jsonb) else '[]'::jsonb end as cancelled_names`;
 
 export async function loadSession(db: Db, id: number): Promise<Row | null> {
   return (await db.query(`select s.*, ${SESSION_RELATIONS('s')} from schedule_sessions s where s.id = $1`, [id]))[0] ?? null;

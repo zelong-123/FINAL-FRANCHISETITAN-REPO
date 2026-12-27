@@ -43,6 +43,7 @@ function present(s: Row, extra: Row = {}): Row {
     start_at: iso8601(s.start_at), end_at: iso8601(s.end_at), handler_id: s.handler_id, handler: s.handler ?? null, venue: s.venue, meeting_link: s.meeting_link, status: s.status,
     merged_into_session_id: s.merged_into_session_id, merge_suggested: Boolean(s.merge_suggested), max_capacity: capacityOf(s), remarks: s.remarks,
     participant_count: active.length, occupancy: occupancyLabel(active.length, capacityOf(s)), is_full: active.length >= capacityOf(s), active_participants: active.map(participantJson),
+    cancelled_names: s.cancelled_names ?? [], // who was in a cancelled session
     created_by: s.created_by, created_at: iso8601(s.created_at), updated_at: iso8601(s.updated_at), ...extra,
   };
 }
