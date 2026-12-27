@@ -392,6 +392,9 @@
 @media (prefers-reduced-motion: reduce) { .ms-calendar .fc-event.ms-drop-mergeable { animation: none; } }
 @media (max-width: 640px) { .ms-calendar .fc { padding: 0 6px 8px; } }
 @media (max-width: 640px) { .ms-calendar .fc .fc-toolbar { justify-content: center; } }
+/* Master Schedule tab: the schedule uses the full width of the content area. The tabs above it keep the
+   place they have on Pipeline (the wrapper in Activities.jsx), so they do not move between the two. */
+.activities-page:has(.master-schedule.is-embedded) { width: 100%; max-width: none; padding-left: 12px; padding-right: 12px; }
 @media (max-width: 640px) { .ms-calendar .fc .fc-toolbar-title { flex: 1 1 100%; margin: 0; text-align: center; } }
 
 /* Master schedule, minimalist pass (Dec 2026): layered dark surfaces, hairline borders, sentence case,
@@ -1612,7 +1615,8 @@ td button:hover:not(:disabled) { color: var(--text); border-color: var(--border-
 
 /* Large TV screens: scale the whole page so it reads like a laptop. */
 @media (min-width: 2200px) {
-  .inquiries-page {
+  .inquiries-page,
+  .activities-page .master-schedule.is-embedded {
     zoom: 1.2;
   }
 }
