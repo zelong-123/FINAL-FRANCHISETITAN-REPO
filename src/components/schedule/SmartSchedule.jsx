@@ -9,6 +9,7 @@ import {
 import { endTimeLabel, timeLabel } from '../../lib/scheduleRules';
 import { useAuth } from '../../context/AuthContext';
 import AgreedVia from './AgreedVia';
+import { Modal } from '../ApiUi';
 
 /*
  * The Schedule activity modal's smart parts (both entry points: Activities & Schedules and the
@@ -33,6 +34,8 @@ const formatPickedDay = (date) => {
   const [y, m, d] = date.split('-').map(Number);
   return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
 };
+/** "09:00" in Manila from an ISO time. */
+const clock24 = (iso) => new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Manila', hour: '2-digit', minute: '2-digit' }).format(new Date(iso));
 const smallButton = 'inline-flex items-center gap-[6px] h-[30px] px-[11px] rounded-[8px] border border-line text-[12px] font-[650] text-text [background:transparent] cursor-pointer hover:enabled:border-accent disabled:opacity-[0.45] disabled:cursor-not-allowed';
 
 const DAY_CARD_DELAY = 500; // about the delay of the browser's own tooltip
@@ -81,7 +84,9 @@ function DayCard({ cell, anchor, activityLabel }) {
 export function SmartStartPicker({ availability, month, setMonth, form, onPick, activityLabel, keepSlot = null, durationField = null, locked = false,
   noHandlerText = 'This applicant has no assigned Sales user. Assign one before scheduling.',
   // View-only calendar: the days and their free hours are shown, but no start time can be picked.
-  slotsLocked = false, slotsLockedHint = '' }) {
+  slotsLocked = false, slotsLockedHint = '',
+  // Sessions the applicant may join: { rows, onDay(date, sessionId?), onAll }. Without it (Edit, Master Schedule) nothing is offered.
+  joinable = null }) {
   const { data, loading, error } = availability;
   const weeks = calendarWeeks(month, data?.days ?? []);
   const today = todayKey();
@@ -89,7 +94,18 @@ export function SmartStartPicker({ availability, month, setMonth, form, onPick, 
   const lockedTitle = 'Select an activity and an applicant first';
   const firstMonth = month <= today.slice(0, 7);
   const selectedDay = (data?.days ?? []).find((day) => day.date === form.start_date) ?? null;
-  const next = data?.next_available ?? null;
+  // The suggested times: the first one, then "Next" goes through the others and starts over.
+  const suggestions = data?.suggestions ?? (data?.next_available ? [data.next_available] : []);
+  const at = suggestions.findIndex((s) => s.date === form.start_date && Number(s.time.slice(0, 2)) === Number(form.start_hour) && Number(form.start_minute) === 0);
+  const suggested = suggestions[at < 0 ? 0 : at] ?? null;
+  const suggest = (index) => {
+    const s = suggestions[(index + suggestions.length) % suggestions.length];
+    onPick({ date: s.date, hour: Number(s.time.slice(0, 2)), month: s.date.slice(0, 7) });
+  };
+  const joinRows = joinable?.rows ?? [];
+  const openDays = new Set(joinRows.filter((r) => r.joinable).map((r) => r.date));
+  const dayRows = joinRows.filter((r) => r.date === form.start_date);
+  const dayOpen = dayRows.filter((r) => r.joinable).length;
   // Adjust (Edit): the activity's own day and start hour stay selectable, so the current time can be kept.
   const keepDate = keepSlot?.date ?? null;
   const [hover, setHover] = useState(null); // { cell, anchor }
@@ -130,7 +146,7 @@ export function SmartStartPicker({ availability, month, setMonth, form, onPick, 
             <button type="button" aria-label="Next month" disabled={locked} title={locked ? lockedTitle : undefined} className="disabled:opacity-30 disabled:cursor-not-allowed w-[28px] h-[28px] inline-grid place-items-center border border-line rounded-[7px] [background:transparent] text-text cursor-pointer" onClick={() => setMonth(shiftMonth(month, 1))}><FaChevronRight aria-hidden="true" /></button>
           </div>
           <table className="w-full table-fixed border-collapse" aria-label={`${monthTitle(month)}, Monday to Friday`}>
-            <thead><tr>{PICKER_WEEKDAYS.map((d) => <th key={d} className="text-muted text-[11px] font-[750] pb-[4px]">{d}</th>)}</tr></thead>
+            <thead className="static!"><tr>{PICKER_WEEKDAYS.map((d) => <th key={d} className="text-muted text-[11px] font-[750] pb-[4px]">{d}</th>)}</tr></thead>
             <tbody>
               {weeks.map((week) => (
                 <tr key={week.find(Boolean)?.date}>
@@ -143,10 +159,10 @@ export function SmartStartPicker({ availability, month, setMonth, form, onPick, 
                           onFocus={(e) => showDay(cell, e.currentTarget)} onBlur={hideDay}
                           aria-label={`${cell.date}${cell.sessions.length ? `, ${cell.sessions.length} session${cell.sessions.length === 1 ? '' : 's'}` : ''}${cell.available ? '' : `, unavailable: ${cell.reason ?? ''}`}`}
                           aria-pressed={cell.date === form.start_date}
-                          aria-disabled={!cell.available && cell.date !== keepDate}
+                          aria-disabled={!cell.available && cell.date !== keepDate && !openDays.has(cell.date)}
                           disabled={locked || isPast(cell)}
-                          onClick={() => { if (!locked && (cell.available || cell.date === keepDate)) pickDay(cell); }}
-                          className={`${isPast(cell) ? 'opacity-35! line-through cursor-not-allowed!' : ''} w-[44px] h-[44px] mx-auto grid place-items-center content-center gap-[2px] rounded-[50%] border-0 text-[15px] ${cell.date === form.start_date ? 'bg-accent text-white font-[700]' : 'bg-transparent text-text font-[550]'} ${cell.available || cell.date === keepDate ? 'cursor-pointer hover:bg-[#222a40] focus-visible:outline-2 focus-visible:outline-accent' : 'text-[#5d6684] font-[400] opacity-100 cursor-default'}`}
+                          onClick={() => { if (!locked && (cell.available || cell.date === keepDate || openDays.has(cell.date))) pickDay(cell); }}
+                          className={`${isPast(cell) ? 'opacity-35! line-through cursor-not-allowed!' : ''} w-[44px] h-[44px] mx-auto grid place-items-center content-center gap-[2px] rounded-[50%] border-0 text-[15px] ${cell.date === form.start_date ? 'bg-accent text-white font-[700]' : 'bg-transparent text-text font-[550]'} ${cell.available || cell.date === keepDate || openDays.has(cell.date) ? 'cursor-pointer hover:bg-[#222a40] focus-visible:outline-2 focus-visible:outline-accent' : 'text-[#5d6684] font-[400] opacity-100 cursor-default'}`}
                         >
                           <span>{cell.day}</span>
                           <span className="flex items-center gap-[2px] h-[6px]" aria-hidden="true">
@@ -178,6 +194,19 @@ export function SmartStartPicker({ availability, month, setMonth, form, onPick, 
                 const free = slot.available || (selectedDay.date === keepDate && hour === keepHour);
                 const chosen = free && Number(form.start_hour) === hour && Number(form.start_minute) === 0;
                 const selectable = !slotsLocked && free;
+                // Taken by a session that still has seats: offered for joining instead of a plain "Busy".
+                const open = free ? null : dayRows.find((r) => r.joinable && Number(clock24(r.start_at).slice(0, 2)) === hour);
+                if (open) {
+                  const seats = open.capacity - open.participant_count;
+                  return (
+                    <button key={slot.time} type="button" disabled={locked} onClick={() => joinable.onDay(selectedDay.date, open.id)}
+                      title={`${open.activity_label} ${open.time} has ${seats} open seat${seats === 1 ? '' : 's'}: click to join it`}
+                      className="h-[40px] rounded-[8px] border border-[rgba(34,197,94,.45)] bg-[rgba(34,197,94,.08)] flex flex-col items-center justify-center text-[13px] leading-[1.2] text-text font-[600] cursor-pointer hover:bg-[rgba(34,197,94,.16)]">
+                      {slotLabel(slot.time)}
+                      <span className="text-[11px] font-normal text-[#4ade80] leading-[1.2]">{seats} seat{seats === 1 ? '' : 's'} open</span>
+                    </button>
+                  );
+                }
                 return (
                   <button
                     key={slot.time}
@@ -196,9 +225,16 @@ export function SmartStartPicker({ availability, month, setMonth, form, onPick, 
               })}
             </div>
           )}
-          <button type="button" className="justify-self-start inline-flex items-center h-[36px] px-[8px] rounded-[8px] border-0 [background:transparent] text-[#aab4ff] text-[13px] font-[600] whitespace-nowrap cursor-pointer hover:bg-[#222a40] disabled:text-muted disabled:cursor-not-allowed" disabled={!next || locked || slotsLocked} title={next ? next.label : 'No free time in the next 60 days.'} onClick={() => next && onPick({ date: next.date, hour: Number(next.time.slice(0, 2)), month: next.date.slice(0, 7) })}>
-            {next ? `Next available: ${next.label}` : 'No available slots'}
-          </button>
+          <div className="flex items-center gap-[6px] flex-wrap" role="group" aria-label="Suggested times">
+            <button type="button" className="inline-flex items-center h-[36px] px-[8px] rounded-[8px] border-0 [background:transparent] text-[#aab4ff] text-[13px] font-[600] whitespace-nowrap cursor-pointer hover:bg-[#222a40] disabled:text-muted disabled:cursor-not-allowed" disabled={!suggested || locked || slotsLocked} title={suggested ? 'Use this time' : 'No free time in the next 60 days.'} onClick={() => suggest(Math.max(at, 0))}>
+              {suggested ? `${at > 0 ? 'Suggested' : 'Next available'}: ${suggested.label}` : 'No available slots'}
+            </button>
+            {at >= 0 && suggestions.length > 1 && !locked && !slotsLocked && (
+              <button type="button" className={`${smallButton} whitespace-nowrap`} title={`Suggestion ${at + 1} of ${suggestions.length}: show another free time`} onClick={() => suggest(at + 1)}>
+                Next <FaChevronRight aria-hidden="true" className="text-[10px]" />
+              </button>
+            )}
+          </div>
           <div className="inline-flex items-center justify-self-start h-[36px] px-[10px] rounded-[8px] border border-[#2f3752] [background:#0a0e1a] text-[14px] text-text whitespace-nowrap" role="status" aria-live="polite">
             {form.start_date ? (
               <>
@@ -210,7 +246,16 @@ export function SmartStartPicker({ availability, month, setMonth, form, onPick, 
               <span className="text-muted">No date picked yet</span>
             )}
           </div>
-          
+          {joinRows.length > 0 && !locked && (
+            <div className="flex items-center gap-[8px] flex-wrap pt-[12px] border-t border-line">
+              {dayRows.length > 0 && (
+                <button type="button" className={`${smallButton} ${dayOpen ? 'border-[rgba(34,197,94,.55)]! text-[#4ade80]!' : ''}`} onClick={() => joinable.onDay(form.start_date)}>
+                  {dayOpen ? `Join a session on this day (${dayOpen})` : `View sessions on this day (${dayRows.length})`}
+                </button>
+              )}
+              <button type="button" className={smallButton} onClick={joinable.onAll}>All upcoming sessions ({joinRows.length})</button>
+            </div>
+          )}
         </div>
       </div>
     </div>
@@ -296,13 +341,56 @@ export function LiveScheduleCheck({ form, hours, applicantId, applicantName, act
 
 const STATUS_TEXT = { pending: 'text-[#f59e0b]', confirmed: 'text-[#22c55e]', cancelled: 'text-[#ef4444]', completed: 'text-[#a5b4fc]' };
 
+function SessionRow({ row, joining, setJoining, applicantId, applicantName, onJoined, onOpenMaster, locked = null, showPeople = false }) {
+  const full = row.participant_count >= row.capacity;
+  return (
+    <div className="flex flex-col gap-[10px] p-[12px_16px]">
+      <div className="flex items-center gap-3 flex-wrap">
+        <span className="flex-[1_1_260px] min-w-0 flex flex-col gap-[4px]">
+          <span className="flex items-center gap-2 flex-wrap">
+            <b className="font-mono text-[13px] text-text tracking-[.01em]">{row.date_label} · {row.time}</b>
+            <span className={`font-mono px-[7px] py-[1px] rounded-[5px] text-[11px] ${full ? 'bg-[rgba(239,68,68,.12)] text-[#f87171]' : 'bg-surface-strong text-text-secondary'}`}>{row.occupancy} {full ? 'full' : 'seats'}</span>
+            <span className={`text-[11.5px] font-bold ${STATUS_TEXT[row.status] ?? 'text-muted'} ${row.status === 'cancelled' ? 'line-through' : ''}`}>{row.status_label}</span>
+            {row.activity_type === 'training' && row.brand?.name && <span className="text-[11.5px] text-muted">{row.brand.name}</span>}
+          </span>
+          <span className="text-[12.5px] text-muted">{row.venue || 'No venue'}</span>
+          {showPeople && row.people?.length > 0 && <span className="text-[12.5px] text-text-secondary">With {row.people.join(', ')}</span>}
+        </span>
+        <span className="flex gap-2 flex-none">
+          <button type="button" className={smallButton} onClick={() => onOpenMaster(row)}><FaArrowUpRightFromSquare aria-hidden="true" className="text-[11px]" /> Master Schedule</button>
+          <button type="button" className={smallButton} disabled={!row.joinable} title={row.reason || undefined} onClick={() => setJoining(row)}>{full ? 'Session full' : 'Join session'}</button>
+        </span>
+      </div>
+      {!row.joinable && row.reason && !locked && !full && <small className="text-muted text-[11.5px]">{row.reason}</small>}
+      {joining?.id === row.id && <JoinConfirm row={row} applicantId={applicantId} applicantName={applicantName} onJoined={onJoined} onCancel={() => setJoining(null)} />}
+    </div>
+  );
+}
+
+/** Opened from the picker: only the sessions of the picked day. A picked session opens with its Join question. */
+export function DaySessions({ date, sessionId = null, rows, activityLabel, onClose, onShowAll, ...rest }) {
+  const day = rows.filter((r) => r.date === date);
+  const [joining, setJoining] = useState(() => day.find((r) => r.id === sessionId && r.joinable) ?? null);
+  // Esc closes this window only, not the Schedule Activity form under it.
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === 'Escape') { e.stopImmediatePropagation(); onClose(); } };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [onClose]);
+  return (
+    <Modal title={`${activityLabel} sessions`} onClose={onClose}
+      footer={<button type="button" className={smallButton} onClick={onShowAll}>All upcoming sessions ({rows.length})</button>}>
+      <p className="m-0 mb-[12px] text-[13.5px] text-text-secondary">{fullDay(date)}</p>
+      <div className="border border-line rounded-[8px] divide-y divide-line overflow-hidden">
+        {day.map((row) => <SessionRow key={row.id} row={row} joining={joining} setJoining={setJoining} showPeople {...rest} />)}
+      </div>
+    </Modal>
+  );
+}
+
 /** Upcoming sessions of the activity by the applicant's Sales user (Orientation & Tasting only: Crew training is one applicant per session, so the modal shows no list for it). */
-export function SessionsPanel({ applicantId, applicantName, activityType, activityLabel, onJoined, onOpenMaster }) {
-  const [open, setOpen] = useState(false); // hidden until asked for
+export function SessionsPanel({ applicantId, applicantName, activityType, activityLabel, onJoined, onOpenMaster, remote, open, setOpen }) {
   const [joining, setJoining] = useState(null);
-  const remote = useRemote(async () => (applicantId && activityType
-    ? (await api.get('/schedule-sessions/joinable', { applicant_id: applicantId, activity_type: activityType })).data
-    : null), [applicantId, activityType]);
   const rows = remote.data?.sessions ?? null;
   const handler = remote.data?.handler ?? null;
   const error = remote.error || remote.data?.reason || '';
@@ -316,7 +404,7 @@ export function SessionsPanel({ applicantId, applicantName, activityType, activi
 
   if (!applicantId || !activityType) return null;
   return (
-    <div className="col-span-full flex flex-col gap-[10px]" aria-busy={loading}>
+    <div id="upcoming-sessions" className="col-span-full flex flex-col gap-[10px] scroll-mt-[12px]" aria-busy={loading}>
       <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}
         className="w-full flex items-center gap-3 flex-wrap text-left p-[12px_14px] rounded-[8px] border border-line [background:var(--surface-subtle)] text-text cursor-pointer hover:border-line-strong hover:[background:var(--hover)]">
         <FaChevronRight aria-hidden="true" className={`flex-none text-[12px] text-muted [transition:transform_.16s_ease] ${open ? 'rotate-90' : ''}`} />
@@ -336,30 +424,7 @@ export function SessionsPanel({ applicantId, applicantName, activityType, activi
         {rows && !loading && !rows.length && !error && (
           <p className="m-0 p-[14px_16px] text-muted text-[12.5px]">No upcoming {activityLabel} sessions for {handler?.full_name ?? 'this Sales user'}. Pick a date and time above to start one.</p>
         )}
-        {(rows ?? []).map((row) => {
-          const full = row.participant_count >= row.capacity;
-          return (
-            <div key={row.id} className="flex flex-col gap-[10px] p-[12px_16px]">
-              <div className="flex items-center gap-3 flex-wrap">
-                <span className="flex-[1_1_260px] min-w-0 flex flex-col gap-[4px]">
-                  <span className="flex items-center gap-2 flex-wrap">
-                    <b className="font-mono text-[13px] text-text tracking-[.01em]">{row.date_label} · {row.time}</b>
-                    <span className={`font-mono px-[7px] py-[1px] rounded-[5px] text-[11px] ${full ? 'bg-[rgba(239,68,68,.12)] text-[#f87171]' : 'bg-surface-strong text-text-secondary'}`}>{row.occupancy} {full ? 'full' : 'seats'}</span>
-                    <span className={`text-[11.5px] font-bold ${STATUS_TEXT[row.status] ?? 'text-muted'} ${row.status === 'cancelled' ? 'line-through' : ''}`}>{row.status_label}</span>
-                    {row.activity_type === 'training' && row.brand?.name && <span className="text-[11.5px] text-muted">{row.brand.name}</span>}
-                  </span>
-                  <span className="text-[12.5px] text-muted">{row.venue || 'No venue'}</span>
-                </span>
-                <span className="flex gap-2 flex-none">
-                  <button type="button" className={smallButton} onClick={() => onOpenMaster(row)}><FaArrowUpRightFromSquare aria-hidden="true" className="text-[11px]" /> Master Schedule</button>
-                  <button type="button" className={smallButton} disabled={!row.joinable} title={row.reason || undefined} onClick={() => setJoining(row)}>{full ? 'Session full' : 'Join session'}</button>
-                </span>
-              </div>
-              {!row.joinable && row.reason && !locked && !full && <small className="text-muted text-[11.5px]">{row.reason}</small>}
-              {joining?.id === row.id && <JoinConfirm row={row} applicantId={applicantId} applicantName={applicantName} onJoined={onJoined} onCancel={() => setJoining(null)} />}
-            </div>
-          );
-        })}
+        {(rows ?? []).map((row) => <SessionRow key={row.id} row={row} joining={joining} setJoining={setJoining} applicantId={applicantId} applicantName={applicantName} onJoined={onJoined} onOpenMaster={onOpenMaster} locked={locked} />)}
       </div>}
     </div>
   );

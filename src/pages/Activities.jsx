@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import AgreedVia from '../components/schedule/AgreedVia';
 import { createPortal } from 'react-dom';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
@@ -35,8 +35,8 @@ import {
   resolvedHours,
   scheduleFieldsFromActivity,
 } from '../lib/scheduleRules';
-import { LiveScheduleCheck, SessionsPanel } from '../components/schedule/SmartSchedule';
-import useAvailability from '../lib/useAvailability';
+import { DaySessions, LiveScheduleCheck, SessionsPanel } from '../components/schedule/SmartSchedule';
+import useAvailability, { useJoinable } from '../lib/useAvailability';
 import { masterScheduleLink, monthOfDate } from '../lib/smartSchedule';
 import SlidingPagination from '../components/SlidingPagination';
 import { useAuth } from '../context/AuthContext';
@@ -300,6 +300,18 @@ function ActivityFormFields({ form, setForm, applicants, highlightApplicant, blo
     editing ? { activityId: editing.id, sessionId: sessionIdOf(editing) } : null);
   const applicantName = byId(form.applicant_id)?.full_name || '';
   const typeLabel = titleCase(form.activity_type || '');
+  // Sessions to join instead of a new time (Crew training: one applicant per session, nothing to join).
+  const joinOn = liveOn && form.activity_type !== 'training';
+  const joinable = useJoinable(joinOn ? form.applicant_id : null, form.activity_type);
+  const joinRows = joinOn ? joinable.data?.sessions ?? [] : [];
+  const [dayOf, setDayOf] = useState(null); // { date, sessionId }: the window with the sessions of one day
+  const closeDay = useCallback(() => setDayOf(null), []);
+  const [allOpen, setAllOpen] = useState(false);
+  const showAll = () => {
+    setDayOf(null);
+    setAllOpen(true);
+    window.setTimeout(() => document.getElementById('upcoming-sessions')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
+  };
   const useNext = (next) => {
     onError('');
     setPickerMonth(next.date.slice(0, 7));
@@ -378,7 +390,8 @@ function ActivityFormFields({ form, setForm, applicants, highlightApplicant, blo
         form={form}
         setForm={setForm}
         onError={onError}
-        smart={{ locked: !form.applicant_id, availability, month: pickerMonth, setMonth: setPickerMonth, activityLabel: typeLabel, keepSlot: startSlotOf(editing) }}
+        smart={{ locked: !form.applicant_id, availability, month: pickerMonth, setMonth: setPickerMonth, activityLabel: typeLabel, keepSlot: startSlotOf(editing),
+          joinable: joinOn ? { rows: joinRows, onDay: (date, sessionId) => setDayOf({ date, sessionId }), onAll: showAll } : null }}
       />
       {!isAdmin && <AgreedVia value={form.agreed_via} onChange={(value) => setForm((current) => ({ ...current, agreed_via: value }))} moving={Boolean(editing)} />}
 
@@ -398,7 +411,7 @@ function ActivityFormFields({ form, setForm, applicants, highlightApplicant, blo
         />
       )}
 
-      {liveOn && form.activity_type !== 'training' && ( // Crew training: one applicant per session, nothing to join
+      {joinOn && (
         <SessionsPanel
           applicantId={form.applicant_id}
           applicantName={applicantName}
@@ -406,6 +419,23 @@ function ActivityFormFields({ form, setForm, applicants, highlightApplicant, blo
           activityLabel={typeLabel}
           onJoined={onJoined}
           onOpenMaster={onOpenMaster}
+          remote={joinable}
+          open={allOpen}
+          setOpen={setAllOpen}
+        />
+      )}
+      {dayOf && (
+        <DaySessions
+          date={dayOf.date}
+          sessionId={dayOf.sessionId}
+          rows={joinRows}
+          applicantId={form.applicant_id}
+          applicantName={applicantName}
+          activityLabel={typeLabel}
+          onJoined={onJoined}
+          onOpenMaster={onOpenMaster}
+          onShowAll={showAll}
+          onClose={closeDay}
         />
       )}
     </>

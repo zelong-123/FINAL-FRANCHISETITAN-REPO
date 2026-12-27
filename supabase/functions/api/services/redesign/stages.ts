@@ -116,6 +116,10 @@ export const LATE_LOG_MS = 60 * 60_000;
 export const isLateLog = (r: Row) => Boolean(r.status === 'completed' && r.completed_at && r.ends_at
   && new Date(r.completed_at).getTime() - new Date(r.ends_at).getTime() > LATE_LOG_MS);
 
+/** The applicant is already at a later stage than the one this session belongs to. */
+const pastSession = (r: Row) => Boolean(r.stage) && ['orientation', 'training'].includes(r.activity_type)
+  && STAGES.indexOf(r.stage) > STAGES.indexOf(r.activity_type);
+
 /** The one live status of a booking, used by both the Applicant record checklist and Activities & Schedule,
  * so the two always say the same thing. */
 export function sessionStatus(r: Row, now = Date.now()): string {
@@ -124,7 +128,8 @@ export function sessionStatus(r: Row, now = Date.now()): string {
   if (r.approval_status === 'rejected') return 'Not approved';
   if (r.status === 'no_show') return 'Did Not Attend';
   if (r.approval_status === 'pending_admin' && ['pending', 'confirmed'].includes(r.status) && now < start) return 'Awaiting approval';
-  if (r.status === 'completed') return r.review_status === 'approved' ? 'Verified' : 'Waiting for Admin';
+  // Admin approved the stage of this session already (the applicant is past it): nothing is left to verify.
+  if (r.status === 'completed') return r.review_status === 'approved' || pastSession(r) ? 'Verified' : 'Waiting for Admin';
   if (now < start) return 'Scheduled';
   if (now < end) return 'In session';
   if (r.review_status === 'returned') return 'Needs log'; // Admin returned it: Sales corrects the log

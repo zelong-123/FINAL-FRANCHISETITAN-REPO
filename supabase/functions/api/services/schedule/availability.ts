@@ -15,6 +15,8 @@ import { facilityLimit, loadScheduleLimits } from './settings.ts';
 const HOUR = 60;
 /** How far ahead "Next available" looks (business days are skipped over weekends). */
 const NEXT_AVAILABLE_DAYS = 60;
+/** How many free times are suggested, one morning and one afternoon start a day at most, so that "Next" moves on quickly. */
+const SUGGESTIONS = 12;
 const STATUS_LABEL: Record<string, string> = { pending: 'Pending', confirmed: 'Confirmed', completed: 'Completed', cancelled: 'Cancelled', rescheduled: 'Rescheduled', merged: 'Merged' };
 
 const handlerOf = async (db: Db, applicant: Row) => (applicant.assigned_sales_user_id
@@ -113,18 +115,22 @@ export async function availability(db: Db, applicant: Row | null, type: string, 
     return { date: day, available, reason, sessions: mine, slots };
   });
 
-  // Next available: the first free start from now on (any month), hour by hour.
-  let next: Row | null = null;
-  for (let d = 0; d <= NEXT_AVAILABLE_DAYS && !next; d += 1) {
+  // Suggestions: from the first free start on (any month), the first free morning and afternoon start of each day.
+  const suggestions: Row[] = [];
+  for (let d = 0; d <= NEXT_AVAILABLE_DAYS && suggestions.length < SUGGESTIONS; d += 1) {
     const dayStart = addMinutes(todayStart, d * 1440 + 12 * HOUR);
     if (!scheduleWindow.workingDays.includes(isoDay(dayStart))) continue;
     const day = localDay(dayStart);
+    const free: number[] = [];
     for (let m = scheduleWindow.opens; m + duration <= scheduleWindow.closes; m += HOUR) {
+      if (slotReason(type, handlerId, atLocal(day, m), duration, sessions, ignore, now, requireHandler) === null) free.push(m);
+    }
+    // The first free start, then (when that is in the morning) one after lunch.
+    const later = free[0] < 12 * HOUR ? free.find((m) => m >= 13 * HOUR) ?? free.find((m) => m >= 12 * HOUR) : undefined;
+    for (const m of [free[0], later]) {
+      if (m === undefined || suggestions.length >= SUGGESTIONS) continue;
       const start = atLocal(day, m);
-      if (slotReason(type, handlerId, start, duration, sessions, ignore, now, requireHandler) === null) {
-        next = { date: day, time: `${String(m / HOUR).padStart(2, '0')}:00`, start_at: iso8601(start), label: `${weekdayMonthDay(start)} · ${formatRange(start, addMinutes(start, duration))}` };
-        break;
-      }
+      suggestions.push({ date: day, time: `${String(m / HOUR).padStart(2, '0')}:00`, start_at: iso8601(start), label: `${weekdayMonthDay(start)} · ${formatRange(start, addMinutes(start, duration))}` });
     }
   }
 
@@ -136,7 +142,7 @@ export async function availability(db: Db, applicant: Row | null, type: string, 
     handler: handler ? { id: handlerId, full_name: handler.full_name } : null,
     capacity: type === 'training' ? limits.training_capacity : limits.orientation_capacity,
     facility_limit: facilityLimit(type),
-    month, days, next_available: next,
+    month, days, next_available: suggestions[0] ?? null, suggestions,
   };
 }
 
@@ -178,6 +184,7 @@ export async function joinableSessions(db: Db, applicant: Row, type: string, act
       id: s.id, activity_type: s.activity_type, activity_label: activityLabel(s.activity_type), start_at: iso8601(start), end_at: iso8601(end),
       date: localDay(start), date_label: weekdayMonthDay(start), time: formatRange(start, end), venue: s.venue, brand: s.brand ?? null, status: s.status,
       status_label: STATUS_LABEL[s.status] ?? s.status, participant_count: taken, capacity, occupancy: `${taken}/${capacity}`,
+      people: (s.active_participants ?? []).map((p: Row) => p.applicant?.full_name).filter(Boolean),
       joinable: reason === null, reason,
     });
   }

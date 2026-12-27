@@ -157,6 +157,12 @@ test('picker data: only the applicant\'s Sales user and the selected activity; b
   assert.equal(slotAt('15:00').available, true, 'another Sales user at 3:00 PM does not block this Sales user');
   assert.match(slotAt('16:00').reason, /Sessions must end by 5:00 PM/);
   assert.ok(data.next_available?.start_at, 'a Next available time is offered');
+  // "Next" goes through several free times: ahead of now, in order, one morning and one afternoon start a day at most.
+  const list = data.suggestions as any[];
+  assert.ok(list.length > 5, 'several suggestions');
+  assert.deepEqual(list[0], data.next_available);
+  assert.deepEqual(list.map((x) => x.start_at), [...new Set(list.map((x) => x.start_at))].sort(), 'no repeats, in order');
+  assert.ok(new Set(list.map((x) => x.date)).size >= list.length / 2);
   assert.equal(data.capacity, 5);
   assert.equal(data.facility_limit, 5);
   // Looking at the picker (and closing the modal) never schedules the applicant.

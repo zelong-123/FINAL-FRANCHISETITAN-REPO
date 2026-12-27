@@ -485,7 +485,9 @@ async function sessionRows(c: Context<AppEnv>, completed: { from: string; to: st
   let when = `and (s.starts_at > now() - interval '21 days' or (s.status in ('pending', 'confirmed') and s.starts_at < now()))`;
   if (completed) {
     params.push(completed.from, completed.to);
-    when = `and s.status = 'completed' and s.review_status = 'approved'
+    when = `and s.status = 'completed' and (s.review_status = 'approved'
+        or (s.activity_type = 'orientation' and a.stage in ('application', 'loi_site', 'payment', 'training', 'activation', 'active'))
+        or (s.activity_type = 'training' and a.stage in ('activation', 'active')))
       and (s.starts_at at time zone 'Asia/Manila')::date between $${params.length - 1}::date and $${params.length}::date`;
   }
   const rows = await db.query(
