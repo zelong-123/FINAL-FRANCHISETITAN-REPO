@@ -5,6 +5,8 @@ import { can } from '../lib/roleAccess';
 import useRemote from '../lib/useRemote';
 import { formatDate, formatNumber, titleCase } from '../lib/format';
 import { brandColor } from '../lib/brandColors';
+import { SkeletonShape } from '../components/SkeletonView';
+import { PAGE_META, STOCK_ITEMS } from '../lib/skeletonSamples';
 import { EmptyState, Field, LoadingState, Modal, Notice, PageHeader, Pagination } from '../components/ApiUi';
 import SlidingPagination from '../components/SlidingPagination';
 import StockStatus from '../components/StockStatus';
@@ -132,13 +134,14 @@ function WarehouseInventory({ role }) {
 
   const brands = remote.data?.brands || [];
   const brand = remote.data?.brand || null;
+  const waiting = remote.loading && !remote.data; // the first load: samples give the loading view its shape
   const items = useMemo(
-    () => (remote.data?.items || (remote.data?.groups || []).flatMap((group) => group.items || [])).filter((item) => !removedIds.includes(item.id)),
-    [remote.data, removedIds],
+    () => (waiting ? STOCK_ITEMS : remote.data?.items || (remote.data?.groups || []).flatMap((group) => group.items || [])).filter((item) => !removedIds.includes(item.id)),
+    [remote.data, removedIds, waiting],
   );
   const filtered = Boolean(query || status || range !== 'all');
-  const summary = remote.data?.summary;
-  const meta = remote.data?.meta;
+  const summary = waiting ? { total_units: 10000, total_items: 10, low: 1, critical: 1 } : remote.data?.summary;
+  const meta = waiting ? PAGE_META : remote.data?.meta;
   // Admin: view, Add Product and the Low / Critical thresholds. Logistics: Adjust quantities,
   // Import CSV, Export CSV and Delete. The API enforces the same rules (routes/inventory.ts).
   const canAdd = can(role, 'inventory.add');
@@ -209,6 +212,7 @@ function WarehouseInventory({ role }) {
 
   return (
     <div className="page-container w-full m-[0_auto] p-[clamp(10px,_1.2vw,_16px)] max-[861px]:later:p-[22px_17px_30px] [--sr-accent:var(--accent,_#2f7de1)] [--sr-accent-soft:rgba(47,_125,_225,_0.18)] [--sr-text:var(--text,_#f4f4f5)] [--sr-muted:var(--text-muted,_#a1a1aa)] [--sr-border:var(--border,_#2e2e33)] [--sr-border-strong:var(--border-strong,_#3f3f46)] [--sr-surface-hover:var(--surface-hover,_rgba(255,_255,_255,_0.04))] [--sr-danger:var(--danger-text,_#f87171)] [--sr-success:var(--success-text,_#4ade80)] [--sr-todo:#3a3a40] inventory-page [&_.filter-chips]:flex [&_.filter-chips]:flex-wrap [&_.filter-chips]:gap-2 [&_td_small]:block [&_td_small]:mt-[2px] [&_td_small]:text-muted later-2:[&_td_small]:text-[9px]">
+      <SkeletonShape when={waiting} label="Loading the summary">
       <div className="flex flex-wrap items-center gap-3 mb-3">
         <section className="flex flex-wrap gap-[10px]" aria-label="Warehouse summary">
           {tiles.map(([label, value, caption, Icon, tone, filterValue]) => {
@@ -229,6 +233,7 @@ function WarehouseInventory({ role }) {
             return (
               <button
                 key={label}
+                data-sk-open=""
                 type="button"
                 title={`${caption} — click to ${active ? 'clear the filter' : `show ${titleCase(filterValue)} items`}`}
                 aria-pressed={active}
@@ -255,9 +260,11 @@ function WarehouseInventory({ role }) {
           )}
         </div>
       </div>
+      </SkeletonShape>
       <Notice type="success">{success}</Notice>
       <Notice type="error">{actionError || remote.error}</Notice>
 
+      <SkeletonShape when={waiting} label="Loading the filters">
       <div className="flex flex-wrap items-center gap-2 mb-3 p-[6px] border border-line rounded-[8px] [background:color-mix(in_srgb,_var(--panel)_92%,_transparent)]" role="toolbar" aria-label="Warehouse filters">
         <select className="min-h-[36px] p-[0_12px] border border-line rounded-[8px] [background:var(--input-bg,_var(--surface-subtle))] text-text text-[11px] font-[600] tracking-[.04em] uppercase [outline:none] cursor-pointer hover:border-line-strong focus:border-accent w-[120px]" value={brandId} onChange={(event) => changeBrand(event.target.value)} aria-label="Filter by brand">
           {brands.length === 0 && <option value="">Loading brands…</option>}
@@ -311,15 +318,16 @@ function WarehouseInventory({ role }) {
           <option value="critical">Critical</option>
         </select>
       </div>
+      </SkeletonShape>
 
-      <section key={shownKey} className={`${remote.loading ? 'opacity-45 [transition:opacity_.18s_ease]' : 'inv-table-slide'} data-panel overflow-hidden mb-[18px] border border-line rounded-[19px] [background:color-mix(in_srgb,_var(--panel)_96%,_transparent)] [box-shadow:var(--shadow-sm)] [transition:border-color_.2s_ease,_box-shadow_.2s_ease] hover:border-line-strong hover:[box-shadow:var(--shadow-md)] [.branch-detail-grid_&]:m-0 [.branch-portal-financial>&]:p-[18px] [.branch-portal-financial>section&]:p-[18px] [.branch-portal-financial_&>h2]:m-[0_0_8px] [.branch-portal-financial_&>h2]:text-text [.branch-portal-financial_&>h2]:text-[14px] [.branch-portal-financial_&>h2]:tracking-[-.02em] [.branch-portal-financial_&>p]:m-[0_0_14px] [.branch-portal-financial_&>p]:text-muted [.branch-portal-financial_&>p]:text-[10px] [.branch-portal-financial_&>p]:leading-[1.65]`}>
-        {remote.loading && !remote.data ? <LoadingState /> : !items.length ? (
+      <section key={shownKey} className={`${waiting ? '' : remote.loading ? 'opacity-45 [transition:opacity_.18s_ease]' : 'inv-table-slide'} data-panel overflow-hidden mb-[18px] border border-line rounded-[19px] [background:color-mix(in_srgb,_var(--panel)_96%,_transparent)] [box-shadow:var(--shadow-sm)] [transition:border-color_.2s_ease,_box-shadow_.2s_ease] hover:border-line-strong hover:[box-shadow:var(--shadow-md)] [.branch-detail-grid_&]:m-0 [.branch-portal-financial>&]:p-[18px] [.branch-portal-financial>section&]:p-[18px] [.branch-portal-financial_&>h2]:m-[0_0_8px] [.branch-portal-financial_&>h2]:text-text [.branch-portal-financial_&>h2]:text-[14px] [.branch-portal-financial_&>h2]:tracking-[-.02em] [.branch-portal-financial_&>p]:m-[0_0_14px] [.branch-portal-financial_&>p]:text-muted [.branch-portal-financial_&>p]:text-[10px] [.branch-portal-financial_&>p]:leading-[1.65]`}>
+        {!items.length ? (
           <EmptyState
             label={filtered ? 'No products match the current filters.' : `No products under ${brand?.name || 'this brand'}.`}
             detail={filtered ? 'Choose All time, clear the search or pick another status.' : (canAdd ? 'Add a product, or choose another brand from the filter.' : 'Choose another brand from the filter.')}
           />
         ) : (
-          <>
+          <SkeletonShape when={waiting} label="Loading the warehouse inventory">
             <p className="text-muted later:m-0 p-[12px_18px] border-b border-b-line later:text-[13px]">{meta?.total ?? items.length} on this page · <strong className="font-[800] uppercase" style={{ color: brandColor(brand?.name) }}>{brand?.name || 'Brand'}</strong></p>
             <div className="table-wrap overflow-x-auto [.data-panel_&_table_tbody_tr[data-applicant-id]_td]:[vertical-align:middle]! later:[.data-panel_&_table_tbody_tr[data-applicant-id]_td]:pt-[14px]! later:[.data-panel_&_table_tbody_tr[data-applicant-id]_td]:pb-[14px]! later-2:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(3)]:text-[0.875rem]! later-2:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(3)]:font-[400]! [.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(3)]:leading-[1.35]! later-2:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(3)_small]:text-[0.8125rem]! [.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(3)_small]:font-[500]! later:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(3)_small]:mt-[3px]! later-2:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(4)]:text-[0.875rem]! later-2:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(4)]:font-[400]! later-3:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(5)]:text-[0.8125rem]! later-3:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(5)]:font-[450]! max-[721px]:later:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(1)_strong]:text-[1rem]! max-[721px]:later-4:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(2)]:text-[0.9375rem]! max-[721px]:later-4:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(3)]:text-[0.9375rem]! max-[721px]:later-4:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(4)]:text-[0.9375rem]! max-[721px]:later-2:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(1)_small]:text-[0.8125rem]! max-[721px]:later-2:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(2)_small]:text-[0.8125rem]! [.data-panel_&_table_tbody_tr.ap-row-readable]:cursor-pointer [.data-panel_&_table_tbody_tr.ap-row-readable]:[transition:background_.15s_ease] [.data-panel_&_table_tbody_tr.ap-row-readable:hover]:[background:rgba(123,_136,_255,_.06)] [.data-panel_&_table_tbody_tr.ap-row-readable.is-selected]:[background:rgba(123,_136,_255,_.12)] [.data-panel_&_table_tbody_tr.ap-row-readable_button]:cursor-pointer readable-list [&_table]:text-[14px] [&_th]:text-[12px] [&_th]:tracking-[.06em] [&_td_strong]:text-[15px] [&_td_strong]:font-[600] [&_td_small]:text-[13px] [&_td_button]:text-[13px]">
               <table>
@@ -384,7 +392,7 @@ function WarehouseInventory({ role }) {
               </table>
             </div>
             <SlidingPagination meta={meta} onPage={setPage} />
-          </>
+          </SkeletonShape>
         )}
       </section>
 

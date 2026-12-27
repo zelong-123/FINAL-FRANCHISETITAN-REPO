@@ -119,7 +119,7 @@ function WeekSideBox({ title, rows, className = '' }) {
           return (
             <li key={row.key} className="flex items-center justify-between text-text-secondary">
               {row.onClick ? (
-                <button type="button" aria-pressed={row.active} onClick={row.onClick} className={`w-full flex items-center justify-between [background:transparent] border-0 p-0 cursor-pointer hover:text-text ${row.active ? 'text-text' : 'text-text-secondary'}`}>{content}</button>
+                <button type="button" data-sk-open="" aria-pressed={row.active} onClick={row.onClick} className={`w-full flex items-center justify-between [background:transparent] border-0 p-0 cursor-pointer hover:text-text ${row.active ? 'text-text' : 'text-text-secondary'}`}>{content}</button>
               ) : content}
             </li>
           );

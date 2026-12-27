@@ -8,7 +8,9 @@ import { Link, useParams } from 'react-router-dom';
 import { jsPDF } from 'jspdf';
 import { FaChevronLeft, FaFileCsv, FaFileLines, FaFilePdf } from 'react-icons/fa6';
 import { api, fetchBlob, firstValidationMessage } from '../lib/api';
-import { LoadingState, Notice } from '../components/ApiUi';
+import { Notice } from '../components/ApiUi';
+import { SkeletonShape } from '../components/SkeletonView';
+import { sampleRecord } from '../lib/skeletonSamples';
 import { Button, Card, Chip, SectionTitle, fmtDate, fmtDateTime } from '../components/redesign/ui';
 import { CHANNEL_LABEL, OUTCOME_LABEL } from '../components/redesign/ContactLog';
 import SectionTabs from '../components/redesign/SectionTabs';
@@ -155,7 +157,7 @@ function buildStages(rec, report) {
 
 export default function ApplicationDetailPage() {
   const { id } = useParams();
-  const [rec, setRec] = useState(null);
+  const [loaded, setRec] = useState(null);
   const [report, setReport] = useState(null);
   const [error, setError] = useState('');
   const [tab, setTab] = useState('inquiry');
@@ -169,9 +171,10 @@ export default function ApplicationDetailPage() {
   }, [id]);
   useEffect(() => { load(); }, [load]);
   useEffect(() => { api.get(`/applicants/${id}/payment-record`).then((r) => setOlder(Boolean(r.data?.earlier_entries?.length || r.data?.required?.some((i) => i.entry)))).catch(() => {}); }, [id]);
-  const stages = useMemo(() => (rec ? buildStages({ ...rec, id: Number(id) }, report) : []), [rec, report, id]);
-  if (error && !rec) return <Notice type="error">{error}</Notice>;
-  if (!rec) return <LoadingState label="Loading the application…" />;
+  const waiting = !loaded;
+  const rec = useMemo(() => loaded ?? sampleRecord(id), [loaded, id]); // a sample gives the loading view its shape
+  const stages = useMemo(() => buildStages({ ...rec, id: Number(id) }, report), [rec, report, id]);
+  if (error && waiting) return <Notice type="error">{error}</Notice>;
 
   const flat = () => stages.flatMap((s) => [['Stage', s.label, 'Status', s.status], ...s.groups.flatMap((g) => g.rows.filter(([, v]) => v !== null && v !== undefined && v !== '').map(([k, v]) => [s.label, g.title, k, show(v)]))]);
   const csv = () => {
@@ -206,6 +209,7 @@ export default function ApplicationDetailPage() {
   return (
     <div className="page-container w-full max-w-[1680px] mx-auto box-border px-[14px] min-[861px]:pl-[34px] min-[861px]:pr-[20px] pt-[12px] pb-[24px] flex flex-col gap-[16px]">
       <SectionTabs set="applicants" />
+      <SkeletonShape when={waiting} label="Loading the application" className="flex flex-col gap-[16px]">
       <div className="flex flex-wrap justify-between items-center gap-3 p-[18px_20px] border border-line rounded-[16px] bg-panel">
         <div className="flex flex-col gap-1 min-w-0">
           <span className="text-[11px] font-extrabold tracking-[.1em] uppercase text-muted">Application detail · {rec.stage_label}</span>
@@ -275,6 +279,7 @@ export default function ApplicationDetailPage() {
           </>
         </div>
       )}
+      </SkeletonShape>
     </div>
   );
 }

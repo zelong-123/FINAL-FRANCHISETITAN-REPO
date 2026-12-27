@@ -14,6 +14,7 @@ import SessionForm from '../components/schedule/SessionForm';
 import { MiniCalendar, MonthYearWheel, StatusPanel, WeekSidePanels } from '../components/schedule/MasterSchedulePanels';
 import { addDays, feedRange, isOutsideHours, isWeekend, manilaToday, mondayOf, monthOf, panelCounts, panelRange, sessionsInRange, shiftBusinessDay, shiftMonth } from '../lib/masterScheduleDays';
 import SessionDetail from '../components/schedule/SessionDetail';
+import { SkeletonShape } from '../components/SkeletonView';
 import DropDialog from '../components/schedule/DropDialog';
 import { ACTIVITY_TYPES, SESSION_STATUSES, STATUS_COLORS, activityLabel, formatSessionRange, sessionDidNotAttend, statusLabel } from '../lib/scheduleSessions';
 
@@ -220,6 +221,13 @@ export default function MasterSchedule({ embedded = false, refreshKey = 0, sessi
     Object.keys(PINNED_GROUPS).some((key) => pinnedShown[key] && PINNED_GROUPS[key].includes(session.status))
   )), [sessions, pinnedShown]);
 
+  // The first load: grey cards where sessions usually are, until the real ones arrive.
+  const waiting = feed.loading && !feed.data;
+  const ghosts = waiting ? (mode === 'day' ? [[0, 9, 2]] : mode === 'week' ? [[0, 9, 2], [1, 13, 2], [2, 9, 2], [3, 14, 3]] : [[1, 9, 2], [3, 9, 2], [7, 14, 3], [8, 9, 2], [10, 9, 2], [15, 9, 2], [17, 14, 3]]).map(([day, hour, hours], i) => {
+    const base = addDays(mode === 'month' ? mondayOf(`${miniMonth}-01`) : chartDate, day);
+    const at = (h) => `${base}T${String(h).padStart(2, '0')}:00:00+08:00`;
+    return { id: `ghost-${i}`, start: at(hour), end: at(hour + hours), editable: false, classNames: ['ms-ghost'], extendedProps: { ghost: true } };
+  }) : null;
   const events = useMemo(() => chartSessions.map((session) => {
     const color = STATUS_COLORS[session.status] || '#6b7488';
     // Red card while a seated applicant did not attend (No Show, or the schedule passed unmarked).
@@ -542,11 +550,11 @@ export default function MasterSchedule({ embedded = false, refreshKey = 0, sessi
           navLinks={mode !== 'day'}
           dayMaxEvents={mode === 'month' ? 2 : false}
           height="auto"
-          events={events}
-          eventClick={(info) => openDetail(info.event.id)}
+          events={ghosts ?? events}
+          eventClick={(info) => { if (!info.event.extendedProps.ghost) openDetail(info.event.id); }}
           eventDurationEditable={false}
           eventDidMount={(info) => {
-            if (info.isMirror) return;
+            if (info.isMirror || info.event.extendedProps.ghost) return;
             const { session, didNotAttend } = info.event.extendedProps;
             info.el.dataset.sessionId = info.event.id;
             info.el.title = eventTooltip(session, didNotAttend);
@@ -558,7 +566,7 @@ export default function MasterSchedule({ embedded = false, refreshKey = 0, sessi
           eventDragStart={(info) => void onDragStart(info)}
           eventDragStop={onDragStop}
           eventDrop={onDrop}
-          eventContent={(info) => <EventBody session={info.event.extendedProps.session} isAdmin={isAdmin} menu={cardMenu} view={mode} />}
+          eventContent={(info) => (info.event.extendedProps.ghost ? <span className="sk-fill w-full h-full min-h-[56px]" /> : <EventBody session={info.event.extendedProps.session} isAdmin={isAdmin} menu={cardMenu} view={mode} />)}
         />
         </div>
         </div>
@@ -580,7 +588,7 @@ export default function MasterSchedule({ embedded = false, refreshKey = 0, sessi
               activeWeekEnd={addDays(weekStart, 4)}
               onPickDate={(date) => { pickDay(date); setMiniMonth(monthOf(date)); }}
             />
-            <WeekSidePanels activityCounts={activityCounts} statusCounts={statusCounts} showCompleted={pinnedShown.completed} onToggleCompleted={() => togglePinned('completed')} />
+            <SkeletonShape when={waiting} label="Loading the counts"><WeekSidePanels activityCounts={activityCounts} statusCounts={statusCounts} showCompleted={pinnedShown.completed} onToggleCompleted={() => togglePinned('completed')} /></SkeletonShape>
           </> : (
           <>
             <MiniCalendar
@@ -591,7 +599,7 @@ export default function MasterSchedule({ embedded = false, refreshKey = 0, sessi
               onMonth={setMiniMonth}
               onPickDate={(date) => { pickDay(date); setMiniMonth(monthOf(date)); }}
             />
-            <StatusPanel counts={statusCounts} showCompleted={pinnedShown.completed} onToggleCompleted={() => togglePinned('completed')} />
+            <SkeletonShape when={waiting} label="Loading the counts"><StatusPanel counts={statusCounts} showCompleted={pinnedShown.completed} onToggleCompleted={() => togglePinned('completed')} /></SkeletonShape>
           </>
           )}
         </aside>}
@@ -601,6 +609,7 @@ export default function MasterSchedule({ embedded = false, refreshKey = 0, sessi
       {detailId && (
         <SessionDetail
           sessionId={detailId}
+          preview={sessions.find((s) => Number(s.id) === Number(detailId)) ?? null}
           can={permissions}
           onClose={closeDetail}
           onChanged={() => void loadSessions()}

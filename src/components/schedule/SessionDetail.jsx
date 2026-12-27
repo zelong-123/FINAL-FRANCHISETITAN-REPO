@@ -2,7 +2,9 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { FaArrowRightArrowLeft, FaBan, FaCalendarDays, FaChevronDown, FaClock, FaCodeMerge, FaLocationDot, FaPenToSquare, FaRotate, FaTag, FaTrashCan, FaUser, FaUsers, FaClockRotateLeft } from 'react-icons/fa6';
 import { api, firstValidationMessage } from '../../lib/api';
-import { LoadingState, Modal, Notice } from '../ApiUi';
+import { Modal, Notice } from '../ApiUi';
+import { SkeletonShape } from '../SkeletonView';
+import { sampleSession } from '../../lib/skeletonSamples';
 import RecordCode from '../RecordCode';
 import { formatDate, titleCase } from '../../lib/format';
 import { STATUS_COLORS, activityLabel, formatSessionRange, participantDidNotAttend, statusLabel } from '../../lib/scheduleSessions';
@@ -13,8 +15,8 @@ import { STATUS_COLORS, activityLabel, formatSessionRange, participantDidNotAtte
  * rule. Removing the LAST participant never cancels the session by itself —
  * the user is asked: "This session has no participants left. Cancel it?"
  */
-export default function SessionDetail({ sessionId, can, onClose, onChanged, onEdit, onSetAgain }) {
-  const [session, setSession] = useState(null);
+export default function SessionDetail({ preview = null, sessionId, can, onClose, onChanged, onEdit, onSetAgain }) {
+  const [loaded, setSession] = useState(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
@@ -57,6 +59,9 @@ export default function SessionDetail({ sessionId, can, onClose, onChanged, onEd
     }
   };
 
+  // Until it arrives, the window is drawn from the card that was clicked, as a loading view.
+  const waiting = !loaded && !error;
+  const session = loaded ?? (waiting ? sampleSession(preview) : null);
   const live = ['pending', 'confirmed'].includes(session?.status);
   const participants = session?.active_participants || [];
   // Same "did not attend" rule as the Master Schedule card, so the red status here matches the
@@ -130,7 +135,8 @@ export default function SessionDetail({ sessionId, can, onClose, onChanged, onEd
     >
       <Notice type="error">{error}</Notice>
       <Notice type="success">{notice}</Notice>
-      {!session ? (error ? null : <LoadingState />) : (
+      {session && (
+        <SkeletonShape when={waiting} label="Loading the session">
         <div className="grid gap-5 h-[560px] content-start overflow-y-auto pr-1 [&_h4]:m-0 [&_h4]:text-text [&_h4]:text-[13px] [&_h4]:font-[700] [&_h4]:flex [&_h4]:items-center [&_h4]:gap-2">
           <header className="grid gap-3 [&_h3]:m-0 [&_h3]:text-text [&_h3]:text-[17px] [&_dl]:grid [&_dl]:grid-cols-[repeat(auto-fit,_minmax(140px,_1fr))] [&_dl]:gap-0 [&_dl]:m-0 [&_dt]:text-muted [&_dt]:text-[13px] [&_dt]:font-[700] [&_dt]:uppercase [&_dt]:tracking-[.04em] [&_dd]:m-[2px_0_0] [&_dd]:text-text-secondary [&_dd]:text-[13px] [&_.ms-merge-badge]:relative">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -214,7 +220,7 @@ export default function SessionDetail({ sessionId, can, onClose, onChanged, onEd
                     if (current?.moved && current.target && !busy) openMergeConfirm(current.target);
                   }} onPointerCancel={() => { dragRef.current = null; setDrag(null); setDropTargetId(null); }} className={`${mergeTargets && can.merge ? 'cursor-grab touch-none' : ''} ${drag?.id === participant.id ? 'opacity-40' : ''}`}>
                     <div className="flex items-center gap-3 min-w-0">
-                      <span aria-hidden="true" className="w-[34px] h-[34px] shrink-0 grid place-items-center rounded-full text-[#fff] text-[11px] font-[700] [background:linear-gradient(135deg,_var(--accent),_var(--accent-2))]">{(participant.applicant?.full_name || 'A').split(' ').map((part) => part[0]).slice(0, 2).join('').toUpperCase()}</span>
+                      <span data-sk-block="" aria-hidden="true" className="w-[34px] h-[34px] shrink-0 grid place-items-center rounded-full text-[#fff] text-[11px] font-[700] [background:linear-gradient(135deg,_var(--accent),_var(--accent-2))]">{(participant.applicant?.full_name || 'A').split(' ').map((part) => part[0]).slice(0, 2).join('').toUpperCase()}</span>
                       <div className="grid gap-[2px] min-w-0">
                       <strong>{participant.applicant?.full_name || `Applicant`}</strong>
                       <RecordCode code={participant.applicant?.applicant_code} label="Applicant ID" />
@@ -254,6 +260,7 @@ export default function SessionDetail({ sessionId, can, onClose, onChanged, onEd
             </ol>}
           </section>
         </div>
+        </SkeletonShape>
       )}
 
       {confirm && (

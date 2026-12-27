@@ -9,7 +9,10 @@ import { Link, useParams } from 'react-router-dom';
 import FormalDocument, { DownloadPdf } from '../components/redesign/FormalDocument';
 import { api, fetchBlob, firstValidationMessage } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
-import { LoadingState, Notice } from '../components/ApiUi';
+import { Notice } from '../components/ApiUi';
+import { SkeletonShape } from '../components/SkeletonView';
+import { useSkeleton } from '../lib/skeletonContext';
+import { sampleRecord } from '../lib/skeletonSamples';
 import { Button, Card, FileRule, PsgcAddress, SectionTitle, SignaturePad, fmtDate, fmtDateTime } from '../components/redesign/ui';
 import ContactLog, { CHANNEL_LABEL, OUTCOME_LABEL } from '../components/redesign/ContactLog';
 import SectionTabs from '../components/redesign/SectionTabs';
@@ -43,7 +46,7 @@ function sessionLinks(data, stage) {
 export default function ApplicantRecord() {
   const { id } = useParams();
   const { role } = useAuth();
-  const [data, setData] = useState(null);
+  const [loaded, setData] = useState(null);
   const [error, setError] = useState('');
   const [view, setView] = useState(null);
   const [toast, setToast] = useState('');
@@ -53,8 +56,9 @@ export default function ApplicantRecord() {
   }, [id]);
   useEffect(() => { load(); }, [load]);
   useEffect(() => { if (!toast) return undefined; const t = setTimeout(() => setToast(''), 4000); return () => clearTimeout(t); }, [toast]);
-  if (error && !data) return <Notice type="error">{error}</Notice>;
-  if (!data) return <LoadingState label="Loading the record…" />;
+  if (error && !loaded) return <Notice type="error">{error}</Notice>;
+  const waiting = !loaded;
+  const data = loaded ?? sampleRecord(id, role); // the shape of the loading view
   const current = data.stages.find((s) => s.state === 'current');
   const shown = view === 'inquiry' ? null : data.stages.find((s) => s.key === view) ?? current ?? data.stages[data.stages.length - 1];
   const done = (msg) => { setToast(msg); load(); };
@@ -77,6 +81,7 @@ export default function ApplicantRecord() {
       <SectionTabs set="applicants" />
       {toast && <div role="status" className="fixed bottom-5 right-5 z-50 px-4 py-3 rounded-[8px] bg-[#16a34a] text-white text-[14px] font-semibold shadow-xl">{toast}</div>}
 
+      <SkeletonShape when={waiting} label="Loading the record" className="flex flex-col gap-[16px]">
       <header className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex gap-4 items-center min-w-0">
           <span aria-hidden="true" className="flex-none w-14 h-14 rounded-[8px] grid place-items-center border border-line bg-surface-subtle text-text text-[19px] font-extrabold">{data.name.split(' ').map((w) => w[0]).slice(0, 2).join('')}</span>
@@ -146,6 +151,7 @@ export default function ApplicantRecord() {
           <HistoryCard items={data.history} />
         </aside>
       </div>
+      </SkeletonShape>
       {error && <Notice type="error">{error}</Notice>}
     </div>
   );
@@ -316,12 +322,14 @@ async function openDocument(applicantId, documentId) {
 /** A small preview of a site photo. Loaded as a thumbnail: it does not count as "opened" for Admin. */
 function SiteThumb({ applicantId, documentId, alt }) {
   const [url, setUrl] = useState('');
+  const waiting = useSkeleton();
   useEffect(() => {
+    if (waiting) return undefined;
     let gone = false; let made = '';
     fetchBlob(`/applicants/${applicantId}/documents/${documentId}/download?thumbnail=1`)
       .then((blob) => { if (!gone) { made = URL.createObjectURL(blob); setUrl(made); } }).catch(() => {});
     return () => { gone = true; if (made) URL.revokeObjectURL(made); };
-  }, [applicantId, documentId]);
+  }, [applicantId, documentId, waiting]);
   return url ? <img src={url} alt={alt} className="absolute inset-0 w-full h-full object-cover" /> : <span className="absolute inset-0 grid place-items-center text-muted text-[12px]">Loading…</span>;
 }
 

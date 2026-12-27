@@ -18,7 +18,9 @@ import { api, firstValidationMessage } from '../lib/api';
 import useRemote from '../lib/useRemote';
 import useLiveRefresh from '../lib/useLiveRefresh';
 import { useAuth } from '../context/AuthContext';
-import { LoadingState, Notice } from '../components/ApiUi';
+import { Notice } from '../components/ApiUi';
+import { SkeletonShape } from '../components/SkeletonView';
+import { SESSIONS } from '../lib/skeletonSamples';
 import { Button, MetricCard, Pager, usePaged, PANEL_STICKY, usePanelInView } from '../components/redesign/ui';
 import { FaBan, FaCalendarDay, FaCalendarCheck, FaClipboardList, FaClock, FaHourglassHalf, FaRightLeft, FaTriangleExclamation } from 'react-icons/fa6';
 
@@ -77,7 +79,9 @@ export default function SessionsBoard() {
   useLiveRefresh(() => reload({ silent: true }));
   useEffect(() => { const t = setInterval(() => reload({ silent: true }), 60_000); return () => clearInterval(t); }, [reload]);
 
-  const source = showDone ? done.data : data;
+  const first = loading && !data;
+  const listLoading = first || (showDone && done.loading && !done.data);
+  const source = listLoading ? SESSIONS : showDone ? done.data : data;
   const sessions = useMemo(() => {
     const map = new Map();
     for (const r of source?.rows ?? []) {
@@ -92,7 +96,7 @@ export default function SessionsBoard() {
   const needle = searchText.trim().toLowerCase();
   const matches = (s) => !needle || [s.label, s.venue, s.handler, s.brand, ...s.people.flatMap((p) => [p.full_name, p.applicant_code])]
     .some((v) => String(v ?? '').toLowerCase().includes(needle));
-  const visible = sessions.filter((s) => (type === 'all' || s.type === type) && matches(s)
+  const visible = listLoading ? sessions : sessions.filter((s) => (type === 'all' || s.type === type) && matches(s)
     && (showDone || !queue || (queue === 'today' ? dayKey(s.starts_at) === today : queue === 'requests' ? toAnswer(s) : queue === 'Awaiting approval' ? s.people.some(toApprove) : s.people.some((p) => p.live_status === queue)))
     && (!focusApplicant || s.people.some((p) => p.applicant_id === focusApplicant)));
   // Sessions needing action first, then by day (completed: newest first); 10 a page, grouped by day.
@@ -124,7 +128,7 @@ export default function SessionsBoard() {
     api.post('/pipeline/sessions/seen', { ids }).then(() => reload({ silent: true })).catch(() => {});
   }, [selected?.key]); // eslint-disable-line react-hooks/exhaustive-deps
   const newPages = [...new Set(ordered.flatMap((s, i) => (hasNews(s) ? [Math.floor(i / paged.perPage) + 1] : [])))];
-  const c = data?.counts;
+  const c = data?.counts ?? (first ? SESSIONS.counts : null);
   const queues = c ? [
     { key: 'Awaiting approval', icon: FaHourglassHalf, label: 'Awaiting approval', count: c.awaiting_approval, hint: 'Set or moved by Sales: Admin approves', color: '#c084fc' },
     { key: 'Needs log', icon: FaClipboardList, label: 'Needs log', count: c.needs_log, hint: 'Ended, attendance not logged yet', color: '#d97706' },
@@ -135,7 +139,6 @@ export default function SessionsBoard() {
     ...(c.not_approved ? [{ key: 'Not approved', icon: FaBan, label: 'Not approved', count: c.not_approved, hint: 'Returned by Admin: Sales sets another schedule', color: '#ef4444' }] : []),
   ] : [];
   const dot = showDone ? 0 : sessions.flatMap((s) => s.people).filter((p) => p.news || ['Needs log', 'Log overdue'].includes(p.live_status) || (role === 'sales' && (asksToMove(p) || p.live_status === 'Not approved')) || (role === 'admin' && toApprove(p))).length;
-  const listLoading = showDone ? done.loading && !done.data : loading && !data;
   const after = (m) => { setToast(m); reload({ silent: true }); if (showDone) done.reload?.({ silent: true }); };
 
   return (
@@ -143,6 +146,7 @@ export default function SessionsBoard() {
       {toast && <div role="status" className="fixed bottom-5 right-5 z-50 px-4 py-3 rounded-[8px] bg-[#16a34a] text-white text-[14px] font-semibold shadow-xl">{toast}</div>}
       <SectionTabs set="activities" extra={{ Pipeline: dot }} />
 
+      <SkeletonShape when={first} label="Loading activities" className="flex flex-col gap-[18px]">
       <section aria-label="Session summary" className="flex flex-wrap items-center gap-[8px]">
         {queues.map((x) => <MetricCard quiet fill key={x.key} icon={x.icon} label={x.label} count={x.count} color={x.color} hint={x.hint} on={!showDone && queue === x.key} onClick={() => { setShowDone(false); setQueue(queue === x.key ? '' : x.key); }} />)}
         <Button variant="primary" className="flex-none ml-auto" onClick={() => navigate('/activities/older?view=master-schedule&book=1')}>Book a session</Button>
@@ -175,13 +179,14 @@ export default function SessionsBoard() {
       {(error || done.error) && <Notice type="error">{error || done.error}</Notice>}
       {showDone && <span className="-mt-[8px] text-[12.5px] text-muted">Completed and verified sessions of {doneBy === 'month' ? manila({ month: 'long', year: 'numeric' }).format(new Date(`${doneMonth}-01T00:00:00+08:00`)) : manila({ month: 'long', day: 'numeric', year: 'numeric' }).format(new Date(`${doneDay}T00:00:00+08:00`))}, newest first.</span>}
 
+      <SkeletonShape when={listLoading && !first} label="Loading sessions">
       <div className="flex flex-wrap gap-4 items-start">
         <div className="flex-[999_1_640px] min-w-0 border border-line rounded-[8px] bg-panel overflow-x-auto">
           <div className="min-w-[600px]">
             <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,1.8fr)_minmax(0,1.5fr)_minmax(0,1.4fr)] gap-x-5 px-5 py-3 border-b border-line text-[11px] font-bold tracking-[.08em] uppercase text-muted">
               <span>Applicants</span><span>Session</span><span>Date</span><span>Status</span>
             </div>
-            {listLoading ? <LoadingState label="Loading sessions…" /> : groups.length === 0 ? <div className="p-6 text-[14px] text-muted">{showDone ? 'No completed sessions in this period.' : 'No sessions here.'}</div> : groups.map((g) => (
+            {groups.length === 0 ? <div className="p-6 text-[14px] text-muted">{showDone ? 'No completed sessions in this period.' : 'No sessions here.'}</div> : groups.map((g) => (
               <div key={g.label}>
                 <div className="px-4 py-2 bg-surface-subtle text-[11.5px] font-extrabold text-text-secondary tracking-[.06em] uppercase border-b border-line">{g.label}</div>
                 {g.items.map((s) => {
@@ -190,11 +195,11 @@ export default function SessionsBoard() {
                   // Opened for one applicant: the row names that applicant only.
                   const shown = focusApplicant ? s.people.filter((p) => p.applicant_id === focusApplicant) : s.people;
                   return (
-                    <button key={s.key} type="button" aria-pressed={on} onClick={() => setPicked(on ? null : s.key)}
+                    <button key={s.key} data-sk-open="" type="button" aria-pressed={on} onClick={() => setPicked(on ? null : s.key)}
                       className={`w-full text-left grid grid-cols-[minmax(0,2fr)_minmax(0,1.8fr)_minmax(0,1.5fr)_minmax(0,1.4fr)] gap-x-5 items-center px-5 py-[14px] border-0 border-b border-line cursor-pointer text-text ${on ? 'bg-surface-strong' : 'bg-transparent hover:bg-hover'}`}
                       style={{ borderLeft: `3px solid ${on ? '#6366f1' : 'transparent'}` }}>
                       <span className="flex flex-col gap-[2px]"><span className="text-[14px] font-semibold">{((role === 'sales' && toComplete(s)) || hasNews(s)) && <span role="img" aria-label={hasNews(s) ? 'New' : 'To complete'} title={hasNews(s) ? 'New: click to view' : 'This session ended: complete it'} className="session-dot" />}{shown[0].full_name}{!focusApplicant && s.people.length > 1 ? <span className="font-normal text-muted">, +{s.people.length - 1}</span> : ''}</span><span className="text-[11.5px] text-muted">{focusApplicant ? (shown[0].live_status) : `${s.people.length} applicant${s.people.length > 1 ? 's' : ''}`}</span></span>
-                      <span className="flex items-center gap-2"><span className="flex-none w-[9px] h-[9px] rounded-full" style={{ background: TYPE_COLOR[s.type] }} /><span className="flex flex-col gap-[2px]"><span className="text-[13px] font-normal">{s.label}</span><span className="text-[11.5px] text-muted">{s.brand || '—'}</span></span></span>
+                      <span className="flex items-center gap-2"><span data-sk-block="" className="flex-none w-[9px] h-[9px] rounded-full" style={{ background: TYPE_COLOR[s.type] }} /><span className="flex flex-col gap-[2px]"><span className="text-[13px] font-normal">{s.label}</span><span className="text-[11.5px] text-muted">{s.brand || '—'}</span></span></span>
                       <span className="flex flex-col gap-[2px]" title={mins >= 60 ? `${Math.round(mins / 60)} hour${mins >= 120 ? 's' : ''}` : `${mins} min`}><span className="text-[13.5px] font-bold">{fullDate(s.starts_at)}</span><span className="text-[12px] text-muted">{time(s.starts_at)} – {time(s.ends_at)}</span></span>
                       <span className={`text-[13px] font-normal ${STATUS_STYLE[focusApplicant ? shown[0].live_status : s.status] ?? 'text-muted'}`}>{focusApplicant ? shown[0].live_status : s.status}{role === 'sales' && toComplete(s) && <span className="block text-[12px] font-medium text-primary-text">Complete session</span>}{toAnswer(s) && <span className="block text-[12px] font-medium text-[#c084fc]">Schedule request</span>}{s.people.some((p) => p.change) && !['change', 'moved'].includes(s.people[0].news) && <span className="block text-[12px] font-medium text-[#c084fc]">New time to approve</span>}{NEWS_LABEL[s.people[0].news] && <span className="block text-[12px] font-medium text-[#60a5fa]">{NEWS_LABEL[s.people[0].news]}</span>}{role === 'admin' && s.status === 'Waiting for Admin' && <span className="block text-[12px] font-medium text-primary-text">Verify</span>}</span>
                     </button>
@@ -207,6 +212,9 @@ export default function SessionsBoard() {
         </div>
         {selected && <SessionPanel key={selected.key} session={selected} role={role} focusApplicant={focusApplicant} onClose={() => setPicked(null)} onDone={after} />}
       </div>
+
+      </SkeletonShape>
+      </SkeletonShape>
 
       <div className="flex flex-wrap gap-[14px] items-center px-4 py-3 border border-dashed border-line-strong rounded-[8px] text-[12px] text-muted">
         <b className="text-text">Session types</b>

@@ -4,7 +4,9 @@
 import React, { useLayoutEffect, useRef, useState } from 'react';
 import { SkeletonContext } from '../lib/skeletonContext';
 
-const BLOCKS = 'button, .status-pill, [data-sk-block]';
+const BLOCKS = 'button, a.inline-flex, .status-pill, [data-sk-block], input[type="checkbox"], input[type="radio"]';
+const FIELD = 'select, input:not([type="checkbox"]):not([type="radio"]), textarea'; // the box stays, one bar where its words go
+const OPEN = '[data-sk-open]'; // a card or a row that is itself a button: its contents are drawn, not one bar
 const SKIP = '[data-sk-skip]'; // stays as it is (e.g. a close button shown over the loading view)
 // [data-sk-content]: a whole area without a table or a list, such as a side panel.
 const CONTENT = 'tbody td, [role="listitem"], [data-sk-content]';
@@ -33,8 +35,12 @@ function measure(root) {
         if (child.matches(SKIP)) continue;
         const box = child.getBoundingClientRect();
         if (!box.width || !box.height) continue;
-        if (child.matches(BLOCKS) && (box.width > 30 || child.hasAttribute('data-sk-block'))) add(box, clip, { radius: Math.min(parseFloat(getComputedStyle(child).borderRadius) || 6, box.height / 2) });
-        else if (['svg', 'img'].includes(child.tagName.toLowerCase())) { if (box.width >= 12) add(box, clip, { radius: 4 }); }
+        if (child.matches(BLOCKS) && !child.matches(OPEN) && (box.width > 30 || child.matches('[data-sk-block], input'))) add(box, clip, { radius: Math.min(parseFloat(getComputedStyle(child).borderRadius) || 6, box.height / 2) });
+        else if (child.matches(FIELD)) {
+          const pad = Math.max(parseFloat(getComputedStyle(child).paddingLeft) || 0, 2);
+          const width = Math.min((box.width - pad * 2) * 0.62, 170);
+          add({ left: box.left + pad, right: box.left + pad + width, top: box.top + box.height / 2 - 5, height: 10 }, clip, { radius: 5 });
+        } else if (['svg', 'img'].includes(child.tagName.toLowerCase())) { if (box.width >= 12) add(box, clip, { radius: 4 }); }
         else walk(child, getComputedStyle(child).overflowX === 'visible' ? clip : { left: Math.max(clip.left, box.left), right: Math.min(clip.right, box.right) });
       }
     }
@@ -64,4 +70,10 @@ export default function SkeletonView({ label = 'Loading', children }) {
       </div>
     </div>
   );
+}
+
+/** A piece of a page: as it is, or as its own loading view while `when` is true (its data is then a sample). */
+export function SkeletonShape({ when, label, className = '', children }) {
+  if (!when) return className ? <div className={className}>{children}</div> : children;
+  return <SkeletonView label={label}><div data-sk-content="" className={className}>{children}</div></SkeletonView>;
 }

@@ -46,7 +46,7 @@ function HealthRing({ counts, total }) {
   const gap = shown.length > 1 ? 2 : 0;
   let start = 0;
   return (
-    <span role="img" aria-label={`${share(counts.ok, total)}% of the materials are at a normal level`} className="relative flex-none w-[60px] h-[60px]">
+    <span role="img" aria-label={`${share(counts.ok, total)}% of the materials are at a normal level`} data-sk-block="" className="relative flex-none w-[60px] h-[60px] rounded-full">
       <svg viewBox="0 0 60 60" className="block w-full h-full -rotate-90" aria-hidden="true">
         <circle cx="30" cy="30" r={R} fill="none" stroke="var(--surface-strong)" strokeWidth="6" />
         {shown.map(([key, , color]) => {
@@ -63,7 +63,7 @@ function HealthRing({ counts, total }) {
 
 function Card({ label, value, caption, color, icon: Icon, on, onClick }) {
   return (
-    <button type="button" aria-pressed={on} onClick={onClick} title={on ? 'Click to show every material' : `Show: ${label.toLowerCase()}`}
+    <button type="button" data-sk-open="" aria-pressed={on} onClick={onClick} title={on ? 'Click to show every material' : `Show: ${label.toLowerCase()}`}
       className="ui-focus flex items-center justify-between gap-2 min-w-0 p-[10px_14px] rounded-metric border text-left cursor-pointer transition-[border-color,box-shadow] duration-150"
       style={{ borderColor: `color-mix(in srgb, ${color} ${on ? 85 : 30}%, transparent)`, background: `linear-gradient(135deg, color-mix(in srgb, ${color} 14%, var(--panel)), color-mix(in srgb, ${color} 4%, var(--panel)))`, boxShadow: on ? `0 0 0 3px color-mix(in srgb, ${color} 18%, transparent)` : 'none' }}>
       <span className="flex flex-col gap-[1px] min-w-0">
