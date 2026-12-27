@@ -86,6 +86,7 @@ export function SmartStartPicker({ availability, month, setMonth, form, onPick, 
   const weeks = calendarWeeks(month, data?.days ?? []);
   const today = todayKey();
   const isPast = (cell) => cell.date < today && cell.date !== keepSlot?.date;
+  const lockedTitle = 'Select an activity and an applicant first';
   const firstMonth = month <= today.slice(0, 7);
   const selectedDay = (data?.days ?? []).find((day) => day.date === form.start_date) ?? null;
   const next = data?.next_available ?? null;
@@ -124,9 +125,9 @@ export function SmartStartPicker({ availability, month, setMonth, form, onPick, 
       <div className="grid grid-cols-[minmax(0,_1fr)_1px_minmax(0,_1fr)] max-[639px]:grid-cols-[minmax(0,_1fr)] gap-x-[20px] max-[639px]:gap-y-[20px] items-start [&>*]:min-w-0">
         <div className="grid gap-[8px]" aria-busy={loading}>
           <div className="flex items-center justify-between mb-[6px]">
-            <button type="button" aria-label="Previous month" disabled={firstMonth} title={firstMonth ? 'Past months cannot be booked' : undefined} className="disabled:opacity-30 disabled:cursor-not-allowed w-[28px] h-[28px] inline-grid place-items-center border border-line rounded-[7px] [background:transparent] text-text cursor-pointer" onClick={() => setMonth(shiftMonth(month, -1))}><FaChevronLeft aria-hidden="true" /></button>
+            <button type="button" aria-label="Previous month" disabled={locked || firstMonth} title={locked ? lockedTitle : firstMonth ? 'Past months cannot be booked' : undefined} className="disabled:opacity-30 disabled:cursor-not-allowed w-[28px] h-[28px] inline-grid place-items-center border border-line rounded-[7px] [background:transparent] text-text cursor-pointer" onClick={() => setMonth(shiftMonth(month, -1))}><FaChevronLeft aria-hidden="true" /></button>
             <strong className="text-[13px]">{monthTitle(month)}</strong>
-            <button type="button" aria-label="Next month" className="w-[28px] h-[28px] inline-grid place-items-center border border-line rounded-[7px] [background:transparent] text-text cursor-pointer" onClick={() => setMonth(shiftMonth(month, 1))}><FaChevronRight aria-hidden="true" /></button>
+            <button type="button" aria-label="Next month" disabled={locked} title={locked ? lockedTitle : undefined} className="disabled:opacity-30 disabled:cursor-not-allowed w-[28px] h-[28px] inline-grid place-items-center border border-line rounded-[7px] [background:transparent] text-text cursor-pointer" onClick={() => setMonth(shiftMonth(month, 1))}><FaChevronRight aria-hidden="true" /></button>
           </div>
           <table className="w-full table-fixed border-collapse" aria-label={`${monthTitle(month)}, Monday to Friday`}>
             <thead><tr>{PICKER_WEEKDAYS.map((d) => <th key={d} className="text-muted text-[11px] font-[750] pb-[4px]">{d}</th>)}</tr></thead>
