@@ -506,12 +506,12 @@ export default function MasterSchedule({ embedded = false, refreshKey = 0, sessi
           </span>
         </div>}
         <div className={`grid gap-[14px] grid-cols-1 lg:grid-cols-12 items-start ms-mode-${mode}`}>
-        <div ref={chartBox} className={`min-w-0 p-0 overflow-hidden border-line [background:var(--panel)] ${maxed ? 'ms-max fixed z-[45] inset-y-0 right-0 left-[var(--sidebar-width)] [.sidebar-collapsed_&]:left-[var(--sidebar-collapsed-width)] max-[861px]:left-0! flex flex-col' : 'border rounded-[10px]'} ${mode === 'month' ? 'lg:col-span-12' : 'lg:col-span-9'}`}>
+        <div ref={chartBox} className={`min-w-0 p-0 overflow-hidden border-line [background:var(--panel)] ${maxed ? 'ms-max fixed z-[45] top-[16px] bottom-[16px] right-[22px] left-[calc(var(--sidebar-width)_+_24px)] [.sidebar-collapsed_&]:left-[calc(var(--sidebar-collapsed-width)_+_24px)] max-[861px]:left-[10px]! max-[861px]:right-[10px] flex flex-col border rounded-[12px] shadow-[0_0_0_100vmax_var(--bg)] [&_.fc-daygrid-day-number]:p-[2px_10px_0]! [&_.fc-day-today_.fc-daygrid-day-number]:p-0! [&_.fc-day-today_.fc-daygrid-day-number]:m-[2px_6px_0]! [&_.fc-daygrid-day-number]:text-[13px]! [&_.fc-daygrid-event]:m-[2px_6px]!' : 'border rounded-[10px]'} ${mode === 'month' ? 'lg:col-span-12' : 'lg:col-span-9'}`}>
         <div className="flex-none grid grid-cols-[1fr_auto_1fr] items-center gap-[8px] p-[10px_12px] border-b border-line">
           <div className="justify-self-start inline-flex items-stretch h-[32px] border border-line rounded-[8px] overflow-hidden [background:var(--input-bg)]" role="group" aria-label="Move the calendar">
-            <button type="button" className={NAV_BUTTON} aria-label={mode === 'month' ? 'Previous month' : mode === 'week' ? 'Previous week' : 'Previous business day'} onClick={() => shiftView(-1)}><FaChevronLeft aria-hidden="true" /></button>
-            <button type="button" className={`${NAV_BUTTON} px-[12px] border-x border-line text-[12.5px] font-semibold`} onClick={goToday}>Today</button>
-            <button type="button" className={NAV_BUTTON} aria-label={mode === 'month' ? 'Next month' : mode === 'week' ? 'Next week' : 'Next business day'} onClick={() => shiftView(1)}><FaChevronRight aria-hidden="true" /></button>
+            {!maxed && <button type="button" className={NAV_BUTTON} aria-label={mode === 'month' ? 'Previous month' : mode === 'week' ? 'Previous week' : 'Previous business day'} onClick={() => shiftView(-1)}><FaChevronLeft aria-hidden="true" /></button>}
+            <button type="button" className={`${NAV_BUTTON} px-[12px] ${maxed ? '' : 'border-x'} border-line text-[12.5px] font-semibold`} onClick={goToday}>Today</button>
+            {!maxed && <button type="button" className={NAV_BUTTON} aria-label={mode === 'month' ? 'Next month' : mode === 'week' ? 'Next week' : 'Next business day'} onClick={() => shiftView(1)}><FaChevronRight aria-hidden="true" /></button>}
           </div>
           <strong className="justify-self-center text-text text-[15px] font-bold tracking-[-.01em] whitespace-nowrap">
             {mode === 'month'
@@ -599,10 +599,18 @@ export default function MasterSchedule({ embedded = false, refreshKey = 0, sessi
           eventDragStart={(info) => void onDragStart(info)}
           eventDragStop={onDragStop}
           eventDrop={onDrop}
-          eventContent={(info) => (info.event.extendedProps.ghost ? <span className="sk-fill w-full h-full min-h-[56px]" /> : <EventBody session={info.event.extendedProps.session} isAdmin={isAdmin} menu={cardMenu} view={mode} />)}
+          eventContent={(info) => (info.event.extendedProps.ghost ? <span className="sk-fill w-full h-full min-h-[56px]" /> : <EventBody session={info.event.extendedProps.session} isAdmin={isAdmin} menu={cardMenu} view={maxed ? 'max' : mode} />)}
         />
         </div>
         </div>
+        {maxed && (
+          <div className="absolute right-[16px] bottom-[16px] z-[5] flex gap-[8px]" role="group" aria-label="Move the calendar">
+            {[[-1, 'Previous month', FaChevronLeft], [1, 'Next month', FaChevronRight]].map(([step, text, Icon]) => (
+              <button key={step} type="button" aria-label={text} title={text} onClick={() => shiftView(step)}
+                className="w-[38px] h-[38px] grid place-items-center rounded-full border border-line-strong bg-raised text-text text-[13px] shadow-[0_6px_18px_rgba(0,0,0,.45)] cursor-pointer transition-colors hover:bg-surface-strong"><Icon aria-hidden="true" /></button>
+            ))}
+          </div>
+        )}
         {outsideHours.length > 0 && !maxed && (
           <p className="m-[10px_12px] p-[6px_10px] rounded-[6px] border border-line text-text-secondary text-[11.5px]">
             <strong>Outside business hours:</strong> {outsideHours.length} {outsideHours.length === 1 ? 'session' : 'sessions'} in this range (before 9 AM or after 5 PM). {outsideHours.slice(0, 3).map((s) => activityLabel(s.activity_type)).join(', ')}
@@ -732,6 +740,18 @@ function EventBody({ session, isAdmin, menu, view = 'week' }) {
   const handler = session.handler?.full_name || 'No handler';
   const struck = session.status === 'cancelled' ? 'line-through decoration-[1.5px]' : '';
 
+  // Month view, maximized: every week fits the screen, so a card is two short lines with its applicants beside them.
+  if (view === 'max') {
+    return (
+      <div className="ms-event-body ms-chip w-full! box-border flex-row! items-center! justify-between! gap-[8px]! p-[3px_9px]! leading-[1.25]!">
+        <span className="min-w-0 flex-1 flex flex-col">
+          <strong className={`block truncate text-[12.5px]! text-white! ${struck}`}>{label}</strong>
+          <span className="truncate text-[11px] text-white tabular-nums">{cardTime(session.start_at)}{session.end_at ? ` - ${cardTime(session.end_at)}` : ''}</span>
+        </span>
+        <span className="flex-none max-[1500px]:[&_.ms-seats_i+i]:-ml-[8px]! [&_.ms-seats]:gap-[3px]! [&_.ms-seats_i]:w-[20px]! [&_.ms-seats_i]:h-[20px]! [&_.ms-seats_i]:text-[8.5px]!"><Seats session={session} taken={taken} capacity={capacity} /></span>
+      </div>
+    );
+  }
   if (view === 'month') {
     return (
       <div className={`ms-event-body ms-chip ${capacity === 1 ? 'is-single' : ''}`}>
