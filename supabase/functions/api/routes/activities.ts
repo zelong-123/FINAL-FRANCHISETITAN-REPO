@@ -318,7 +318,7 @@ async function adjust(c: Context<AppEnv>) {
   await assertNoActiveType(db, activity.applicant_id, nextType, activity.id);
   await rules.assertNotPreviouslyCompleted(db, activity.applicant_id, nextType, activity.id);
   await rules.assertNoOtherActiveSchedule(db, activity.applicant_id, activity.id);
-  const window = rules.resolveWindow(parseLocal(v.starts_at ?? activity.starts_at), 'duration_minutes' in v ? (v.duration_minutes || null) : null, v.ends_at ?? activity.ends_at, nextType);
+  const window = rules.resolveWindow(parseLocal(v.starts_at ?? activity.starts_at), 'duration_minutes' in v ? (v.duration_minutes || null) : null, v.ends_at ?? activity.ends_at, nextType, new Date(activity.starts_at));
   const assigned = 'assigned_to_user_id' in v ? (v.assigned_to_user_id ? Number(v.assigned_to_user_id) : null) : activity.assigned_to_user_id;
   await rules.assertNoConflict(db, activity.applicant_id, window.starts_at, window.ends_at, activity.id);
   await rules.assertCapacity(db, nextType, window.starts_at, applicant?.preferred_brand_id ?? null, activity.id, String(activity.session_key ?? ''));

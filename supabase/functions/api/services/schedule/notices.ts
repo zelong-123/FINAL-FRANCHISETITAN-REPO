@@ -122,8 +122,8 @@ export async function requestOptions(db: Db, n: Row): Promise<Option[]> {
   if (!n.assigned_sales_user_id) return [];
   const handler = Number(n.assigned_sales_user_id);
   const duration = Math.round((new Date(n.ends_at).getTime() - new Date(n.starts_at).getTime()) / MINUTE);
-  const earliest = new Date(Date.now() + REQUEST_CUTOFF_MS);
   const today = atLocal(localDay(new Date()), 0);
+  const earliest = new Date(Math.max(Date.now() + REQUEST_CUTOFF_MS, addMinutes(today, 1440).getTime())); // never today
   const sessions = await liveSessions(db, today, addMinutes(today, (LOOK_AHEAD_DAYS + 1) * 1440));
   const own = sessions.find((s) => (s.active_participants ?? []).some((p: Row) => Number(p.activity_schedule_id) === Number(n.activity_schedule_id)));
   const out: Option[] = [];

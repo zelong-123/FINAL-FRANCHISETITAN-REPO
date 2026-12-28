@@ -29,6 +29,7 @@ const todayKey = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila
 const sectionLabel = 'block text-muted text-[13px] font-[600] mb-[6px]';
 /** Short inline reason for an unavailable hour slot (visible text, not hover-only). */
 const shortReason = (reason = '') => {
+  if (/1 day ahead/i.test(reason)) return 'Today';
   if (/limit|full|capacity/i.test(reason)) return 'Full';
   if (/5:00|5 PM|cutoff|after|end/i.test(reason)) return 'Ends after 5 PM';
   return 'Busy';
@@ -101,7 +102,8 @@ export function SmartStartPicker({ availability, month, setMonth, form, onPick, 
   const data = first ? sampleAvailability(month, form.start_date) : turning ? { ...loaded, days: sampleAvailability(month, form.start_date).days } : loaded;
   const weeks = calendarWeeks(month, data?.days ?? []);
   const today = todayKey();
-  const isPast = (cell) => cell.date < today && cell.date !== keepSlot?.date;
+  // Schedules are set at least 1 day ahead: today is closed like the past days.
+  const isPast = (cell) => cell.date <= today && cell.date !== keepSlot?.date;
   const lockedTitle = 'Select an activity and an applicant first';
   const firstMonth = month <= today.slice(0, 7);
   const selectedDay = (data?.days ?? []).find((day) => day.date === form.start_date) ?? null;
@@ -168,7 +170,7 @@ export function SmartStartPicker({ availability, month, setMonth, form, onPick, 
                         <button
                           type="button"
                           data-sk-open=""
-                          title={cell.sessions.length ? undefined : isPast(cell) ? 'Past date: cannot be booked' : dayTitle(cell, activityLabel) || undefined}
+                          title={cell.sessions.length ? undefined : isPast(cell) ? (cell.date === today ? 'Schedules are set at least 1 day ahead' : 'Past date: cannot be booked') : dayTitle(cell, activityLabel) || undefined}
                           onFocus={(e) => showDay(cell, e.currentTarget)} onBlur={hideDay}
                           aria-label={`${cell.date}${cell.sessions.length ? `, ${cell.sessions.length} session${cell.sessions.length === 1 ? '' : 's'}` : ''}${cell.available ? '' : `, unavailable: ${cell.reason ?? ''}`}`}
                           aria-pressed={cell.date === form.start_date}

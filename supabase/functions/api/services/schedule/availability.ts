@@ -8,7 +8,7 @@ import {
   brandReasons, capacityReason, evaluate, facilityReason, handlerAvailabilityReasons, heldSeats, isLive, liveSessions, SESSION_RELATIONS,
 } from './conflict.ts';
 import {
-  addMinutes, atLocal, capacityOf, DEFAULT_DURATION, formatRange, iso8601, isoDay, localDay, monthDay, occupancyLabel, scheduleWindow, endByReason, weekdayMonthDay,
+  addMinutes, atLocal, capacityOf, DEFAULT_DURATION, formatRange, iso8601, isoDay, isToday, localDay, monthDay, ONE_DAY_AHEAD, occupancyLabel, scheduleWindow, endByReason, weekdayMonthDay,
 } from './rules.ts';
 import { facilityLimit, loadScheduleLimits } from './settings.ts';
 
@@ -27,6 +27,7 @@ const handlerOf = async (db: Db, applicant: Row) => (applicant.assigned_sales_us
 export function slotReason(type: string, handlerId: number | null, start: Date, duration: number, sessions: Row[], ignore: number[] = [], now = new Date(), requireHandler = true): string | null {
   const end = addMinutes(start, duration);
   if (start.getTime() <= now.getTime()) return 'This time has passed.';
+  if (isToday(start, now)) return ONE_DAY_AHEAD;
   if (end.getTime() > atLocal(localDay(start), scheduleWindow.closes).getTime()) return endByReason(duration, type);
   // No handler picked in the session modal: sessions may be saved without one, so only the facility limit applies.
   if (handlerId === null) {
@@ -110,7 +111,7 @@ export async function availability(db: Db, applicant: Row | null, type: string, 
     if (!available) {
       const dayEnd = atLocal(day, scheduleWindow.closes);
       const why = slots.map((s) => s.reason as string).find((r) => r !== 'This time has passed.' && !r.startsWith('Sessions must end by'));
-      reason = dayEnd <= now ? 'This day has passed.' : why ? `No free start on ${monthDay(atLocal(day, 12 * HOUR))}. ${why}` : `No ${duration / HOUR}-hour ${activityLabel(type)} fits on ${monthDay(atLocal(day, 12 * HOUR))}.`;
+      reason = dayEnd <= now ? 'This day has passed.' : isToday(dayEnd, now) ? ONE_DAY_AHEAD : why ? `No free start on ${monthDay(atLocal(day, 12 * HOUR))}. ${why}` : `No ${duration / HOUR}-hour ${activityLabel(type)} fits on ${monthDay(atLocal(day, 12 * HOUR))}.`;
     }
     return { date: day, available, reason, sessions: mine, slots };
   });
@@ -153,9 +154,9 @@ export async function joinableSessions(db: Db, applicant: Row, type: string, act
   if (!handler) return { handler: null, sessions: [], reason: 'This applicant has no assigned Sales user. Assign one before scheduling.' };
   const rows = await db.query(
     `select s.*, ${SESSION_RELATIONS('s')} from schedule_sessions s
-     where s.handler_id = $1 and s.activity_type = $2 and s.start_at > now() and s.status not in ('merged', 'rescheduled')
+     where s.handler_id = $1 and s.activity_type = $2 and s.start_at >= $3 and s.status not in ('merged', 'rescheduled')
      order by s.start_at limit 50`,
-    [handler.id, type],
+    [handler.id, type, addMinutes(atLocal(localDay(new Date()), 0), 1440)], // from tomorrow: nobody is booked for today
   );
   const [withBrand] = await db.query(
     `select a.*, (select jsonb_build_object('id', b.id, 'name', b.name) from brands b where b.id = a.preferred_brand_id) as preferred_brand from applicants a where a.id = $1`,

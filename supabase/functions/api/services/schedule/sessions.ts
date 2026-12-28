@@ -7,7 +7,7 @@ import { logEvent } from '../applicantStage.ts';
 import { notifyUser } from '../notifications.ts';
 import { activityDone, activityLabel } from '../pipeline.ts';
 import { defaultHandlerId, evaluate, heldSeats, isAdmin, isLive, mergeReasons, SESSION_RELATIONS } from './conflict.ts';
-import { acquireDayLocks, addMinutes, iso8601, longDateTime, MINUTE, parseLocal, sessionCapacity } from './rules.ts';
+import { acquireDayLocks, addMinutes, isToday, iso8601, longDateTime, MINUTE, ONE_DAY_AHEAD, parseLocal, sessionCapacity } from './rules.ts';
 import { mirror, recomputeStatus, updateActivity } from './sync.ts';
 
 /** ScheduleRuleViolation: a validation-shaped refusal that also carries the evaluation. */
@@ -162,6 +162,7 @@ async function addApplicants(tx: Db, session: Row, ids: number[], actor: Row, ag
   }, actor, false);
   const reasons = [...evaluation.reasons];
   if (new Date(session.start_at).getTime() <= Date.now()) reasons.unshift('This session has already started.');
+  else if (isToday(new Date(session.start_at))) reasons.unshift(ONE_DAY_AHEAD);
   for (const p of active.filter((r) => ids.includes(r.applicant_id))) reasons.push(`Applicant #${p.applicant_id} is already in this session.`);
   if (reasons.length) violation('This applicant cannot be added to the session.', reasons, evaluation);
   for (const id of ids) {

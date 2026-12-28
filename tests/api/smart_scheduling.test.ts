@@ -1,10 +1,12 @@
 // Smart scheduling: handler availability (any activity + the 1-hour gap), capacity per session,
 // facility limits, the Training brand, business hours 9:00–5:00, the calendar picker data, the
 // Sessions panel (Join this session) and the Master Schedule counts.
-import { test } from 'node:test';
+import { mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ADMIN, SALES, setup } from '../support/harness.ts';
 import { createStaff } from '../support/accounts.ts';
+import { ONE_DAY_AHEAD, resolveWindow } from '../../supabase/functions/api/services/schedule/rules.ts';
+import { slotReason } from '../../supabase/functions/api/services/schedule/availability.ts';
 
 const { pg, call, login } = await setup();
 const admin = await login(ADMIN);
@@ -272,4 +274,28 @@ test('Master Schedule summary: scoped to the range and the filters (status inclu
   const cancelledOnly = (await call('GET', `/schedule-sessions/summary?${range(day, nextDay)}&status[]=cancelled`, { token: admin })).json.data;
   assert.equal(cancelledOnly.status_counts.confirmed, 0, 'the status filter applies');
   assert.equal(cancelledOnly.activity_counts.orientation, 1);
+});
+
+test('one day ahead: nothing is scheduled for today, whatever the hour; tomorrow is the first day', () => {
+  const now = new Date('2026-12-28T08:00:00+08:00'); // a Monday, before opening time
+  const at = (iso: string) => new Date(`${iso}:00+08:00`);
+  assert.equal(slotReason('orientation', salesUser.id, at('2026-12-28T16:00'), 60, [], [], now), ONE_DAY_AHEAD);
+  assert.equal(slotReason('orientation', salesUser.id, at('2026-12-29T09:00'), 60, [], [], now), null);
+  mock.timers.enable({ apis: ['Date'], now });
+  try {
+    const refusal = (run: () => unknown) => { try { run(); return ''; } catch (e: any) { return Object.values(e.errors).flat().join(' '); } };
+    assert.equal(refusal(() => resolveWindow(at('2026-12-28T16:00'), 60, null)), ONE_DAY_AHEAD);
+    assert.equal(refusal(() => resolveWindow(at('2026-12-29T09:00'), 60, null)), '');
+    assert.equal(refusal(() => resolveWindow(at('2026-12-28T16:00'), 60, null, null, at('2026-12-28T16:00'))), '', 'the venue of a schedule that is already today can still be saved');
+  } finally { mock.timers.reset(); }
+});
+
+test('one day ahead: a session of today is not offered for joining', async () => {
+  const today = new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10);
+  const id = await rawSession('orientation', `${today}T22:00:00+08:00`, 1, salesUser.id);
+  const who = await applicant();
+  const list = (await call('GET', `/schedule-sessions/joinable?applicant_id=${who}&activity_type=orientation`, { token: sales })).json.data.sessions;
+  assert.equal(list.some((r: any) => Number(r.id) === id), false);
+  const add = await call('POST', `/schedule-sessions/${id}/participants`, { token: admin, body: { applicant_id: who } });
+  assert.equal(add.status, 422);
 });

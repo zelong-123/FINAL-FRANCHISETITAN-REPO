@@ -93,8 +93,13 @@ export function endByReason(durationMinutes: number, type: string | null = null)
   return `Sessions must end by ${windowLabel(CLOSES)}: a ${what} can start at ${windowLabel(lastStartFor(durationMinutes))} at the latest.`;
 }
 
-/** The API is the authority on when an activity may run; the form only mirrors this. */
-export function resolveWindow(startsAt: Date, durationMinutes: number | null, endsAtValue: unknown, type: string | null = null) {
+/** Schedules are set at least 1 day ahead: today, whatever the hour, cannot be booked (Manila days). */
+export const ONE_DAY_AHEAD = 'Schedules must be set at least 1 day ahead. Choose tomorrow or later.';
+export const isToday = (d: Date, now = new Date()) => localDay(d) === localDay(now);
+
+/** The API is the authority on when an activity may run; the form only mirrors this.
+ * `keep` = the start it already has: other details of today's schedule can still be saved. */
+export function resolveWindow(startsAt: Date, durationMinutes: number | null, endsAtValue: unknown, type: string | null = null, keep: Date | null = null) {
   let endsAt = endsAtValue ? parseLocal(endsAtValue) : null;
   if (durationMinutes !== null && durationMinutes > 0) {
     if (durationMinutes % 60 !== 0) fail('duration_minutes', 'Duration must be a whole number of hours (1 hr, 2 hrs, 3 hrs, …). Minutes are not allowed.');
@@ -110,6 +115,7 @@ export function resolveWindow(startsAt: Date, durationMinutes: number | null, en
   const lastLabel = windowLabel(LAST_START);
   if (CLOSES - startMinutes < 60) fail('starts_at', `No whole-hour duration fits before ${closeLabel}, so this start time cannot be used. The last valid start time is ${lastLabel}.`);
   if (startsAt.getTime() < Date.now()) fail('starts_at', 'Activities cannot be scheduled in the past.');
+  if (isToday(startsAt) && startsAt.getTime() !== keep?.getTime()) fail('starts_at', ONE_DAY_AHEAD);
   if (!WORKING_DAYS.includes(isoDay(startsAt)) || !WORKING_DAYS.includes(isoDay(end))) fail('starts_at', `Activities can only be scheduled ${DAYS_LABEL}.`);
   if (startMinutes < OPENS) fail('starts_at', `Activities must start between ${windowLabel(OPENS)} and ${lastLabel} local time.`);
   if (end.getTime() <= startsAt.getTime()) fail('duration_minutes', 'The activity duration must be at least 1 whole hour.');
