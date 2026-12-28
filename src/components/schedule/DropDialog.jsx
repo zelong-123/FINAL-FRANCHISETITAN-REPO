@@ -154,6 +154,7 @@ export default function DropDialog({ drop, isAdmin, onClose, onDone, onPickSugge
   return (
     <Modal
       title={title}
+      scheduleHead
       size="small"
       onClose={drop.kind === 'blocked' ? onClose : cancel}
       footer={<div className="flex flex-wrap gap-2 justify-end w-full">{actions}</div>}

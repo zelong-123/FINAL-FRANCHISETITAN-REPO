@@ -162,7 +162,7 @@ export default function SessionDetail({ preview = null, sessionId, can, onClose,
     <Modal
       title={(
         <span className="flex flex-wrap items-center gap-x-[10px] gap-y-1">
-            <span className={`text-[18px] font-[800] tracking-[-.01em] ${session?.status === 'cancelled' ? 'line-through decoration-[2px] text-muted' : ''}`}>{session ? `${session.activity_label} session` : 'Session'}</span>
+            <span className={session?.status === 'cancelled' ? 'line-through decoration-[2px] text-muted' : undefined}>{session ? `${session.activity_label} session` : 'Session'}</span>
             {session && known && (
               <span className="inline-flex items-center gap-[7px] text-text-secondary text-[12.5px] font-normal tracking-normal">
                 <i aria-hidden="true" className="w-[7px] h-[7px] rounded-full" style={{ background: STATUS_COLORS[session.status] }} />{statusLabel(session.status)}
@@ -187,7 +187,7 @@ export default function SessionDetail({ preview = null, sessionId, can, onClose,
       ) : null}
       onClose={onClose}
       size="wide"
-      chromeColor="#070A13"
+      scheduleHead
       className="w-[min(1080px,100%)]!"
       flush
     >

@@ -299,6 +299,7 @@ export default function SessionForm({ mode = 'create', session = null, applicant
   return (
     <Modal
       title={title}
+      scheduleHead
       onClose={onClose}
       size="wide"
       footer={(

@@ -399,7 +399,7 @@ export function DaySessions({ date, sessionId = null, rows, activityLabel, onClo
     return () => window.removeEventListener('keydown', onKey, true);
   }, [onClose]);
   return (
-    <Modal title={`${activityLabel} sessions`} onClose={onClose}
+    <Modal title={`${activityLabel} sessions`} scheduleHead onClose={onClose}
       footer={<button type="button" className={smallButton} onClick={onShowAll}>All upcoming sessions ({rows.length})</button>}>
       <p className="m-0 mb-[12px] text-[13.5px] text-text-secondary">{fullDay(date)}</p>
       <div className="border border-line rounded-[8px] divide-y divide-line overflow-hidden">

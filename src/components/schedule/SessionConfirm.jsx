@@ -28,7 +28,7 @@ function SessionBox({ label, session, extra, strong = false }) {
 
 function People({ people }) {
   return (
-    <ul className="m-0 p-0 [list-style:none] rounded-[10px] border border-line divide-y divide-line [&_.record-code-text]:text-muted! max-h-[190px] overflow-y-auto">
+    <ul className="m-0 p-0 [list-style:none] rounded-[10px] border border-line divide-y divide-line [&_.record-code-text]:text-muted!">
       {people.map((p) => (
         <li key={p.id} className="flex flex-wrap items-center justify-between gap-x-3 p-[10px_16px]"><span className="text-text text-[13.5px]">{p.applicant?.full_name || 'Applicant'}</span><RecordCode code={p.applicant?.applicant_code} label="Applicant ID" /></li>
       ))}
@@ -66,9 +66,11 @@ export default function SessionConfirm({ confirm, session, participants, pick, s
       size="small"
       className="w-[min(640px,100%)]!"
       onClose={onClose}
-      title={<span className="text-[17px] font-[700] leading-[1.3]">{view.title}</span>}
+      title={view.title}
+      scheduleHead
     >
-      <div className="grid gap-[18px] p-[22px_28px_24px] max-[640px]:p-4">
+      {/* One scroll for the whole question, and the buttons always in view. */}
+      <div className="flex-[0_1_auto] min-h-0 overflow-y-auto grid gap-[18px] p-[22px_28px_24px] max-[640px]:p-4">
         <p className="m-0 text-text-secondary text-[14px] leading-[1.55]">{view.text}</p>
 
         {kind === 'merge' ? (
@@ -84,7 +86,7 @@ export default function SessionConfirm({ confirm, session, participants, pick, s
                 <span className="text-muted text-[12.5px]">{pick.length} of {participants.length} chosen</span>
               </div>
               {partial && <p className="m-0 text-text-secondary text-[13px]">Only {partial.seats} can move to this session.</p>}
-              <ul className="grid gap-[8px] m-0 p-0 [list-style:none] [&_.record-code-text]:text-muted! max-h-[236px] overflow-y-auto">
+              <ul className="grid gap-[8px] m-0 p-0 [list-style:none] [&_.record-code-text]:text-muted!">
                 {participants.map((p) => {
                   const chosen = pick.includes(p.applicant_id);
                   const blocked = !chosen && Boolean(partial) && (pick.length >= partial.seats || !partial.applicant_ids.includes(p.applicant_id));
@@ -127,7 +129,7 @@ export default function SessionConfirm({ confirm, session, participants, pick, s
         )}
         {error && <p role="alert" className="m-0 text-[#f87171] text-[13px]">{error}</p>}
       </div>
-      <div className="flex justify-end gap-[10px] p-[16px_28px] max-[640px]:p-4 border-t border-line">
+      <div className="flex-none flex justify-end gap-[10px] p-[16px_28px] max-[640px]:p-4 border-t border-line">
         <button type="button" className={`${BUTTON} ${TONE.plain}`} disabled={busy} onClick={onClose}>{view.back}</button>
         {(kind !== 'empty' || canCancel) && <button type="button" className={`${BUTTON} ${TONE[view.tone]}`} disabled={busy || (kind === 'merge' && !pick.length)} onClick={onRun}>{busy ? 'Working…' : view.go}</button>}
       </div>
