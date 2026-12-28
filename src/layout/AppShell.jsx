@@ -13,7 +13,16 @@ const SIDEBAR_KEY = 'herald_sidebar_collapsed';
 
 export default function AppShell() {
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem(SIDEBAR_KEY) === '1');
+  // The maximized month calendar needs the room: the navigation is small until it closes. The user's own choice is kept.
+  const [makeRoom, setMakeRoom] = useState(false);
+  useEffect(() => {
+    const onRoom = (event) => setMakeRoom(Boolean(event.detail));
+    window.addEventListener('herald:make-room', onRoom);
+    return () => window.removeEventListener('herald:make-room', onRoom);
+  }, []);
+  const small = collapsed || makeRoom;
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [arrivedAt, setArrivedAt] = useState(''); // the page whose opening motion is done
   const [unreadByPath, setUnreadByPath] = useState({});
   // Blue dots: Sales marked an activity Complete (Admin's Applicants nav).
   const [blueByPath, setBlueByPath] = useState({});
@@ -81,6 +90,7 @@ export default function AppShell() {
   }, [location.pathname, role]);
 
   const updateCollapsed = (value) => {
+    setMakeRoom(false);
     setCollapsed(value);
     localStorage.setItem(SIDEBAR_KEY, value ? '1' : '0');
   };
@@ -112,10 +122,10 @@ export default function AppShell() {
   }, [mobileOpen]);
 
   return (
-    <div className={`min-h-[100vh] grid grid-cols-[var(--sidebar-width)_minmax(0,_1fr)] [transition:grid-template-columns_.32s_cubic-bezier(.2,_.8,_.2,_1)] [&.sidebar-collapsed]:grid-cols-[var(--sidebar-collapsed-width)_minmax(0,_1fr)] max-[861px]:later:block max-[861px]:[&.sidebar-collapsed]:block ${collapsed ? ' sidebar-collapsed [&_.side-link-copy]:hidden [&_.side-link]:justify-center [&_.side-link]:px-[5px] [&_.side-link::before]:-left-[2px] max-[861px]:later:[&_.side-link-copy]:flex max-[861px]:later:[&_.side-link]:justify-start max-[861px]:later:[&_.side-link]:p-[6px_10px]' : ''}${mobileOpen ? ' mobile-sidebar-open' : ''}`}>
+    <div className={`min-h-[100vh] grid grid-cols-[var(--sidebar-width)_minmax(0,_1fr)] [transition:grid-template-columns_.32s_cubic-bezier(.2,_.8,_.2,_1)] [&.sidebar-collapsed]:grid-cols-[var(--sidebar-collapsed-width)_minmax(0,_1fr)] max-[861px]:later:block max-[861px]:[&.sidebar-collapsed]:block ${small ? ' sidebar-collapsed [&_.side-link-copy]:hidden [&_.side-link]:justify-center [&_.side-link]:px-[5px] [&_.side-link::before]:-left-[2px] max-[861px]:later:[&_.side-link-copy]:flex max-[861px]:later:[&_.side-link]:justify-start max-[861px]:later:[&_.side-link]:p-[6px_10px]' : ''}${mobileOpen ? ' mobile-sidebar-open' : ''}`}>
       <a className="fixed z-1000 left-[16px] -top-[60px] p-[10px_14px] rounded-[10px] text-[#fff] [background:var(--accent)] text-[12px] font-[750] [transition:top_.2s_ease] focus:top-[14px]" href="#main-content">Skip to main content</a>
       <Sidebar
-        isCollapsed={collapsed}
+        isCollapsed={small}
         setIsCollapsed={updateCollapsed}
         onNavigate={() => setMobileOpen(false)}
         unreadByPath={unreadByPath}
@@ -135,7 +145,8 @@ export default function AppShell() {
         <Header onMenu={() => setMobileOpen((value) => !value)} mobileOpen={mobileOpen} />
         <ApiVersionBanner role={role} />
         <main id="main-content" className="min-h-[calc(100vh_-_var(--header-height))]" tabIndex="-1">
-          <div key={location.pathname} className="min-h-[inherit] [animation:routeIn_.38s_cubic-bezier(.2,_.8,_.2,_1)_both]"><Outlet /></div>
+          <div key={location.pathname} onAnimationEnd={(event) => { if (event.target === event.currentTarget) setArrivedAt(location.pathname); }}
+            className={`min-h-[inherit] ${arrivedAt === location.pathname ? '' : '[animation:routeIn_.38s_cubic-bezier(.2,_.8,_.2,_1)_both]'}`}><Outlet /></div>
         </main>
       </div>
       <MessengerWidget />

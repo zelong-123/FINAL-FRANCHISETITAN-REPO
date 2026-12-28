@@ -487,6 +487,16 @@
 .ms-calendar .ms-chip .ms-card-when { font-size: 11.5px; }
 .ms-calendar .ms-chip .ms-seats { gap: 5px; }
 .ms-calendar .ms-chip .ms-seats i { width: 25px; height: 25px; font-size: 10px; }
+/* Month view, maximized: every week fits the screen, so a card is two short lines with its applicants beside them. */
+.ms-calendar .ms-max .fc-daygrid-event { margin: 2px 6px; }
+.ms-calendar .ms-max .fc-daygrid-event .ms-event-body.ms-chip { box-sizing: border-box; width: 100%; flex-direction: row; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 9px; }
+.ms-calendar .ms-max .ms-card-head, .ms-calendar .ms-max .is-single .ms-card-head { flex: 1 1 auto; flex-flow: column nowrap; align-items: stretch; gap: 0; }
+.ms-calendar .ms-max .fc-daygrid-event .ms-card-head strong { overflow: hidden; font-size: 12.5px; text-overflow: ellipsis; white-space: nowrap; }
+.ms-calendar .ms-max .ms-card-when { font-size: 11px; }
+.ms-calendar .ms-max .ms-card-when b { display: none; }
+.ms-calendar .ms-max .ms-chip .ms-seats { flex: none; gap: 3px; }
+.ms-calendar .ms-max .ms-chip .ms-seats i { width: 20px; height: 20px; font-size: 8.5px; }
+.ms-calendar .ms-max .fc .fc-daygrid-day-number { padding: 4px 10px 1px; font-size: 13px; }
 
 
 

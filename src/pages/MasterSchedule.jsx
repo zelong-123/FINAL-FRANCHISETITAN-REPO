@@ -4,7 +4,7 @@ import FullCalendar from '@fullcalendar/react';
 import dayGridPlugin from '@fullcalendar/daygrid';
 import timeGridPlugin from '@fullcalendar/timegrid';
 import interactionPlugin from '@fullcalendar/interaction';
-import { FaChevronLeft, FaChevronRight, FaRegCalendar, FaRotateLeft, FaThumbtack } from 'react-icons/fa6';
+import { FaChevronLeft, FaChevronRight, FaCompress, FaExpand, FaRegCalendar, FaRotateLeft, FaThumbtack } from 'react-icons/fa6';
 import { api, firstValidationMessage } from '../lib/api';
 import { Notice } from '../components/ApiUi';
 import useRemote from '../lib/useRemote';
@@ -55,12 +55,13 @@ export default function MasterSchedule({ embedded = false, refreshKey = 0, sessi
   const todayDate = useMemo(() => manilaToday(), []);
   const [miniMonth, setMiniMonth] = useState(() => monthOf(manilaToday()));
   const [summary, setSummary] = useState(null);
-  const [filters, setFilters] = useState({ activity_type: '', brand_id: '', handler_id: '', status: '', merge_suggested: false });
+  const [filters, setFilters] = useState({ activity_type: '', brand_id: '', handler_id: '', status: '' });
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [brands, setBrands] = useState([]);
   const [handlers, setHandlers] = useState([]);
   const [form, setForm] = useState(null); // { mode, session?, applicant? }
+  const [drop, setDrop] = useState(null);
   const detailId = searchParams.get('session');
 
   // "Open in Master Schedule" (Schedule activity modal → Sessions): ?date=YYYY-MM-DD shows that day.
@@ -102,7 +103,6 @@ export default function MasterSchedule({ embedded = false, refreshKey = 0, sessi
       brand_id: filters.brand_id,
       handler_id: filters.handler_id,
       'status[]': filters.status,
-      merge_suggested: filters.merge_suggested ? 1 : undefined,
     });
     return response.data || [];
   }, [range, filters]);
@@ -123,8 +123,40 @@ export default function MasterSchedule({ embedded = false, refreshKey = 0, sessi
 
   // Day is the default. The mode lives in the URL (?mode=day|week|month) so refresh and links keep it.
   const mode = ['day', 'week', 'month'].includes(searchParams.get('mode')) ? searchParams.get('mode') : 'day';
-  const setMode = (next) => { setWeekSlide('ms-cal-grid-next'); if (next !== 'month') setMiniMonth(monthOf(dayDate)); setSearchParams((params) => { params.set('mode', next); return params; }); };
+  const setMode = (next) => { setMaxWanted(false); setWeekSlide('ms-cal-grid-next'); if (next !== 'month') setMiniMonth(monthOf(dayDate)); setSearchParams((params) => { params.set('mode', next); return params; }); };
   const weekStart = mondayOf(dayDate);
+  // Month view, maximized: the calendar covers the header and the tools, every week fits without scrolling.
+  const [maxWanted, setMaxWanted] = useState(false);
+  const maxed = maxWanted && mode === 'month';
+  const chartBox = useRef(null);
+  const calendar = useRef(null);
+  const covered = Boolean(detailId || form || drop);
+  useEffect(() => {
+    if (!maxed) return undefined;
+    const room = (on) => window.dispatchEvent(new CustomEvent('herald:make-room', { detail: on }));
+    room(true);
+    const before = document.documentElement.style.overflow;
+    document.documentElement.style.overflow = 'hidden';
+    document.documentElement.style.scrollbarGutter = 'auto';
+    return () => { room(false); document.documentElement.style.overflow = before; document.documentElement.style.scrollbarGutter = ''; };
+  }, [maxed]);
+  // The columns follow the width of the chart, also while the navigation opens or closes.
+  useEffect(() => {
+    let width = 0;
+    const fit = new ResizeObserver(([box]) => {
+      if (Math.abs(box.contentRect.width - width) < 1) return;
+      width = box.contentRect.width;
+      calendar.current?.getApi().updateSize();
+    });
+    if (chartBox.current) fit.observe(chartBox.current);
+    return () => fit.disconnect();
+  }, []);
+  useEffect(() => {
+    if (!maxed || covered) return undefined;
+    const onKey = (event) => { if (event.key === 'Escape' && !event.defaultPrevented) setMaxWanted(false); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [maxed, covered]);
   // Week always shows Monday to Friday, whichever of its days was picked.
   const chartDate = mode === 'week' ? weekStart : dayDate;
 
@@ -151,15 +183,14 @@ export default function MasterSchedule({ embedded = false, refreshKey = 0, sessi
           brand_id: filters.brand_id,
           handler_id: filters.handler_id,
           'status[]': filters.status,
-          merge_suggested: filters.merge_suggested ? 1 : undefined,
-        });
+            });
         if (!cancelled) setSummaryData({ status: response.data?.status_counts ?? null, activity: response.data?.activity_counts ?? null });
       } catch {
         if (!cancelled) setSummaryData({ status: null, activity: null });
       }
     })();
     return () => { cancelled = true; };
-  }, [summaryRange, filters.activity_type, filters.brand_id, filters.handler_id, filters.status, filters.merge_suggested, refreshKey]);
+  }, [summaryRange, filters.activity_type, filters.brand_id, filters.handler_id, filters.status, refreshKey]);
   const rangeSessions = useMemo(() => sessionsInRange(sessions, summaryRange), [sessions, summaryRange]);
   const outsideHours = useMemo(() => rangeSessions.filter(isOutsideHours), [rangeSessions]);
   // Same fallback rule for both panels (see panelCounts): summary when it answered, else the loaded list.
@@ -181,8 +212,8 @@ export default function MasterSchedule({ embedded = false, refreshKey = 0, sessi
   const shownDay = shiftBusinessDay(addDays(chartDate, -1), 1);
   const goToday = () => { pickDay(todayDate); setMiniMonth(monthOf(todayDate)); };
 
-  const hasFilters = Boolean(filters.activity_type || filters.brand_id || filters.handler_id || filters.status || filters.merge_suggested);
-  const resetFilters = () => setFilters({ activity_type: '', brand_id: '', handler_id: '', status: '', merge_suggested: false });
+  const hasFilters = Boolean(filters.activity_type || filters.brand_id || filters.handler_id || filters.status);
+  const resetFilters = () => setFilters({ activity_type: '', brand_id: '', handler_id: '', status: '' });
 
   // "Show Pinned Activity" checkboxes: a session shows on the chart only when its group is checked.
   // The Status "Completed" legend toggles the Completed checkbox, so both stay in sync.
@@ -251,7 +282,6 @@ export default function MasterSchedule({ embedded = false, refreshKey = 0, sessi
   // re-rendering the calendar mid-drag.
   const eventEls = useRef(new Map());
   const drag = useRef(null);
-  const [drop, setDrop] = useState(null);
 
   const clearHighlights = () => {
     eventEls.current.forEach((el) => {
@@ -444,12 +474,6 @@ export default function MasterSchedule({ embedded = false, refreshKey = 0, sessi
               </div>
             )}
           </div>
-          {isAdmin && (
-            <label className={`${TOOL_BUTTON} gap-[8px] select-none has-[:checked]:border-[color:color-mix(in_srgb,_var(--accent)_55%,_transparent)] has-[:checked]:text-text`}>
-              <input type="checkbox" className="[accent-color:var(--accent)]" checked={filters.merge_suggested} onChange={(event) => setFilters({ ...filters, merge_suggested: event.target.checked })} />
-              <span>Merge suggested only</span>
-            </label>
-          )}
           {hasFilters && (
             <button type="button" className={`${TOOL_BUTTON} gap-[6px] text-muted`} onClick={resetFilters}>
               <FaRotateLeft aria-hidden="true" className="text-[11px]" /> Reset
@@ -482,8 +506,8 @@ export default function MasterSchedule({ embedded = false, refreshKey = 0, sessi
           </span>
         </div>}
         <div className={`grid gap-[14px] grid-cols-1 lg:grid-cols-12 items-start ms-mode-${mode}`}>
-        <div className={`min-w-0 p-0 overflow-hidden border border-line rounded-[10px] [background:var(--panel)] ${mode === 'month' ? 'lg:col-span-12' : 'lg:col-span-9'}`}>
-        <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-[8px] p-[10px_12px] border-b border-line">
+        <div ref={chartBox} className={`min-w-0 p-0 overflow-hidden border-line [background:var(--panel)] ${maxed ? 'ms-max fixed z-[45] inset-y-0 right-0 left-[var(--sidebar-width)] [.sidebar-collapsed_&]:left-[var(--sidebar-collapsed-width)] max-[861px]:left-0! flex flex-col' : 'border rounded-[10px]'} ${mode === 'month' ? 'lg:col-span-12' : 'lg:col-span-9'}`}>
+        <div className="flex-none grid grid-cols-[1fr_auto_1fr] items-center gap-[8px] p-[10px_12px] border-b border-line">
           <div className="justify-self-start inline-flex items-stretch h-[32px] border border-line rounded-[8px] overflow-hidden [background:var(--input-bg)]" role="group" aria-label="Move the calendar">
             <button type="button" className={NAV_BUTTON} aria-label={mode === 'month' ? 'Previous month' : mode === 'week' ? 'Previous week' : 'Previous business day'} onClick={() => shiftView(-1)}><FaChevronLeft aria-hidden="true" /></button>
             <button type="button" className={`${NAV_BUTTON} px-[12px] border-x border-line text-[12.5px] font-semibold`} onClick={goToday}>Today</button>
@@ -496,7 +520,8 @@ export default function MasterSchedule({ embedded = false, refreshKey = 0, sessi
               ? `${new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'Asia/Manila' }).format(new Date(`${shownDay}T12:00:00+08:00`))} – ${new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'Asia/Manila' }).format(new Date(`${addDays(weekStart, 4)}T12:00:00+08:00`))}`
               : new Intl.DateTimeFormat('en-US', { weekday: 'long', month: 'short', day: 'numeric', year: 'numeric', timeZone: 'Asia/Manila' }).format(new Date(`${shownDay}T12:00:00+08:00`))}
           </strong>
-          <div ref={customRef} className="relative justify-self-end">
+          <div className="justify-self-end flex items-center gap-[8px]">
+          <div ref={customRef} className="relative">
             <button type="button" aria-expanded={customOpen} className={`${TOOL_BUTTON} h-[32px] gap-[7px]`} onClick={() => setCustomOpen((open) => !open)}><FaRegCalendar aria-hidden="true" className="text-[12px] text-muted" /> Custom</button>
             {customOpen && (
               <div className="absolute right-0 top-[40px] z-20 w-[300px] [zoom:0.85] [&_table]:table-fixed [&_td]:p-[3px_0] [&_th]:p-[4px_0]">
@@ -520,16 +545,23 @@ export default function MasterSchedule({ embedded = false, refreshKey = 0, sessi
               </div>
             )}
           </div>
+          {mode === 'month' && (
+            <button type="button" className={`${TOOL_BUTTON} h-[32px]! w-[34px] px-0! justify-center`} aria-pressed={maxed} aria-label={maxed ? 'Minimize the calendar' : 'Maximize the calendar'} title={maxed ? 'Minimize' : 'Maximize'} onClick={() => setMaxWanted(!maxed)}>
+              {maxed ? <FaCompress aria-hidden="true" className="text-[13px]" /> : <FaExpand aria-hidden="true" className="text-[13px]" />}
+            </button>
+          )}
+          </div>
         </div>
         {/* Month and Week scroll sideways on narrow screens instead of squeezing the columns. */}
-        <div className="overflow-x-auto">
-        <div key={`slide-${mode}-${weekStart}`} className={`${weekSlide} ${mode === 'day' ? '' : 'min-w-[760px]'}`}>
+        <div className={maxed ? 'flex-1 min-h-0 overflow-x-auto overflow-y-hidden' : 'overflow-x-auto'}>
+        <div key={`slide-${mode}-${weekStart}`} className={`${weekSlide} ${mode === 'day' ? '' : 'min-w-[760px]'} ${maxed ? 'h-full' : ''}`}>
         <FullCalendar
+          ref={calendar}
           plugins={[dayGridPlugin, timeGridPlugin, interactionPlugin]}
           initialView={mode === 'month' ? 'dayGridMonth' : mode === 'week' ? 'timeGridWeek' : 'timeGridDay'}
           initialDate={mode === 'month' ? `${miniMonth}-01` : chartDate}
           visibleRange={mode === 'week' ? { start: weekStart, end: addDays(weekStart, 5) } : undefined}
-          key={`${mode}-${mode === 'month' ? miniMonth : chartDate}`}
+          key={`${mode}-${mode === 'month' ? miniMonth : chartDate}${maxed ? '-max' : ''}`}
           headerToolbar={false}
           weekends={false}
           slotMinTime="09:00:00"
@@ -548,8 +580,9 @@ export default function MasterSchedule({ embedded = false, refreshKey = 0, sessi
           eventMaxStack={mode === 'week' ? 2 : 4}
           nowIndicator
           navLinks={mode !== 'day'}
-          dayMaxEvents={mode === 'month' ? 2 : false}
-          height="auto"
+          dayMaxEvents={maxed ? true : mode === 'month' ? 2 : false}
+          fixedWeekCount={!maxed}
+          height={maxed ? '100%' : 'auto'}
           events={ghosts ?? events}
           eventClick={(info) => { if (!info.event.extendedProps.ghost) openDetail(info.event.id); }}
           eventDurationEditable={false}
@@ -570,7 +603,7 @@ export default function MasterSchedule({ embedded = false, refreshKey = 0, sessi
         />
         </div>
         </div>
-        {outsideHours.length > 0 && (
+        {outsideHours.length > 0 && !maxed && (
           <p className="m-[10px_12px] p-[6px_10px] rounded-[6px] border border-line text-text-secondary text-[11.5px]">
             <strong>Outside business hours:</strong> {outsideHours.length} {outsideHours.length === 1 ? 'session' : 'sessions'} in this range (before 9 AM or after 5 PM). {outsideHours.slice(0, 3).map((s) => activityLabel(s.activity_type)).join(', ')}
           </p>

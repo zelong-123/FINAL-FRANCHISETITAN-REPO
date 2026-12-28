@@ -394,7 +394,9 @@ function ActivityFormFields({ form, setForm, applicants, highlightApplicant, blo
       {smartOn && !availability.data && !availability.error && <span className="col-span-full -mt-[6px] h-[17px] flex items-center"><span className="sk-fill h-[9px] w-[380px] max-w-full" /></span>}
       {smartOn && availability.data?.handler && (
         <small className="col-span-full -mt-[6px] text-muted text-[12.5px]">
-          Handler: {availability.data.handler.full_name}
+          Handler: <span className="text-text">{availability.data.handler.full_name}</span>
+          {/* Training is for the brand the applicant selected at Orientation/Tasting. */}
+          {form.activity_type === 'training' && <span className="ml-[22px]">Brand: <span className="text-text">{availability.data.applicant_brand?.name ?? 'None selected yet'}</span></span>}
         </small>
       )}
 
