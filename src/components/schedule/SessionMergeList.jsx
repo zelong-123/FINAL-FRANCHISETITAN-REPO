@@ -57,21 +57,21 @@ export default function SessionMergeList({ targets, people, dropTargetId, busy, 
   const rows = (view === 'available' ? open : view === 'locked' ? locked : [...open, ...locked]).filter(matches);
 
   return (
-    <section className="ms-merge-section min-h-0 flex flex-col gap-3 p-[16px_20px_20px]" aria-label="Merge into">
+    <section className="ms-merge-section min-h-0 flex flex-col gap-4 p-[24px_28px_28px] max-[640px]:p-4" aria-label="Merge into">
       <div className="flex-none">
         <h3 className="m-0 text-text text-[16px] font-[650]">Merge into…</h3>
-        <p className="m-[3px_0_0] text-muted text-[12.5px]">{view === 'available' ? 'Sessions that can take these applicants.' : 'Choose an available session. A locked one shows why it cannot be used.'}</p>
+        <p className="m-[5px_0_0] text-muted text-[12.5px]">{view === 'available' ? 'Sessions that can take these applicants.' : 'Choose an available session. A locked one shows why it cannot be used.'}</p>
       </div>
-      <SkeletonShape when={waiting} label="Loading the sessions" className="flex-1 min-h-0 flex flex-col gap-3">
+      <SkeletonShape when={waiting} label="Loading the sessions" className="flex-1 min-h-0 flex flex-col gap-4">
         <div className="flex-none flex flex-wrap items-center gap-3">
           <Segments label="Sessions to show" value={view} onChange={setView} options={[['available', `Available (${open.length})`], ['all', `All (${all.length})`], ['locked', `Locked (${locked.length})`]]} />
           <SearchBox value={query} onChange={setQuery} placeholder="Search date, handler, brand…" className="flex-[1_1_190px]" />
         </div>
-        <div className="min-h-0 min-[901px]:overflow-y-auto pr-[2px] flex flex-col gap-[8px]">
+        <div className="min-h-0 min-[901px]:overflow-y-auto pr-[2px] flex flex-col gap-[12px]">
           {rows.map((target, index) => (
             <article key={target.id} data-merge-target={target.id} style={{ '--i': Math.min(index, 8) }}
-              className={`ms-merge-item flex-none flex flex-wrap items-center justify-between gap-x-3 gap-y-2 p-[11px_13px] rounded-[10px] border ${target.locked ? 'border-line bg-[var(--surface-subtle)]' : `bg-[color-mix(in_srgb,var(--accent)_7%,transparent)] ${dropTargetId === target.id ? 'border-[var(--accent)] shadow-[0_0_0_2px_var(--accent)]' : 'border-[color-mix(in_srgb,var(--accent)_45%,transparent)]'}`}`}>
-              <div className="min-w-0 flex-[1_1_240px] grid gap-[5px]">
+              className={`ms-merge-item flex-none flex flex-wrap items-center justify-between gap-x-3 gap-y-2 p-[14px_16px] rounded-[12px] border ${target.locked ? 'border-line bg-[var(--surface-subtle)]' : `bg-[color-mix(in_srgb,var(--accent)_7%,transparent)] ${dropTargetId === target.id ? 'border-[var(--accent)] shadow-[0_0_0_2px_var(--accent)]' : 'border-[color-mix(in_srgb,var(--accent)_45%,transparent)]'}`}`}>
+              <div className="min-w-0 flex-[1_1_240px] grid gap-[7px]">
                 <span className="flex flex-wrap items-center gap-x-[9px] gap-y-1">
                   <span className={`text-[14px] font-[600] ${target.locked ? 'text-text-secondary' : 'text-text'}`}>{formatSessionRange(target.start_at, target.end_at)}</span>
                   <span className={`status-pill inline-flex items-center gap-[5px] px-[8px] py-[2px] rounded-full text-[11px] font-[600] ${target.locked ? 'bg-surface-strong text-muted' : 'bg-[color-mix(in_srgb,var(--accent)_20%,transparent)] text-[#aab4ff]'}`}>{target.locked ? <FaLock aria-hidden="true" className="text-[9px]" /> : <FaLockOpen aria-hidden="true" className="text-[9px]" />}{target.locked ? 'Locked' : 'Available'}</span>

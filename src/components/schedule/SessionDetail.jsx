@@ -147,7 +147,7 @@ export default function SessionDetail({ preview = null, sessionId, can, onClose,
     {floatingRow}
     <Modal
       title={(
-        <span className="flex flex-col gap-[5px] py-[2px]">
+        <span className="flex flex-col gap-[7px]">
           <span className="flex flex-wrap items-center gap-x-[10px] gap-y-1">
             <span className={`text-[18px] font-[800] tracking-[-.01em] ${session?.status === 'cancelled' ? 'line-through decoration-[2px] text-muted' : ''}`}>{session ? `${session.activity_label} session` : 'Session'}</span>
             {session && known && (
@@ -179,20 +179,21 @@ export default function SessionDetail({ preview = null, sessionId, can, onClose,
       onClose={onClose}
       size="wide"
       chromeColor="#070A13"
+      className="w-[min(1080px,100%)]!"
       flush
     >
-      {(error || notice) && <div className="p-[14px_20px_0]"><Notice type="error">{error}</Notice><Notice type="success">{notice}</Notice></div>}
+      {(error || notice) && <div className="p-[16px_28px_0] max-[640px]:px-4"><Notice type="error">{error}</Notice><Notice type="success">{notice}</Notice></div>}
       {/* One size for the window, merging or not, however many applicants: the lists scroll inside. */}
       {session && (
         <SkeletonShape when={waiting} label="Loading the session">
-        <div className="flex flex-col min-[901px]:h-[min(620px,calc(100dvh_-_150px))]">
-          <dl className="flex-none m-0 p-[13px_20px] border-b border-line grid gap-x-5 gap-y-3 grid-cols-2 min-[901px]:grid-cols-[repeat(5,minmax(0,1fr))]">
+        <div className="flex flex-col min-[901px]:h-[min(640px,calc(100dvh_-_150px))]">
+          <dl className="flex-none m-0 p-[20px_28px] max-[640px]:p-4 border-b border-line grid gap-x-7 gap-y-4 grid-cols-2 min-[901px]:grid-cols-[repeat(5,minmax(0,1fr))]">
             {facts.map(([Icon, label, value]) => (
-              <div key={label} className="min-w-0"><dt className="flex items-center gap-[6px] text-muted text-[12px] font-[650] uppercase tracking-[.04em]"><Icon aria-hidden="true" className="text-[11px]" />{label}</dt><dd className="m-[4px_0_0] text-text text-[13.5px]">{value}</dd></div>
+              <div key={label} className="min-w-0"><dt className="flex items-center gap-[6px] text-muted text-[12px] font-[650] uppercase tracking-[.04em]"><Icon aria-hidden="true" className="text-[11px]" />{label}</dt><dd className="m-[7px_0_0] text-text text-[14px]">{value}</dd></div>
             ))}
             <div className="min-w-0">
               <dt className="flex items-center justify-between gap-2 text-muted text-[12px] font-[650] uppercase tracking-[.04em]"><span className="flex items-center gap-[6px]"><FaUsers aria-hidden="true" className="text-[11px]" />Applicants</span><span className="text-[#aab4ff] normal-case tracking-normal whitespace-nowrap">{session.occupancy}</span></dt>
-              <dd className="m-[9px_0_0] h-[5px] rounded-full bg-surface-strong overflow-hidden"><span data-sk-block="" className="block h-full rounded-full bg-[var(--accent)]" style={{ width: `${seats ? Math.min(100, (participants.length / seats) * 100) : 0}%` }} /></dd>
+              <dd className="m-[13px_0_0] h-[6px] rounded-full bg-surface-strong overflow-hidden"><span data-sk-block="" className="block h-full rounded-full bg-[var(--accent)]" style={{ width: `${seats ? Math.min(100, (participants.length / seats) * 100) : 0}%` }} /></dd>
             </div>
             {session.remarks && <div className="col-span-full"><dt className="text-muted text-[12px] font-[650] uppercase tracking-[.04em]">Remarks</dt><dd className="m-[4px_0_0] text-text-secondary text-[13px]">{session.remarks}</dd></div>}
           </dl>
@@ -200,7 +201,7 @@ export default function SessionDetail({ preview = null, sessionId, can, onClose,
           <div className={`flex-1 min-h-0 grid grid-cols-[minmax(0,1fr)] min-[901px]:grid-rows-[minmax(0,1fr)] ${mergeOpen ? 'min-[901px]:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]' : ''}`}>
             {mergeOpen && <SessionMergeList targets={mergeTargets} people={participants.length} dropTargetId={dropTargetId} busy={busy} onMerge={(target) => openMergeConfirm(target)} />}
 
-            <section className={`min-h-0 flex flex-col gap-3 p-[16px_20px_20px] ${mergeOpen ? 'max-[900px]:border-t min-[901px]:border-l border-line' : ''}`}>
+            <section className={`min-h-0 flex flex-col gap-4 p-[24px_28px_28px] max-[640px]:p-4 ${mergeOpen ? 'max-[900px]:border-t min-[901px]:border-l border-line' : ''}`}>
               <div className="flex-none flex flex-wrap items-center gap-3">
                 <Segments label="Session details" value={tab} onChange={setTab} options={[['applicants', `Applicants (${participants.length})`], ['history', `History (${history.length})`]]} />
                 {didNotAttendCount > 0 && <span className="text-[12px] text-[#ef4444] whitespace-nowrap">{didNotAttendCount} did not attend</span>}
@@ -220,7 +221,7 @@ export default function SessionDetail({ preview = null, sessionId, can, onClose,
                   {!history.length && <li className="py-[9px] text-muted text-[13px]">Nothing recorded yet.</li>}
                 </ol>
               ) : !shownPeople.length ? <p className="m-0 text-muted text-[13px]">{participants.length ? 'No applicant matches.' : 'This session has no participants left.'}</p> : (
-              <ul className="grid gap-[8px] m-0 p-0 [list-style:none] grid-cols-[repeat(auto-fill,minmax(min(100%,370px),1fr))]">
+              <ul className="grid gap-[12px] m-0 p-0 [list-style:none] grid-cols-[repeat(auto-fill,minmax(min(100%,390px),1fr))]">
                 {shownPeople.map((participant) => (
                   <li key={participant.id} onPointerDown={(event) => {
                     if (!dragging || busy || event.button !== 0) return;
@@ -247,9 +248,9 @@ export default function SessionDetail({ preview = null, sessionId, can, onClose,
                     setDrag(null);
                     setDropTargetId(null);
                     if (current?.moved && current.target && !busy) openMergeConfirm(current.target, participant.applicant_id);
-                  }} onPointerCancel={() => { dragRef.current = null; setDrag(null); setDropTargetId(null); }} className={`flex items-center gap-3 p-[11px_12px] border border-line rounded-[10px] bg-[var(--surface-subtle)] ${dragging ? 'cursor-grab touch-none select-none' : ''} ${drag?.id === participant.id ? 'opacity-40' : ''}`}>
-                    <span data-sk-block="" aria-hidden="true" className="w-[34px] h-[34px] shrink-0 grid place-items-center rounded-full text-[#fff] text-[11px] font-[700] [background:linear-gradient(135deg,_var(--accent),_var(--accent-2))]">{(participant.applicant?.full_name || 'A').split(' ').map((part) => part[0]).slice(0, 2).join('').toUpperCase()}</span>
-                    <div className="flex-1 min-w-0 grid justify-items-start gap-[2px]">
+                  }} onPointerCancel={() => { dragRef.current = null; setDrag(null); setDropTargetId(null); }} className={`flex items-center gap-[14px] p-[14px_16px] border border-line rounded-[12px] bg-[var(--surface-subtle)] ${dragging ? 'cursor-grab touch-none select-none' : ''} ${drag?.id === participant.id ? 'opacity-40' : ''}`}>
+                    <span data-sk-block="" aria-hidden="true" className="w-[38px] h-[38px] shrink-0 grid place-items-center rounded-full text-[#fff] text-[12px] font-[700] [background:linear-gradient(135deg,_var(--accent),_var(--accent-2))]">{(participant.applicant?.full_name || 'A').split(' ').map((part) => part[0]).slice(0, 2).join('').toUpperCase()}</span>
+                    <div className="flex-1 min-w-0 grid justify-items-start gap-[4px]">
                       <span className="flex flex-wrap items-center gap-x-[8px]">
                         <span className="text-text text-[14px] font-[600]">{participant.applicant?.full_name || 'Applicant'}</span>
                         {didNotAttend(participant)
@@ -260,10 +261,17 @@ export default function SessionDetail({ preview = null, sessionId, can, onClose,
                     </div>
                     {live && (
                       <div className="flex-none flex gap-[6px]">
-                        {can.schedule && !participant.activity_done && participant.attendance_status !== 'attended' && <button type="button" className={sessionButton} disabled={busy} onClick={() => onSetAgain?.(session, participant.applicant)}><FaRotate aria-hidden="true" /> Set again</button>}
+                        {can.schedule && !participant.activity_done && participant.attendance_status !== 'attended' && <button type="button" className={sessionButton} disabled={busy} onClick={() => onSetAgain?.(session, participant.applicant)}><FaRotate aria-hidden="true" /><span className="max-[640px]:sr-only">Set again</span></button>}
                         {can.remove && <button type="button" className={`${sessionButton} w-[34px] px-0! hover:text-[#f87171]! hover:border-[rgba(248,113,113,.5)]!`} disabled={busy} aria-label={`Remove ${participant.applicant?.full_name || 'applicant'}`} title="Remove from this session" onClick={() => setConfirm({ kind: 'remove', participant })}><FaTrashCan aria-hidden="true" /></button>}
                       </div>
                     )}
+                  </li>
+                ))}
+                {/* The seats still free, so a session with few applicants reads as open instead of empty. */}
+                {live && !mergeOpen && !words && Array.from({ length: Math.max(0, seats - participants.length) }, (_, i) => (
+                  <li key={`seat-${i}`} className="flex items-center gap-[14px] min-h-[68px] p-[14px_16px] border border-dashed border-line-strong rounded-[12px] text-muted text-[13px]">
+                    <span aria-hidden="true" className="w-[38px] h-[38px] shrink-0 grid place-items-center rounded-full border border-dashed border-line-strong text-[13px]"><FaUser /></span>
+                    Open seat
                   </li>
                 ))}
               </ul>

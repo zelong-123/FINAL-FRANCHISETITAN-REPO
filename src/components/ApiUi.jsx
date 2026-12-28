@@ -156,7 +156,7 @@ export function Modal({ title, onClose, children, footer, size = 'normal', chrom
         aria-labelledby={titleId}
         onMouseDown={(event) => event.stopPropagation()}
       >
-        <div style={chromeColor ? { background: chromeColor } : undefined} className="flex-none min-h-[62px] flex items-center justify-between gap-3 p-[13px_17px] border-b border-b-line relative z-2 [background:color-mix(in_srgb,_var(--panel)_96%,_transparent)] [backdrop-filter:blur(18px)] [&_h2]:m-0 [&_h2]:text-text [&_h2]:text-[13px] [&_h2]:tracking-[-.02em]">
+        <div style={chromeColor ? { background: chromeColor } : undefined} className={`flex-none min-h-[62px] flex items-center justify-between gap-3 ${flush ? 'p-[20px_28px] max-[640px]:p-[15px_16px]' : 'p-[13px_17px]'} border-b border-b-line relative z-2 [background:color-mix(in_srgb,_var(--panel)_96%,_transparent)] [backdrop-filter:blur(18px)] [&_h2]:m-0 [&_h2]:text-text [&_h2]:text-[13px] [&_h2]:tracking-[-.02em]`}>
           <h2 id={titleId}>{title}</h2>
           {actions && <div data-modal-actions="" className="ml-auto flex flex-wrap items-center justify-end gap-2">{actions}</div>}
           <button type="button" className="icon-button w-[40px] h-[40px] inline-grid place-items-center flex-[0_0_auto] p-0 border border-transparent rounded-[12px] text-text-secondary [background:transparent] [transition:color_.18s_ease,_background_.18s_ease,_border-color_.18s_ease,_transform_.18s_ease] hover:text-text hover:[background:var(--hover)] hover:border-line hover:[transform:translateY(-1px)]" onClick={onClose} aria-label="Close dialog"><FaXmark /></button>
