@@ -3,6 +3,9 @@ import AgreedVia from './AgreedVia';
 import { Link } from 'react-router-dom';
 import { api, ApiError, firstValidationMessage } from '../../lib/api';
 import { Field, Modal, SCHEDULE_FORM_SIZE } from '../ApiUi';
+import { FaUserGroup } from 'react-icons/fa6';
+import { SkeletonShape } from '../SkeletonView';
+import useOpening from '../../lib/useOpening';
 import ApplicantPicker from './ApplicantPicker';
 import useRemote from '../../lib/useRemote';
 import {
@@ -89,6 +92,7 @@ export default function SessionForm({ mode = 'create', session = null, applicant
     ? api.get('/activities/bookable', { activity_type: form.activity_type }).then((r) => ({ type: form.activity_type, rows: r.data }))
     : Promise.resolve(null)), [mode, form.activity_type]);
   const listReady = free.data?.type === form.activity_type;
+  const opening = useOpening((mode !== 'create' || listReady || Boolean(free.error)) && !availability.loading);
   // A session belongs to one Sales user: with a handler picked, only that handler's applicants are listed.
   const ownedBy = (row, handlerId) => !handlerId || row.assigned_sales_user_id === undefined || String(row.assigned_sales_user_id) === String(handlerId);
   const freeRows = (listReady ? free.data.rows : []).filter((row) => ownedBy(row, form.handler_id))
@@ -267,16 +271,20 @@ export default function SessionForm({ mode = 'create', session = null, applicant
   return (
     <Modal
       title={title}
+      icon={FaUserGroup}
       scheduleHead
       onClose={onClose}
       className={SCHEDULE_FORM_SIZE}
       footer={(
+        <div className="w-full"><SkeletonShape when={opening} label="Loading">
         <div className="flex flex-wrap gap-2 justify-end w-full">
           <button type="button" className="ghost-button later:min-h-[38px] inline-flex items-center justify-center later:gap-[7px] later:p-[0_14px] border later:border-line-strong later:rounded-[10px] later:text-text-secondary later:[background:transparent] later:text-[13px] later:font-[650] later:[transition:color_.16s_ease,_background_.16s_ease,_border-color_.16s_ease] later:[&:hover:not(:disabled)]:text-text later:[&:hover:not(:disabled)]:border-accent later:[&:hover:not(:disabled)]:[background:var(--hover)] focus-visible:[outline:2px_solid_var(--accent)] focus-visible:[outline-offset:2px] [.branch-production-line_&]:min-h-[40px]" onClick={onClose}>Close</button>
           {actions}
         </div>
+        </SkeletonShape></div>
       )}
     >
+      <SkeletonShape when={opening} label="Loading the form">
       <div className="ms-form grid grid-cols-[repeat(2,_minmax(0,_1fr))] gap-[12px_14px] later-2:[&_.full]:col-span-full max-[681px]:later:grid-cols-[minmax(0,_1fr)]">
         <Field label="Activity" required>
           <select value={form.activity_type} disabled={mode !== 'create'} onChange={(event) => changeActivity(event.target.value)}>
@@ -388,6 +396,7 @@ export default function SessionForm({ mode = 'create', session = null, applicant
           {saveError && <p className="m-0 p-[9px_12px] border border-line rounded-[9px] text-[13px] [&_ul]:m-[4px_0_0] [&_ul]:pl-[18px] later:[&_p]:m-[4px_0_0] [&_a]:text-accent-text [&.is-ok]:border-[color:color-mix(in_srgb,_var(--success)_45%,_transparent)] [&.is-ok]:text-success-text later:[&.is-blocked]:border-[color:color-mix(in_srgb,_var(--danger)_45%,_transparent)] later:[&.is-blocked]:text-danger-text later-2:[&.is-merge]:border-[color:color-mix(in_srgb,_var(--accent-2)_50%,_transparent)] later-2:[&.is-merge]:text-text-secondary later-3:[&.is-warning]:border-[color:color-mix(in_srgb,_var(--warning)_50%,_transparent)] later-3:[&.is-warning]:text-[color:var(--warning-text)] is-blocked" role="alert">{saveError}</p>}
         </section>
       </div>
+      </SkeletonShape>
     </Modal>
   );
 }

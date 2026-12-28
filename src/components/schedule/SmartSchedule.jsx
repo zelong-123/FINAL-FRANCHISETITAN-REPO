@@ -95,9 +95,9 @@ export function SmartStartPicker({ availability, month, setMonth, form, onPick, 
   applicantId = null }) {
   const { loading, error } = availability;
   const loaded = availability.data;
-  const first = loading && !error && (!loaded || (applicantId && String(loaded.applicant_id) !== String(applicantId)));
+  const first = loading && !error && !locked && (!loaded || (applicantId && String(loaded.applicant_id) !== String(applicantId)));
   // Another month: only the days and the hours load again, the rest stays (so the suggestion can slide).
-  const turning = loading && !first && loaded.month !== month;
+  const turning = loading && !first && loaded && loaded.month !== month;
   const data = first ? sampleAvailability(month, form.start_date) : turning ? { ...loaded, days: sampleAvailability(month, form.start_date).days } : loaded;
   const weeks = calendarWeeks(month, data?.days ?? []);
   const today = todayKey();
@@ -167,6 +167,7 @@ export function SmartStartPicker({ availability, month, setMonth, form, onPick, 
                       {cell && (
                         <button
                           type="button"
+                          data-sk-open=""
                           title={cell.sessions.length ? undefined : isPast(cell) ? 'Past date: cannot be booked' : dayTitle(cell, activityLabel) || undefined}
                           onFocus={(e) => showDay(cell, e.currentTarget)} onBlur={hideDay}
                           aria-label={`${cell.date}${cell.sessions.length ? `, ${cell.sessions.length} session${cell.sessions.length === 1 ? '' : 's'}` : ''}${cell.available ? '' : `, unavailable: ${cell.reason ?? ''}`}`}
@@ -241,7 +242,7 @@ export function SmartStartPicker({ availability, month, setMonth, form, onPick, 
           </SkeletonShape>
           {/* Two fixed rows: the suggested time slides in on its own row, Next stays where it is. */}
           <div className="grid justify-items-start gap-[8px]" role="group" aria-label="Suggested times">
-            <button type="button" className="max-w-full inline-flex items-center gap-[5px] h-[36px] px-[8px] -ml-[8px] rounded-[8px] border-0 [background:transparent] text-[#aab4ff] text-[13px] font-[600] whitespace-nowrap cursor-pointer hover:bg-[#222a40] disabled:text-muted disabled:cursor-not-allowed" disabled={!suggested || locked || slotsLocked} title={suggested ? 'Use this time' : 'No free time in the next 60 days.'} onClick={() => suggest(Math.max(at, 0))}>
+            <button type="button" data-sk-open="" className="max-w-full inline-flex items-center gap-[5px] h-[36px] px-[8px] -ml-[8px] rounded-[8px] border-0 [background:transparent] text-[#aab4ff] text-[13px] font-[600] whitespace-nowrap cursor-pointer hover:bg-[#222a40] disabled:text-muted disabled:cursor-not-allowed" disabled={!suggested || locked || slotsLocked} title={suggested ? 'Use this time' : 'No free time in the next 60 days.'} onClick={() => suggest(Math.max(at, 0))}>
               {suggested ? (
                 <>
                   <span>Suggested:</span>

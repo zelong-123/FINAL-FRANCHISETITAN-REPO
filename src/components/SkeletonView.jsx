@@ -1,7 +1,7 @@
 // A loading view in the exact shape of the page: the real markup is rendered with sample (or the last
 // seen) rows, its contents hidden, and a moving bar is laid over every text, icon, badge and button.
 // Table headings, card borders and row lines stay visible, so nothing jumps when the data arrives.
-import React, { useLayoutEffect, useRef, useState } from 'react';
+import React, { useContext, useLayoutEffect, useRef, useState } from 'react';
 import { SkeletonContext } from '../lib/skeletonContext';
 
 const BLOCKS = 'button, a.inline-flex, .status-pill, [data-sk-block], input[type="checkbox"], input[type="radio"]';
@@ -48,7 +48,9 @@ function measure(root) {
   root.querySelectorAll(CONTENT).forEach((cell) => {
     if (cell.parentElement.closest(CONTENT)) return; // measured with the area around it
     const b = cell.getBoundingClientRect(); if (b.width) walk(cell, b); });
-  return out;
+  // A window still growing into place (its opening motion) is measured smaller than it will be.
+  const k = base.width ? root.offsetWidth / base.width : 1;
+  return Math.abs(k - 1) < 0.002 ? out : out.map((b) => ({ ...b, left: b.left * k, top: b.top * k, width: b.width * k, height: b.height * k }));
 }
 
 export default function SkeletonView({ label = 'Loading', children }) {
@@ -74,6 +76,8 @@ export default function SkeletonView({ label = 'Loading', children }) {
 
 /** A piece of a page: as it is, or as its own loading view while `when` is true (its data is then a sample). */
 export function SkeletonShape({ when, label, className = '', children }) {
-  if (!when) return className ? <div className={className}>{children}</div> : children;
+  // Inside a bigger loading view: that one already draws the bars.
+  const covered = useContext(SkeletonContext);
+  if (!when || covered) return className ? <div className={className}>{children}</div> : children;
   return <SkeletonView label={label}><div data-sk-content="" className={className}>{children}</div></SkeletonView>;
 }

@@ -35,6 +35,8 @@ import {
   resolvedHours,
   scheduleFieldsFromActivity,
 } from '../lib/scheduleRules';
+import { SkeletonShape } from '../components/SkeletonView';
+import useOpening from '../lib/useOpening';
 import { DaySessions, LiveScheduleCheck, SessionsPanel } from '../components/schedule/SmartSchedule';
 import useAvailability, { useJoinable } from '../lib/useAvailability';
 import { masterScheduleLink, monthOfDate } from '../lib/smartSchedule';
@@ -266,7 +268,7 @@ const startSlotOf = (activity) => {
  * chosen activity (already done, prerequisite not done, already scheduled), or
  * '' when they are available.
  */
-function ActivityFormFields({ form, setForm, applicants, highlightApplicant, blockReason, editing, onError, lockedApplicantId = null, isAdmin = false, onJoined, onOpenMaster, onReassign, onBookable }) {
+function ActivityFormFields({ form, setForm, applicants, highlightApplicant, blockReason, editing, onError, lockedApplicantId = null, isAdmin = false, onJoined, onOpenMaster, onReassign, onBookable, onOpening }) {
   const hasActivity = Boolean(form.activity_type);
   const byId = (id) => applicants?.find((item) => String(item.id) === String(id));
 
@@ -351,8 +353,15 @@ function ActivityFormFields({ form, setForm, applicants, highlightApplicant, blo
         : listReady && !eligible.length ? `No applicant is ready for ${typeLabel} now: each one is already scheduled, done, or at another stage.`
           : undefined;
 
+  // The whole form loads as one when it opens; after that only the part that changes.
+  const opening = useOpening(listReady && !availability.loading && !joinable.loading);
+  useEffect(() => { onOpening?.(opening); }, [opening]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => onOpening?.(true), []); // eslint-disable-line react-hooks/exhaustive-deps
+
   return (
-    <>
+    <div className="col-span-full">
+      <SkeletonShape when={opening} label="Loading the form">
+      <div className="grid grid-cols-[repeat(2,_minmax(0,_1fr))] gap-[14px] max-[681px]:later:grid-cols-[1fr]">
       <Field label="Activity" required>
         <select
           required
@@ -441,7 +450,9 @@ function ActivityFormFields({ form, setForm, applicants, highlightApplicant, blo
           onClose={closeDay}
         />
       )}
-    </>
+      </div>
+      </SkeletonShape>
+    </div>
   );
 }
 
@@ -549,6 +560,7 @@ export default function Activities() {
 
   const groups = useMemo(() => remote.data?.groups || [], [remote.data?.groups]);
   // The first 100 applicants, plus everybody the Schedule activity form can pick.
+  const [formOpening, setFormOpening] = useState(true);
   const [bookableRows, setBookableRows] = useState([]);
   const applicants = useMemo(() => {
     const list = remote.data?.applicants || [];
@@ -1404,16 +1416,17 @@ export default function Activities() {
         <div className="activities-page [--act-radius-panel:10px] [--act-radius-control:8px] [--act-radius-cell:6px] [--act-pad:22px] [--act-line:var(--border,_#262f45)] [--act-cell:var(--surface-subtle,_rgba(255,_255,_255,_0.03))] [--act-accent:var(--accent,_#7b88ff)] [&_.data-panel]:rounded-[var(--act-radius-panel)] [&_.muted-note]:text-[color:var(--muted,_#8590a8)] [&_.muted-note]:text-[12px] later-4:[&.page-container]:flex! [&.page-container]:flex-col! [&.page-container]:justify-start! [&.page-container]:gap-3! [&.page-container]:pt-[14px]! later-5:[&>:empty]:hidden! [&_.data-panel]:m-0 [&_.duration-presets]:flex [&_.duration-presets]:flex-wrap [&_.duration-presets]:gap-2 [&_.duration-preset]:inline-flex [&_.duration-preset]:items-center [&_.duration-preset]:gap-[6px] [&_.duration-preset]:p-[7px_14px] [&_.duration-preset]:rounded-[var(--act-radius-cell)] [&_.duration-preset]:[border:1px_solid_var(--act-line)] [&_.duration-preset]:[background:transparent] [&_.duration-preset]:text-[color:inherit] [&_.duration-preset]:text-[13px] [&_.duration-preset]:font-[600] [&_.duration-preset]:cursor-pointer [&_.duration-preset]:[transition:background_0.15s_ease,_border-color_0.15s_ease] [&_.duration-preset:hover]:border-[color:var(--act-accent)] [&_.duration-preset.active]:[background:rgba(123,_136,_255,_0.16)] [&_.duration-preset.active]:border-[color:var(--act-accent)] [&_.duration-preset.active]:text-[color:var(--accent,_#aeb6ff)] max-[721px]:later:[--act-pad:16px] [&_tr.is-archived]:opacity-[0.88] [&_tr.is-archived:hover]:opacity-[1] [&_.drawer-archive-btn]:[background:rgba(59,_130,_246,_0.14)] [&_.drawer-archive-btn]:border-[rgba(59,_130,_246,_0.4)] [&_.drawer-archive-btn]:text-[#60a5fa] [&_.drawer-archive-btn:hover:not(:disabled)]:[background:rgba(59,_130,_246,_0.26)] [&_.drawer-archive-btn:hover:not(:disabled)]:text-[#93c5fd] motion-reduce:[&_*]:[transition:none]! activities-modal-root contents [&_.danger-button]:[background:#dc2626] [&_.danger-button]:border-[#b91c1c] [&_.danger-button]:text-[#fff] [&_.danger-button:hover:not(:disabled)]:[filter:brightness(1.08)]">
         <Modal
           title={editing ? `Edit ${activityLabel(editing)}` : 'Schedule Activity'}
+          icon={FaCalendarCheck}
           scheduleHead
           className={SCHEDULE_FORM_SIZE}
           onClose={closeForm}
           footer={(
-            <>
+            <div className="w-full"><SkeletonShape when={formOpening} label="Loading"><div className="flex flex-wrap justify-end gap-3 w-full">
               <button type="button" className={FOOTER_BUTTON} onClick={closeForm}>Cancel</button>
               <button className={`${FOOTER_BUTTON} disabled:opacity-45! disabled:cursor-not-allowed! primary-button [-webkit-tap-highlight-color:transparent] min-h-[42px] inline-flex items-center justify-center gap-2 p-[0_16px] border border-transparent rounded-[12px] text-[#fff] [background:linear-gradient(135deg,_var(--accent),_var(--accent-2))] [box-shadow:0_12px_28px_color-mix(in_srgb,_var(--accent)_20%,_transparent)] text-[12px] font-[760] tracking-[.01em] [transition:transform_.18s_ease,_box-shadow_.18s_ease,_filter_.18s_ease] [&:hover:not(:disabled)]:[transform:translateY(-2px)] [&:hover:not(:disabled)]:[box-shadow:0_17px_34px_color-mix(in_srgb,_var(--accent)_27%,_transparent)] [&:hover:not(:disabled)]:[filter:saturate(1.08)] later:[&:active:not(:disabled)]:[transform:translateY(0)]`} form="activity-form" disabled={saving || missing.length > 0} title={missing.length ? `Still needed: ${missing.join(', ')}` : undefined}>
                 {saving ? 'Saving…' : editing ? (role === 'sales' ? 'Send to Admin' : 'Save activity') : role === 'sales' ? 'Send to Admin' : 'Schedule Activity'}
               </button>
-            </>
+            </div></SkeletonShape></div>
           )}
         >
           <Notice type="error">{actionError}</Notice>
@@ -1432,6 +1445,7 @@ export default function Activities() {
               onOpenMaster={openInMasterSchedule}
               onReassign={reassignSales}
               onBookable={setBookableRows}
+              onOpening={setFormOpening}
             />
           </form>
         </Modal>

@@ -110,7 +110,7 @@ export const SCHEDULE_FORM_SIZE = 'w-[min(1080px,100%)]! min-[901px]:h-[min(723p
 const SCHEDULE_BODY = '[&_[data-field]>span:first-child]:text-[13px]! [&_[data-field]>span:first-child]:font-[600]! [&_[data-field]>small]:text-[12.5px]!';
 const SCHEDULE_FOOT = '[&_button]:text-[14px]! [&_button]:font-[600]! [&_button]:min-h-[42px]! [&_button]:p-[0_18px]! [&_.primary-button:not(:disabled)]:[background:var(--primary)]! [&_.primary-button]:[box-shadow:none]!';
 
-export function Modal({ title, onClose, children, footer, size = 'normal', scheduleHead = false, className = '', actions = null, flush = false }) {
+export function Modal({ title, onClose, children, footer, size = 'normal', scheduleHead = false, icon: Icon = null, className = '', actions = null, flush = false }) {
   const titleId = useId();
   const cardRef = useRef(null);
   const onCloseRef = useRef(onClose);
@@ -166,7 +166,7 @@ export function Modal({ title, onClose, children, footer, size = 'normal', sched
         onMouseDown={(event) => event.stopPropagation()}
       >
         <div className={`flex-none min-h-[62px] flex items-center justify-between gap-3 ${flush ? 'p-[20px_28px] max-[640px]:p-[15px_16px]' : 'p-[13px_17px]'} border-b border-b-line relative z-2 [background:color-mix(in_srgb,_var(--panel)_96%,_transparent)] [backdrop-filter:blur(18px)] [&_h2]:m-0 [&_h2]:text-text [&_h2]:text-[13px] [&_h2]:tracking-[-.02em] ${scheduleHead ? SCHEDULE_HEAD : ''}`}>
-          <h2 id={titleId}>{title}</h2>
+          <h2 id={titleId} className={Icon ? 'flex items-center gap-[11px]' : undefined}>{Icon && <Icon aria-hidden="true" className="flex-none text-[17px] text-white" />}{title}</h2>
           {actions && <div data-modal-actions="" className="ml-auto flex flex-wrap items-center justify-end gap-2">{actions}</div>}
           <button type="button" className="icon-button w-[40px] h-[40px] inline-grid place-items-center flex-[0_0_auto] p-0 border border-transparent rounded-[12px] text-text-secondary [background:transparent] [transition:color_.18s_ease,_background_.18s_ease,_border-color_.18s_ease,_transform_.18s_ease] hover:text-text hover:[background:var(--hover)] hover:border-line hover:[transform:translateY(-1px)]" onClick={onClose} aria-label="Close dialog"><FaXmark /></button>
         </div>
