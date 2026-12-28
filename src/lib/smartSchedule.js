@@ -105,13 +105,6 @@ export function liveActions(evaluation, { isAdmin = false, nextAvailable = null 
   };
 }
 
-/** "Add Ana Cruz to Orientation/Tasting on Mon, Nov 23 · 9:00–11:00 AM (2/5)?" */
-export function joinConfirmText(row, applicantName) {
-  const when = [row.date_label, row.time].filter(Boolean).join(' · ');
-  const brand = row.brand?.name ? ` · ${row.brand.name}` : '';
-  return `Add ${applicantName || 'this applicant'} to ${row.activity_label} on ${when}${brand} (${row.occupancy})?`;
-}
-
 /** The Master Schedule link for a session: Day view on its date with the session modal open. */
 export function masterScheduleLink(row) {
   const params = new URLSearchParams({ view: 'master-schedule', mode: 'day', date: row.date, session: String(row.id) });

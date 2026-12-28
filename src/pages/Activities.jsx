@@ -303,7 +303,7 @@ function ActivityFormFields({ form, setForm, applicants, highlightApplicant, blo
   // Sessions to join instead of a new time (Crew training: one applicant per session, nothing to join).
   const joinOn = liveOn && form.activity_type !== 'training';
   const joinable = useJoinable(joinOn ? form.applicant_id : null, form.activity_type);
-  const joinRows = joinOn && !joinable.loading ? joinable.data?.sessions ?? [] : [];
+  const joinRows = joinOn && !joinable.loading ? (joinable.data?.sessions ?? []).filter((row) => row.joinable) : [];
   const [dayOf, setDayOf] = useState(null); // { date, sessionId }: the window with the sessions of one day
   const closeDay = useCallback(() => setDayOf(null), []);
   const [allOpen, setAllOpen] = useState(false);
@@ -346,14 +346,14 @@ function ActivityFormFields({ form, setForm, applicants, highlightApplicant, blo
   };
 
   const applicantHint = fixedPerson ? undefined
-    : !hasActivity ? 'Select an activity first.'
+    : !hasActivity ? undefined
       : bookable.error ? bookable.error
         : listReady && !eligible.length ? `No applicant is ready for ${typeLabel} now: each one is already scheduled, done, or at another stage.`
-          : 'Only applicants who are ready for this activity are listed.';
+          : undefined;
 
   return (
     <>
-      <Field label="Activity" required full hint="Activities go in order: Orientation/Tasting, then Training (after Admin verifies Orientation/Tasting).">
+      <Field label="Activity" required full>
         <select
           required
           disabled={fixedPerson}
@@ -384,8 +384,8 @@ function ActivityFormFields({ form, setForm, applicants, highlightApplicant, blo
       </Field>
       {smartOn && !availability.data && !availability.error && <span className="col-span-full -mt-[6px] h-[17px] flex items-center"><span className="sk-fill h-[9px] w-[380px] max-w-full" /></span>}
       {smartOn && availability.data?.handler && (
-        <small className="col-span-full -mt-[6px] text-muted text-[11.5px]">
-          Showing {availability.data.handler.full_name}&apos;s {typeLabel} sessions only (the applicant&apos;s assigned Sales user).
+        <small className="col-span-full -mt-[6px] text-muted text-[12.5px]">
+          Handler: {availability.data.handler.full_name}
         </small>
       )}
 

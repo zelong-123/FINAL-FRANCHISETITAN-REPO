@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  calendarWeeks, dayTitle, dotSummary, formWindow, joinConfirmText, liveActions, masterScheduleLink, monthOfDate, shiftMonth, slotLabel,
+  calendarWeeks, dayTitle, dotSummary, formWindow, liveActions, masterScheduleLink, monthOfDate, shiftMonth, slotLabel,
 } from './smartSchedule.js';
 import { feedRange, panelRange, sessionsInRange } from './masterScheduleDays.js';
 
@@ -63,9 +63,8 @@ test('live check actions: Join for a join target, Next available, Reassign for A
   assert.deepEqual(liveActions({ status: 'ok', reasons: [] }), { join: null, next: null, reassign: false });
 });
 
-test('Join confirmation text and the Master Schedule link (Day view, session open)', () => {
+test('The Master Schedule link (Day view, session open)', () => {
   const row = { id: 12, date: '2026-11-23', activity_label: 'Training', date_label: 'Mon, Nov 23', time: '9:00 AM–12:00 PM', brand: { name: 'Daily Dash' }, occupancy: '0/1' };
-  assert.equal(joinConfirmText(row, 'Ana Cruz'), 'Add Ana Cruz to Training on Mon, Nov 23 · 9:00 AM–12:00 PM · Daily Dash (0/1)?');
   const link = new URL(masterScheduleLink(row), 'http://x');
   assert.equal(link.pathname, '/activities');
   assert.deepEqual(Object.fromEntries(link.searchParams), { view: 'master-schedule', mode: 'day', date: '2026-11-23', session: '12' });

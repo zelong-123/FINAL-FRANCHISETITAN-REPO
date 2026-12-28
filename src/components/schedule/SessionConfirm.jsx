@@ -6,8 +6,8 @@ import { Modal } from '../ApiUi';
 import RecordCode from '../RecordCode';
 import { formatSessionRange } from '../../lib/scheduleSessions';
 
-const BUTTON = 'inline-flex items-center justify-center gap-[8px] h-[42px] px-[18px] rounded-[10px] border text-[13.5px] font-[600] cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed max-[520px]:flex-1';
-const TONE = {
+export const BUTTON = 'inline-flex items-center justify-center gap-[8px] h-[42px] px-[18px] rounded-[10px] border text-[13.5px] font-[600] cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed max-[520px]:flex-1';
+export const TONE = {
   danger: 'border-transparent bg-[#c9374a] text-white hover:bg-[#dc4257]',
   primary: 'border-transparent bg-primary text-white hover:bg-[var(--primary-hover)]',
   plain: 'border-line-strong bg-transparent text-text hover:bg-hover',

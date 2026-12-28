@@ -311,7 +311,7 @@ export default function SessionForm({ mode = 'create', session = null, applicant
     >
       <div className="ms-form grid grid-cols-[repeat(2,_minmax(0,_1fr))] gap-[12px_14px] later-2:[&_.full]:col-span-full max-[681px]:later:grid-cols-[minmax(0,_1fr)]">
         {mode === 'create' ? (
-          <Field label="Applicants" full required hint="Only applicants who are ready for this activity are listed.">
+          <Field label="Applicants" full required>
             <div ref={pickerRef} className="relative">
               {/* Typable combobox: picked applicants are chips inside the box, the list hangs under it. */}
               <div
@@ -362,7 +362,7 @@ export default function SessionForm({ mode = 'create', session = null, applicant
           </Field>
         ) : (
           <div className="[&_span]:text-muted [&_span]:text-[11px] [&_p]:m-[2px_0_0] [&_p]:text-text full [.ap-grid_&]:col-span-full">
-            <span>{mode === 'setAgain' ? 'Applicant (leaves the group, gets a new session)' : 'Participants'}</span>
+            <span className="text-text-secondary! text-[13px]! font-[600]!">{mode === 'setAgain' ? 'Applicant (leaves the group, gets a new session)' : 'Participants'}</span>
             <p>{chosen.map((row) => row.full_name).join(', ') || '—'}</p>
           </div>
         )}
@@ -391,13 +391,13 @@ export default function SessionForm({ mode = 'create', session = null, applicant
             {ACTIVITY_TYPES.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
           </select>
         </Field>
-        <Field label="Brand" required={branded} hint={branded ? 'Must match every applicant’s brand preference.' : 'Orientation/Tasting is not brand-specific: the brand is selected when it is completed.'}>
+        <Field label="Brand" required={branded} hint={branded ? 'Must match every applicant’s brand preference.' : undefined}>
           <select value={form.brand_id} disabled={!branded || mode === 'setAgain'} onChange={(event) => set({ brand_id: event.target.value })}>
             <option value="">{branded ? 'Select brand' : '— Not needed —'}</option>
             {brands.map((brand) => <option key={brand.id} value={brand.id}>{brand.name}</option>)}
           </select>
         </Field>
-        <Field label="Handler" hint="The calendar shows this handler's own free days and start times.">
+        <Field label="Handler">
           <select value={form.handler_id} onChange={(event) => set({ handler_id: event.target.value })}>
             <option value="">No handler</option>
             {handlers.map((user) => <option key={user.id} value={user.id}>{user.full_name}{user.role ? ` (${user.role})` : ''}</option>)}
@@ -416,7 +416,7 @@ export default function SessionForm({ mode = 'create', session = null, applicant
           slotsLocked={mode === 'create' && form.applicant_ids.length === 0}
           slotsLockedHint="View only while no applicant is selected: the free days and hours are shown, but a start time cannot be picked yet."
           durationField={(
-            <Field label="End time" required hint={`${Math.round(durationMinutes / 60)} h from the start — editable (whole hours), ends by ${minutesLabel(closesMinutes())}.`}>
+            <Field label="End time" required hint={`Whole hours, until ${minutesLabel(closesMinutes())}.`}>
               <input type="time" step="1800" min={window_.opens_at} max={window_.closes_at} value={form.end} onChange={(event) => { setEndTouched(true); editTime({ end: event.target.value }); }} />
             </Field>
           )}

@@ -6,7 +6,7 @@ import { AGREED_VIA } from '../../lib/scheduleSessions';
 export default function AgreedVia({ value, onChange, moving = false }) {
   return (
     <Field label="Agreed with the applicant via (optional)" full
-      hint={moving ? 'The new time goes to Admin. An approved schedule stays official until Admin approves the new one.' : 'The schedule goes to Admin. Once approved, it is official and the applicant is emailed.'}>
+      hint={moving ? 'The current schedule stays until Admin approves the new time.' : 'Admin approves the schedule first.'}>
       <select value={value} onChange={(event) => onChange(event.target.value)}>
         <option value="">Not specified</option>
         {AGREED_VIA.map((item) => <option key={item} value={item}>{item}</option>)}
