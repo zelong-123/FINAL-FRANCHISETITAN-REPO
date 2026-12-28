@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api, firstValidationMessage } from '../../lib/api';
-import { EmptyState, Field, LoadingState, Modal, Notice } from '../ApiUi';
+import { EmptyState, Field, Modal, Notice } from '../ApiUi';
+import { SkeletonShape } from '../SkeletonView';
+import { BRANCH_PRODUCTS, PRODUCTION_ROWS } from '../../lib/skeletonSamples';
 import { formatDate, formatNumber } from '../../lib/format';
 import useCosting from '../../lib/useCosting';
 
@@ -14,11 +16,14 @@ const money = (value) => new Intl.NumberFormat(undefined, { style: 'currency', c
  */
 export default function BranchProductionPanel({ branchQuery = {}, preview = false, onGoToSupply }) {
   const costing = useCosting();
-  const [data, setData] = useState(null);
-  const [today, setToday] = useState([]);
+  const [loaded, setData] = useState(null);
+  const [todayRows, setToday] = useState([]);
   const [productId, setProductId] = useState('');
   const [quantity, setQuantity] = useState('1');
   const [loading, setLoading] = useState(true);
+  const waiting = loading && !loaded;
+  const data = waiting ? BRANCH_PRODUCTS : loaded;
+  const today = waiting ? PRODUCTION_ROWS.slice(0, 4) : todayRows;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -131,7 +136,8 @@ export default function BranchProductionPanel({ branchQuery = {}, preview = fals
           </div>
         </div>
 
-        {loading && !data ? <LoadingState label="Loading products…" /> : preview ? (
+        <SkeletonShape when={waiting} label="Loading products">
+        {preview ? (
           <EmptyState label="Production entry is disabled in the Admin preview." detail="Sign in as the branch franchisee to record production." />
         ) : products.length === 0 ? (
           <EmptyState
@@ -223,6 +229,7 @@ export default function BranchProductionPanel({ branchQuery = {}, preview = fals
             )}
           </form>
         )}
+        </SkeletonShape>
       </section>
 
       <section className="data-panel overflow-hidden p-[20px] border border-line rounded-[8px] [background:color-mix(in_srgb,_var(--panel)_96%,_transparent)] [box-shadow:var(--shadow-sm)] [transition:border-color_.2s_ease,_box-shadow_.2s_ease] hover:border-line-strong hover:[box-shadow:var(--shadow-md)]">
@@ -232,6 +239,7 @@ export default function BranchProductionPanel({ branchQuery = {}, preview = fals
             <p>Deleting an entry refunds the raw materials it consumed.</p>
           </div>
         </div>
+        <SkeletonShape when={waiting} label="Loading today's production">
         {today.length === 0 ? (
           <EmptyState label="No production recorded today." detail="Submit a product above and it appears here." />
         ) : (
@@ -263,6 +271,7 @@ export default function BranchProductionPanel({ branchQuery = {}, preview = fals
             </table>
           </div>
         )}
+        </SkeletonShape>
       </section>
       </div>
 

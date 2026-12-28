@@ -124,3 +124,14 @@ test('demo:shift: demo emails leave @gmail.com, only on an exact name and email 
   const rows = await q(`select email, email_confirmed_at from franchise_inquiries where id = any($1::bigint[]) order by id`, [`{${demo.id},${real.id}}`]);
   assert.deepEqual(rows.map((r) => [r.email, Boolean(r.email_confirmed_at)]), [['marites.galang@demo.example.com', true], ['marites.galang@gmail.com', false]]);
 });
+
+test('an attended orientation of an applicant already past that stage is Verified: nothing is left for Admin', async () => {
+  const [a] = await q(`insert into applicants (full_name, email, status, stage, stage_entered_at, application_date, applicant_code) values ('Past Stage', 'past@example.com', 'scheduled', 'training', now(), current_date, 'APL-PAST-1') returning id`);
+  const [s] = await q(`insert into activity_schedules (applicant_id, activity_type, title, starts_at, ends_at, status, attended, scheduled_by_user_id) values ($1, 'orientation', 'Orientation/Tasting', now() - interval '3 days', now() - interval '70 hours', 'completed', true, $2) returning id`, [a.id, salesUser.id]);
+  assert.equal(await live(Number(s.id)), undefined, 'not in the open list');
+  const month = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila' }).format(new Date(Date.now() - 3 * 86_400_000)).slice(0, 7);
+  const done = (await call('GET', `/pipeline/sessions?completed=1&month=${month}`, { token: admin })).json.data.rows.find((r: any) => Number(r.id) === Number(s.id));
+  assert.equal(done?.live_status, 'Verified', 'shown under Show completed');
+  await q(`update applicants set stage = 'orientation' where id = $1`, [a.id]);
+  assert.equal((await live(Number(s.id))).live_status, 'Waiting for Admin', 'still at Orientation: Admin verifies it');
+});

@@ -19,7 +19,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import useRemote from '../lib/useRemote';
 import useCosting from '../lib/useCosting';
-import { EmptyState, Field, LoadingState, Modal, Notice, Pagination, StatusBadge } from '../components/ApiUi';
+import { EmptyState, Field, Modal, Notice, Pagination, StatusBadge } from '../components/ApiUi';
 import { defaultLevelsFor, formatQuantity, STOCK_STATUS_LABELS } from '../lib/quantity';
 import StockStatus from '../components/StockStatus';
 import { formatDate, formatNumber } from '../lib/format';
@@ -30,6 +30,8 @@ import { setHeaderCrumb } from '../lib/headerCrumbs';
 import useLiveRefresh from '../lib/useLiveRefresh';
 import { getBranchDisplay, sortNeedsAttention } from '../components/branches/branchDisplay';
 import { ArchivedSwitch, BranchGridCard, BranchTable, CompactRow, LayoutToggle, LevelBar, readLayout, rememberLayout, SummaryPanel } from '../components/branches/BranchViews';
+import { SkeletonShape } from '../components/SkeletonView';
+import { BRANCHES, sampleOperations, stockAlerts } from '../lib/skeletonSamples';
 import { FullHeader, MaterialMetrics } from '../components/branches/BranchFullView';
 
 import dailyDashLogo from '../assets/dailydash_new.png';
@@ -243,9 +245,6 @@ function BranchSections({ ops, loading, error, role, onOpenRequests, onEditLevel
     if (!rows.length) return;
     setDeliveryOpenId((current) => (current != null && rows.some((row) => row.id === current) ? current : rows[0].id));
   }, [ops]);
-  if (loading && !ops) {
-    return <Section title="Branch Inventory"><LoadingState label="Loading branch data…" /></Section>;
-  }
   if (error && !ops) {
     return <Section title="Branch Inventory"><Notice type="error">{error}</Notice></Section>;
   }
@@ -1244,7 +1243,8 @@ function AlertList({ kind, closing = false, items, branches, newCount, marking, 
   const toggleMarked = (branchId) => setMarkedBranch((current) => (Number(current) === Number(branchId) ? null : branchId));
   // Brand of each branch id, so alert items (which only carry branch_id) can be filtered by brand.
   const brandByBranch = new Map(branches.map((branch) => [Number(branch.id), brandKeyOf(branch)]));
-  const rowsAll = kind === 'stale'
+  const waiting = fromAlerts && !loaded && !error;
+  const rowsAll = waiting ? stockAlerts(kind) : kind === 'stale'
     ? branches.filter((branch) => branch.is_stale).sort((a, b) => new Date(a.last_count_at || 0) - new Date(b.last_count_at || 0))
     : items.filter((item) => (kind === 'low' ? item.status === 'low' : item.status !== 'low'));
   const brandOfRow = (row) => (kind === 'stale' ? brandKeyOf(row) : brandByBranch.get(Number(row.branch_id)) || '');
@@ -1294,8 +1294,6 @@ function AlertList({ kind, closing = false, items, branches, newCount, marking, 
           <Notice type="error">{`The stock alerts could not be loaded: ${error}`}</Notice>
           <button type="button" className="ghost-button min-h-[36px] p-[0_14px] border border-line-strong rounded-[10px] text-text-secondary text-[13px] font-[650]" onClick={onRetry}>Retry</button>
         </div>
-      ) : fromAlerts && !loaded ? (
-        <div className="p-[14px_18px] border-t border-t-line"><LoadingState label="Loading stock alerts…" /></div>
       ) : rows.length === 0 ? (
         <p className="m-0 p-[14px_18px] border-t border-t-line text-muted text-[13px]">{kind === 'stale' ? `Every branch with materials was counted in the last ${LAST_COUNT_RED_DAYS} days.` : 'No items in this list right now.'}</p>
       ) : kind === 'stale' ? (
@@ -1310,6 +1308,7 @@ function AlertList({ kind, closing = false, items, branches, newCount, marking, 
           ))}
         </ul>
       ) : (
+        <SkeletonShape when={waiting} label="Loading stock alerts">
         <ul className="bp-alert-rows m-0 p-0 [list-style:none]">
           {rows.map((item) => (
             <li key={item.material_id} onClick={() => toggleMarked(item.branch_id)} className={`${rowClass} cursor-pointer ${Number(markedBranch) === Number(item.branch_id) ? '[background:color-mix(in_srgb,var(--accent)_8%,transparent)]' : item.is_new ? '[background:color-mix(in_srgb,var(--accent)_6%,transparent)]' : ''}`}>
@@ -1333,6 +1332,7 @@ function AlertList({ kind, closing = false, items, branches, newCount, marking, 
             </li>
           ))}
         </ul>
+        </SkeletonShape>
       )}
       {rowsAll.length > 0 && filteredRows.length > 10 && (
         <div className="flex items-center justify-between gap-3 p-[12px_18px] border-t border-t-line text-[13px] text-text-secondary">
@@ -1480,7 +1480,9 @@ export default function Branches() {
     () => api.get('/branches/overview', showArchived ? { include_archived: 1 } : {}),
     [showArchived],
   );
-  const payload = overview.data?.data;
+  // Before the first answer the page is drawn with samples, as a loading view of the same shape.
+  const first = overview.loading && !overview.data;
+  const payload = first ? BRANCHES : overview.data?.data;
   const branches = useMemo(() => payload?.branches || [], [payload?.branches]);
 
   const operations = useRemote(
@@ -1754,7 +1756,7 @@ export default function Branches() {
   const sections = (
     <BranchSections
       focusMaterial={focusMaterial}
-      ops={opsForBranch}
+      ops={opsForBranch ?? (operations.error ? null : sampleOperations(selected))}
       loading={operations.loading}
       error={operations.error}
       role={role}
@@ -1771,13 +1773,13 @@ export default function Branches() {
       <Notice type="error">{overview.error || actionError}</Notice>
       <Notice type="success">{notice}</Notice>
 
-      {overview.loading && !payload ? <LoadingState label="Loading branches…" /> : !branches.length ? (
+      {!branches.length ? (
         <EmptyState
           label={showArchived ? 'No branches were found.' : 'No active branches were found.'}
           detail="Configure active franchise locations with branch codes to display them here."
         />
       ) : (
-        <>
+        <SkeletonShape when={first} label="Loading branches">
           {view !== 'full' && (
             <section className="metric-grid grid gap-[13px] mb-[18px] max-[1381px]:later:grid-cols-[repeat(3,_minmax(0,_1fr))] later-4:grid-cols-[repeat(6,_minmax(0,_1fr))] max-[1281px]:later-5:grid-cols-[repeat(3,_minmax(0,_1fr))] max-[681px]:later-6:grid-cols-[repeat(2,_minmax(0,_1fr))] max-[451px]:later-7:grid-cols-[1fr] [.branches-page_&]:gap-3 [.branches-page_&]:mb-4 [.branches-page_&_.metric-card]:min-h-0! [.branches-page_&_.metric-card]:p-[12px_16px]! [.branches-page_&_.metric-card]:gap-[2px]! [.branches-page_&_.metric-card]:[box-shadow:none] [.branches-page_&_.metric-card]:[background:var(--bp-surface)] [.branches-page_&_.metric-card:hover]:[box-shadow:var(--shadow-sm)] [.branches-page_&_.metric-top]:mb-0! [.branches-page_&_.metric-icon]:w-[26px]! [.branches-page_&_.metric-icon]:h-[26px]! [.branches-page_&_.metric-icon]:text-[.72rem]! [.branches-page_&_.metric-icon]:text-muted [.branches-page_&_.metric-icon]:[background:transparent] [.branches-page_&_.metric-icon]:border-0 [.branches-page_&_.metric-card>strong]:text-[1.5rem]! [.branches-page_&_.metric-card>strong]:leading-[1.1]! [.branches-page_&_.metric-card>strong]:m-[2px_0_0]! [.branches-page_&_.metric-caption]:text-[.68rem]! [.branches-page_&_.metric-caption]:m-0!" aria-label="Branch network summary">
               {metrics.map(([key, label, Icon, caption]) => {
@@ -1798,6 +1800,7 @@ export default function Branches() {
                 return (
                   <button
                     type="button"
+                    data-sk-open=""
                     key={key}
                     className={`metric-card relative min-h-[136px] flex flex-col justify-between overflow-hidden p-[18px] border border-line rounded-[18px] [background:linear-gradient(145deg,_color-mix(in_srgb,_var(--panel-2)_96%,_transparent),_color-mix(in_srgb,_var(--panel)_92%,_transparent))] [box-shadow:var(--shadow-sm)] [transition:transform_.22s_ease,_border-color_.22s_ease,_box-shadow_.22s_ease] [&::after]:[content:''] [&::after]:absolute [&::after]:w-[120px] [&::after]:h-[120px] [&::after]:-right-[60px] [&::after]:-top-[65px] [&::after]:rounded-[50%] [&::after]:[background:color-mix(in_srgb,_var(--accent)_8%,_transparent)] [&::after]:[transition:transform_.35s_ease] hover:[transform:translateY(-3px)] hover:border-[color:color-mix(in_srgb,_var(--accent)_22%,_var(--border))] hover:[box-shadow:var(--shadow-md)] [&:hover::after]:[transform:scale(1.25)] [&>span]:text-muted [&>span]:text-[9px] [&>span]:font-[680] [&_strong]:relative [&_strong]:z-1 [&_strong]:block [&_strong]:[overflow-wrap:anywhere] [&_strong]:text-text [&_strong]:text-[clamp(22px,_2.4vw,_31px)] [&_strong]:leading-[1.06] [&_strong]:tracking-[-.045em] max-[681px]:later:min-h-[124px] max-[451px]:later-2:min-h-[120px] w-full text-left cursor-pointer focus-visible:[outline:2px_solid_var(--accent)] focus-visible:[outline-offset:2px] ${kind ? 'metric-card-action' : ''} ${tint} ${open ? 'border-accent! [box-shadow:0_0_0_2px_color-mix(in_srgb,var(--accent)_35%,transparent)]!' : ''}`}
                     aria-pressed={open}
@@ -1834,9 +1837,11 @@ export default function Branches() {
             <section className="[animation:bpFadeUp_.3s_var(--bp-ease)_both] motion-reduce:later:[animation:none] [container-type:inline-size] [container-name:bp-full] min-w-0 flex flex-col gap-[16px]" aria-label="Branch overview">
               {selected && <FullHeader {...viewOf(selected)} syncedAt={opsForBranch?.server_time} at={Math.max(0, selectedIndex)} total={walk.length} onStep={selectAdjacent} onBack={backToList} />}
 
+              <SkeletonShape when={!opsForBranch && !operations.error} label="Loading branch data">
               <div className="bp-full-grid grid [align-items:start] gap-[14px] [animation:bpFadeUp_.26s_var(--bp-ease)_both] max-[1181px]:later:grid-cols-[minmax(0,_1fr)] motion-reduce:later:[animation:none] later:grid-cols-[minmax(0,_1fr)] later-2:[grid-template-areas:'inventory'_'requests'_'attention'_'deliveries'_'detail'] [@container_bp-full_(min-width:860px)]:later-2:grid-cols-[minmax(0,_1fr)_minmax(0,_1fr)] [@container_bp-full_(min-width:860px)]:later-3:[grid-template-areas:'inventory_inventory'_'requests_requests'_'attention_deliveries'_'detail_detail'] max-[1181px]:later-4:[grid-template-areas:'inventory'_'requests'_'attention'_'deliveries'_'detail'] [@container_bp-full_(min-width:860px)_and_(max-width:99999px)]:later-5:[grid-template-areas:'inventory_inventory'_'requests_requests'_'attention_deliveries'_'detail_detail']" key={selectedId}>
                 {sections}
               </div>
+              </SkeletonShape>
             </section>
           ) : (
             <div className="flex items-start gap-[16px] max-[1000px]:flex-col">
@@ -1853,11 +1858,6 @@ export default function Branches() {
                     </span>
                     {view !== 'half' && <LayoutToggle value={layout} onChange={setLayout} />}
                   </div>
-                  <div className="flex flex-wrap items-center gap-[6px_18px] text-[12.5px] text-muted">
-                    <span className="mr-auto">Needs attention first, oldest count first</span>
-                    <label className="inline-flex items-center gap-[6px] cursor-pointer"><input type="checkbox" className="accent-[var(--primary)]" checked={showDemo} onChange={(event) => setShowDemo(event.target.checked)} /> Show demo data</label>
-                    {role === 'admin' && <ArchivedSwitch on={showArchived} onChange={setShowArchived} />}
-                  </div>
                 </div>
                 {!ordered.length ? (
                   <EmptyState label="No branches match your search." detail="Try a different branch name, location or brand." />
@@ -1870,17 +1870,22 @@ export default function Branches() {
                     {ordered.map((branch) => <BranchGridCard key={branch.id} {...viewOf(branch)} onOpen={() => openBranch(branch)} />)}
                   </div>
                 )}
+                <div className="flex flex-wrap items-center gap-[6px_18px] p-[12px_18px] border-t border-line text-[12.5px] text-muted">
+                  <span className="mr-auto">Needs attention first, oldest count first</span>
+                  <label className="inline-flex items-center gap-[6px] cursor-pointer"><input type="checkbox" className="accent-[var(--primary)]" checked={showDemo} onChange={(event) => setShowDemo(event.target.checked)} /> Show demo data</label>
+                  {role === 'admin' && <ArchivedSwitch on={showArchived} onChange={setShowArchived} />}
+                </div>
               </section>
 
               {view === 'half' && selected && (
                 <aside aria-label="Selected branch" className={`flex-none max-[1000px]:order-first sticky max-[1000px]:static top-[calc(var(--header-height,72px)+12px)] max-h-[calc(100vh-var(--header-height,72px)-24px)] max-[1000px]:max-h-none bp-panel ${panelClosing ? 'is-closing' : ''}`}>
-                  <SummaryPanel {...viewOf(selected)} ops={opsForBranch} loading={operations.loading} error={operations.error} onRetry={() => operations.reload?.()} at={Math.max(0, selectedIndex)} total={walk.length}
+                  <SummaryPanel {...viewOf(selected)} ops={opsForBranch} error={operations.error} onRetry={() => operations.reload?.()} at={Math.max(0, selectedIndex)} total={walk.length}
                     onStep={selectAdjacent} onClose={backToList} onFull={() => openFull()} onMaterial={openFull} slide={slide} onRequests={() => navigate(`/supply-requests?tab=all&location_id=${selectedId}`)} />
                 </aside>
               )}
             </div>
           )}
-        </>
+        </SkeletonShape>
       )}
 
       {branchAction && (

@@ -177,13 +177,14 @@ export async function noteNews(db: Db, before: Row | null, after: Row, actorId: 
   if (!['orientation', 'training'].includes(after.activity_type) || !['pending', 'confirmed'].includes(after.status) || after.approval_status === 'rejected') return;
   const at = (v: unknown) => new Date(v as string).getTime();
   const kind = !before ? 'new'
-    : before.approval_status === 'pending_admin' && after.approval_status === 'immediate' ? 'approved'
-      : at(before.starts_at) !== at(after.starts_at) || at(before.ends_at) !== at(after.ends_at) ? 'moved' : null;
+    : at(before.starts_at) !== at(after.starts_at) || at(before.ends_at) !== at(after.ends_at) ? 'moved'
+      : before.approval_status === 'pending_admin' && after.approval_status === 'immediate' ? 'approved' : null;
   if (kind) await db.query(`update activity_schedules set news_kind = $2, news_at = now(), news_by_user_id = $3 where id = $1`, [after.id, kind, actorId]);
 }
 
-/** Create or update the activity_schedules row that mirrors a participant. */
-export async function mirror(db: Db, participant: Row, session: Row, actorId: number, extra: Row = {}): Promise<Row> {
+/** Create or update the activity_schedules row that mirrors a participant. The approval belongs to each
+ * applicant's booking, not to the session: an existing row keeps its own; `fresh` is for a new row. */
+export async function mirror(db: Db, participant: Row, session: Row, actorId: number, extra: Row = {}, fresh: Row = {}): Promise<Row> {
   const start = new Date(session.start_at);
   const end = new Date(session.end_at);
   const attributes = {
@@ -197,7 +198,6 @@ export async function mirror(db: Db, participant: Row, session: Row, actorId: nu
     meeting_link: session.meeting_link,
     assigned_to_user_id: session.handler_id,
     session_key: session.legacy_session_key ?? `session-${session.id}`,
-    approval_status: session.status === 'pending' ? 'pending_admin' : 'immediate',
     ...extra,
   };
   const [current] = participant.activity_schedule_id ? await db.query(`select * from activity_schedules where id = $1`, [participant.activity_schedule_id]) : [];
@@ -206,7 +206,7 @@ export async function mirror(db: Db, participant: Row, session: Row, actorId: nu
     await noteNews(db, current, saved, actorId);
     return saved;
   }
-  const activity = await insertActivity(db, { ...attributes, status: 'confirmed', participants: [], scheduled_by_user_id: actorId });
+  const activity = await insertActivity(db, { approval_status: 'immediate', ...attributes, ...fresh, status: 'confirmed', participants: [], scheduled_by_user_id: actorId });
   await db.query(`update schedule_session_participants set activity_schedule_id = $1 where id = $2`, [activity.id, participant.id]);
   participant.activity_schedule_id = activity.id;
   await noteNews(db, null, activity, actorId);

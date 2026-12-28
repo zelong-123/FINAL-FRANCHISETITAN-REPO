@@ -1,9 +1,13 @@
 // Admin Settings · Franchising documents and rules (redesign): the LOI, sample agreement, declaration
 // and privacy notice templates (with placeholders and a preview), each brand's minimum floor area, and
 // the Applicant link rules. Canvas: "Admin settings — templates and rules".
+import FormalDocument from './FormalDocument';
+import PaperSkeleton from './PaperSkeleton';
 import React, { useEffect, useMemo, useState } from 'react';
 import { api, firstValidationMessage } from '../../lib/api';
 import { Button, fmtDate } from './ui';
+import { SkeletonShape } from '../SkeletonView';
+import { PIPELINE_SETTINGS } from '../../lib/skeletonSamples';
 
 const KIND_LABEL = { loi: 'Letter of Intent', agreement: 'Franchise agreement (sample)', declaration: 'Application declaration', privacy: 'Privacy notice' };
 const SAMPLE = {
@@ -12,7 +16,9 @@ const SAMPLE = {
 };
 
 export default function FranchisingSettings() {
-  const [data, setData] = useState(null);
+  const [loaded, setData] = useState(null);
+  const waiting = !loaded;
+  const data = loaded ?? PIPELINE_SETTINGS; // the shape of the loading view
   const [tab, setTab] = useState('docs');
   const [kind, setKind] = useState('loi');
   const [body, setBody] = useState('');
@@ -35,9 +41,10 @@ export default function FranchisingSettings() {
     setBusy(true); setMsg(''); setError('');
     try { const r = await api.put('/pipeline/settings/rules', { ...rules, brands }); setMsg(r.message); await load(); } catch (e) { setError(firstValidationMessage(e)); } finally { setBusy(false); }
   };
-  if (!data) return <p className="text-muted">{error || 'Loading…'}</p>;
+  if (waiting && error) return <p className="text-muted">{error}</p>;
   const input = 'min-h-[38px] px-3 rounded-[9px] border border-input-line bg-input-bg text-text text-[14px]';
   return (
+    <SkeletonShape when={waiting} label="Loading the documents">
     <div className="flex flex-col gap-4">
       <div className="flex gap-[6px] flex-wrap">
         {[['docs', 'Document templates'], ['rules', 'Brand and link rules']].map(([k, l]) => (
@@ -60,6 +67,8 @@ export default function FranchisingSettings() {
           </aside>
           <section className="flex-[2_1_420px] min-w-0 border border-line rounded-[14px] p-[16px_18px] flex flex-col gap-3">
             <div className="flex justify-between items-center gap-2 flex-wrap"><b className="text-[16px] text-text">{KIND_LABEL[kind]}</b><span className="text-[12px] text-muted">Version {active?.version} · published {fmtDate(active?.created_at)}{active?.created_by ? ` by ${active.created_by}` : ''}</span></div>
+            {active?.is_sample && <span className="text-[12.5px] leading-[1.5] text-[#fbbf24] border border-[#fbbf24]/40 rounded-[10px] px-3 py-2">Sample text prepared for the system. Replace it with the franchisor&apos;s own agreement, checked by its lawyer, then publish. Applicants do not see this note.</span>}
+            {['loi', 'agreement'].includes(kind) && <span className="text-[12px] text-muted">The letterhead, title, reference no., date, signatures and page numbers are added by the system (8.5 × 13 in).</span>}
             <span className="text-[12px] text-muted">Click a field to add it at the end of the text:</span>
             <div className="flex flex-wrap gap-[6px]">{data.placeholders.map((p) => <button key={p} type="button" onClick={() => setBody((b) => `${b}{${p}}`)} className="px-[10px] py-1 rounded-full bg-surface-strong text-[#6366f1] text-[12px] font-semibold border-0 cursor-pointer">{`{${p}}`}</button>)}</div>
             <textarea rows={14} value={body} onChange={(e) => setBody(e.target.value)} className="border border-input-line rounded-[10px] bg-input-bg text-text text-[13.5px] leading-[1.55] p-3 resize-y font-[inherit]" />
@@ -71,7 +80,8 @@ export default function FranchisingSettings() {
           </section>
           <section className="flex-[1_1_300px] min-w-0 border border-line rounded-[14px] bg-[#e9ebf3] text-[#161a2b] p-[18px] flex flex-col gap-2">
             <span className="text-[11px] font-extrabold tracking-[.1em] uppercase text-[#5b6278]">Preview with sample data</span>
-            <span className="text-[13px] leading-[1.6] whitespace-pre-line">{preview}</span>
+            {waiting ? <div data-sk-skip=""><PaperSkeleton /></div> : ['loi', 'agreement'].includes(kind) ? <FormalDocument doc={{ kind, body: preview, reference: kind === 'loi' ? SAMPLE.reference : SAMPLE.reference.replace('LOI', 'AGREEMENT'), signer_name: SAMPLE.applicant_name }} />
+              : <span className="text-[13px] leading-[1.6] whitespace-pre-line">{preview}</span>}
           </section>
         </div>
       ) : (
@@ -96,5 +106,6 @@ export default function FranchisingSettings() {
         </div>
       )}
     </div>
+    </SkeletonShape>
   );
 }

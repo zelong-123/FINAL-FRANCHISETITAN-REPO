@@ -2,9 +2,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  calendarWeeks, dayTitle, dotSummary, formWindow, joinConfirmText, liveActions, masterScheduleLink, monthOfDate, shiftMonth, slotLabel,
+  calendarWeeks, dayTitle, dotSummary, formWindow, liveActions, masterScheduleLink, monthOfDate, shiftMonth, slotLabel,
 } from './smartSchedule.js';
-import { panelRange, sessionsInRange } from './masterScheduleDays.js';
+import { feedRange, panelRange, sessionsInRange } from './masterScheduleDays.js';
 
 test('calendar: Mon–Fri only, dots capped at 3 plus "+N", unavailable days carry the reason', () => {
   const days = [
@@ -63,9 +63,8 @@ test('live check actions: Join for a join target, Next available, Reassign for A
   assert.deepEqual(liveActions({ status: 'ok', reasons: [] }), { join: null, next: null, reassign: false });
 });
 
-test('Join confirmation text and the Master Schedule link (Day view, session open)', () => {
+test('The Master Schedule link (Day view, session open)', () => {
   const row = { id: 12, date: '2026-11-23', activity_label: 'Training', date_label: 'Mon, Nov 23', time: '9:00 AM–12:00 PM', brand: { name: 'Daily Dash' }, occupancy: '0/1' };
-  assert.equal(joinConfirmText(row, 'Ana Cruz'), 'Add Ana Cruz to Training on Mon, Nov 23 · 9:00 AM–12:00 PM · Daily Dash (0/1)?');
   const link = new URL(masterScheduleLink(row), 'http://x');
   assert.equal(link.pathname, '/activities');
   assert.deepEqual(Object.fromEntries(link.searchParams), { view: 'master-schedule', mode: 'day', date: '2026-11-23', session: '12' });
@@ -83,4 +82,10 @@ test('Master Schedule panels count exactly the displayed range (day / shown week
   ];
   assert.deepEqual(sessionsInRange(sessions, panelRange('day', '2026-11-18', '2026-11-16', month)).map((s) => s.id), [1]);
   assert.deepEqual(sessionsInRange(sessions, panelRange('week', '2026-11-16', '2026-11-16', month)).map((s) => s.id), [1, 2], 'next week is not counted');
+});
+
+test('the loaded range covers the mini calendar month and the week on the chart', () => {
+  assert.deepEqual(feedRange('month', '2026-12-28', '2026-12-28', '2026-12'), { from: '2026-12-01T00:00:00+08:00', to: '2027-01-01T00:00:00+08:00' });
+  assert.deepEqual(feedRange('week', '2026-12-28', '2026-12-28', '2026-12'), { from: '2026-12-01T00:00:00+08:00', to: '2027-01-02T00:00:00+08:00' });
+  assert.deepEqual(feedRange('week', '2026-12-28', '2026-12-28', '2027-01'), { from: '2026-12-28T00:00:00+08:00', to: '2027-02-01T00:00:00+08:00' });
 });

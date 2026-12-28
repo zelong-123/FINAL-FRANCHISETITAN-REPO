@@ -37,7 +37,11 @@ import useRemote from '../lib/useRemote';
 import useForecastLiveRefresh from '../lib/useForecastLiveRefresh';
 import { formatNumber } from '../lib/format';
 import { useAuth } from '../context/AuthContext';
-import { EmptyState, Field, LoadingState, Modal, Notice, PageHeader, Pagination } from '../components/ApiUi';
+import { EmptyState, Field, Modal, Notice, PageHeader, Pagination } from '../components/ApiUi';
+import ChartShape from '../components/dashboard/ChartShapes';
+import { useSkeleton } from '../lib/skeletonContext';
+import { SkeletonShape } from '../components/SkeletonView';
+import { ESTIMATE, ESTIMATE_DETAIL, FORECAST_SETTINGS } from '../lib/skeletonSamples';
 import BranchCombobox from '../components/BranchCombobox';
 
 // Estimated Requirement, daily model. Descriptive = what happened; Predictive = what to order. Estimates are
@@ -199,6 +203,7 @@ function TodayTag({ viewBox, text }) {
 }
 
 function UsageChart({ detail, predictive }) {
+  const skeleton = useSkeleton();
   const item = detail.item;
   const rows = chartRows(detail, predictive);
   const max = Math.max(1, ...rows.map((r) => Math.max(r.usage ?? 0, r.avg7 ?? 0, r.forecast ?? 0)));
@@ -208,6 +213,7 @@ function UsageChart({ detail, predictive }) {
   const ticks = [];
   for (let v = Math.floor(minOffset / 7) * 7; v <= 0; v += 7) ticks.push(v);
   const todayText = predictive && item.ready ? 'Today | Forecast' : 'Today';
+  if (skeleton) return <div className="relative h-[300px] m-[10px_0_4px]"><ChartShape kind="columns" /></div>;
   return (
     <div className="h-[300px] m-[10px_0_4px]" role="img" aria-label={`Daily usage of ${item.name}${predictive && item.ready ? ' with the forecast' : ''}`}>
       <svg width="0" height="0" className="absolute" aria-hidden="true">
@@ -303,15 +309,15 @@ function ItemDetailPanel({ locationId, materialId, horizon, dips, view, canExclu
     if (liveTick) void remote.reload({ silent: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [liveTick]);
-  const detail = remote.data?.data;
+  const loadedDetail = remote.data?.data;
+  // The first item loads in the shape of its detail; another item in the shape of the one on screen.
+  const waiting = remote.loading && loadedDetail?.item?.material_id !== materialId;
+  const detail = loadedDetail ?? (waiting ? ESTIMATE_DETAIL : undefined);
   const item = detail?.item;
   const predictive = view === 'predictive';
   const resolvedLocation = detail?.location?.id ?? locationId;
   const afterExclude = () => { void remote.reload({ silent: true }); onChanged?.(); };
   const title = item ? `${item.name}${item.variant ? ` · ${item.variant}` : ''}` : 'Loading…';
-  // Switching items (row click, Previous, Next) keeps the old chart on screen while the new one loads:
-  // dim it and say so, so it is clear the page is working.
-  const switching = remote.loading && Boolean(detail) && item?.material_id !== materialId;
   const NAV_BUTTON = 'inline-grid! place-items-center! w-[32px]! h-[32px]! min-h-0! p-0! border! border-line! rounded-[9px]! bg-transparent! text-text-secondary! cursor-pointer hover:text-text! hover:border-line-strong! disabled:opacity-35 disabled:cursor-not-allowed';
 
   return (
@@ -334,22 +340,16 @@ function ItemDetailPanel({ locationId, materialId, horizon, dips, view, canExclu
               <span className="text-muted text-[12px] font-[600] tabular-nums">{nav.index + 1} of {nav.total}</span>
             </span>
           )}
-          <h2 className="m-0 text-[17px] font-[700] text-text">{switching ? nav?.currentName || 'Loading…' : title}</h2>
-          {switching && (
-            <span className="inline-flex items-center gap-[6px] text-[12px] font-[600] text-accent-text" role="status">
-              <span className="w-[13px] h-[13px] rounded-full border-2 border-current border-t-transparent animate-spin" aria-hidden="true" />
-              Loading…
-            </span>
-          )}
-          {predictive && item?.ready && <span className={METHOD_TAG}>{item.method_label}</span>}
-          {item && !switching && <span className="text-[13px] text-text-secondary">On hand {quantity(item.on_hand, item)} · On order {quantity(item.on_order, item)}</span>}
+          <h2 className="m-0 text-[17px] font-[700] text-text">{waiting ? nav?.currentName ?? '' : title}</h2>
+          {predictive && !waiting && item?.ready && <span className={METHOD_TAG}>{item.method_label}</span>}
+          {item && !waiting && <span className="text-[13px] text-text-secondary">On hand {quantity(item.on_hand, item)} · On order {quantity(item.on_order, item)}</span>}
         </div>
         <button type="button" className="inline-grid place-items-center w-[34px] h-[34px] flex-none border border-transparent rounded-[10px] [background:transparent] text-text-secondary cursor-pointer hover:text-text hover:[background:var(--hover)] hover:border-line focus-visible:[outline:2px_solid_var(--accent)]" aria-label="Close the item detail" onClick={onClose}>
           <FaXmark aria-hidden="true" />
         </button>
       </header>
-      {remote.loading && !detail ? <LoadingState label="Loading the daily history…" /> : remote.error && !detail ? <Notice type="error" inline>{remote.error}</Notice> : (
-        <div className={`transition-opacity duration-150 ${switching ? 'opacity-40 pointer-events-none select-none' : ''}`} aria-busy={switching}>
+      {remote.error && !detail ? <Notice type="error" inline>{remote.error}</Notice> : (
+        <SkeletonShape when={waiting} label="Loading the daily history">
           <p className="m-[0_0_8px] text-muted text-[12px]">{detail?.freshness}</p>
           {predictive && item?.ready && item.days_of_cover !== null && (
             <p className="m-[0_0_8px] text-[13px] text-text-secondary">Days of cover {formatNumber(item.days_of_cover, 1)} (incl. on order) · {formatNumber(item.days_on_hand, 1)} on hand only (on order may not have arrived yet).</p>
@@ -426,7 +426,7 @@ function ItemDetailPanel({ locationId, materialId, horizon, dips, view, canExclu
             )}
           </section>
           <p className="text-muted text-[12px] m-[14px_0_0]">Statistical, rule-based estimate from recorded usage (no AI). {NOTE}</p>
-        </div>
+        </SkeletonShape>
       )}
     </section>
   );
@@ -455,7 +455,8 @@ function SettingsDialog({ editable, onClose, onSaved }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const settings = remote.data?.data?.settings;
-  const form = draft ?? settings;
+  const waiting = !remote.data && !remote.error;
+  const form = draft ?? settings ?? (waiting ? FORECAST_SETTINGS : null);
   const save = async (event) => {
     event.preventDefault();
     setBusy(true);
@@ -473,10 +474,11 @@ function SettingsDialog({ editable, onClose, onSaved }) {
     <Modal title="Forecast settings" onClose={onClose} size="wide" footer={editable ? (
       <>
         <button type="button" className={GHOST} onClick={onClose} disabled={busy}>Cancel</button>
-        <button type="submit" form="forecast-settings-form" className={PRIMARY} disabled={busy || !form}>{busy ? 'Saving…' : 'Save settings'}</button>
+        <button type="submit" form="forecast-settings-form" className={PRIMARY} disabled={busy || waiting || !form}>{busy ? 'Saving…' : 'Save settings'}</button>
       </>
     ) : <button type="button" className={GHOST} onClick={onClose}>Close</button>}>
-      {!form ? <LoadingState label="Loading settings…" /> : (
+      {!form ? <Notice type="error" inline>{remote.error}</Notice> : (
+        <SkeletonShape when={waiting} label="Loading settings">
         <form id="forecast-settings-form" onSubmit={save} className="grid gap-3">
           {!editable && <Notice type="info" inline>Only an administrator can change these settings.</Notice>}
           <div className="grid grid-cols-[repeat(auto-fit,_minmax(220px,_1fr))] gap-3">
@@ -490,6 +492,7 @@ function SettingsDialog({ editable, onClose, onSaved }) {
           <label className="flex items-center gap-2 text-[13px] text-text-secondary"><input type="checkbox" checked={Boolean(form.cap_spikes_and_dips)} disabled={!editable} onChange={(event) => setDraft({ ...form, cap_spikes_and_dips: event.target.checked })} /> Cap dips and spikes by default</label>
           {error && <Notice type="error" inline>{error}</Notice>}
         </form>
+        </SkeletonShape>
       )}
     </Modal>
   );
@@ -805,8 +808,11 @@ export default function EstimatedRequirement({ embedded = false }) {
     [locationId, brandId, horizon, dips],
   );
 
-  const payload = remote.data?.data;
-  const branches = useMemo(() => payload?.locations || [], [payload]);
+  const loaded = remote.data?.data;
+  const branches = useMemo(() => loaded?.locations || [], [loaded]);
+  // Waiting also until the first branch of the list is chosen (a second request).
+  const waiting = remote.loading || (!remote.error && !isFranchisee && !locationId && branches.length > 0);
+  const payload = waiting ? ESTIMATE : loaded;
   const location = payload?.location;
 
 
@@ -917,7 +923,7 @@ export default function EstimatedRequirement({ embedded = false }) {
   const summary = payload?.summary;
   // The selection survives view, horizon and dips changes; it is cleared when the item is no longer listed
   // (another branch, a search that hides it).
-  const selected = selectedId !== null && items.some((i) => i.material_id === selectedId) ? selectedId : null;
+  const selected = selectedId !== null && (loaded?.items ?? []).some((i) => i.material_id === selectedId) ? selectedId : null;
   const toggleRow = (item) => setSelectedId((current) => (current === item.material_id ? null : item.material_id));
   useEffect(() => {
     if (selected === null || !panelRef.current) return;
@@ -978,7 +984,7 @@ export default function EstimatedRequirement({ embedded = false }) {
             <Field label="Brand">
               <select value={brandId} onChange={(event) => setBrandId(event.target.value)}>
                 <option value="">All brands</option>
-                {(payload?.brands || []).map((brand) => <option key={brand.id} value={brand.id}>{brand.name}</option>)}
+                {(loaded?.brands || []).map((brand) => <option key={brand.id} value={brand.id}>{brand.name}</option>)}
               </select>
             </Field>
           </>
@@ -1016,7 +1022,8 @@ export default function EstimatedRequirement({ embedded = false }) {
         </div>
       )}
 
-      {remote.loading ? <LoadingState label="Working out the estimate…" /> : !location ? (
+      <SkeletonShape when={waiting} label="Loading the estimate">
+      {!location ? (
         <EmptyState label="Choose a branch to see its estimated requirement." detail="Franchise accounts are pinned to their own branch." />
       ) : (
         <>
@@ -1145,6 +1152,7 @@ export default function EstimatedRequirement({ embedded = false }) {
 
         </>
       )}
+      </SkeletonShape>
 
       {settingsOpen && (
         <SettingsDialog

@@ -24,3 +24,7 @@ export const sourceLabel = (s) => { const t = SOURCE_LABEL[s] ?? String(s ?? 'â€
 export const locationLabel = (r) => (r.no_preferred_location ? 'No location yet'
   : r.preferred_location ? [r.preferred_location.barangay, r.preferred_location.city].filter(Boolean).join(', ') : (r.preferred_franchise_location ?? 'â€”'));
 export const brandLabel = (r) => r.preferred_brand?.name ?? 'Not sure yet';
+
+/** A filter of the Inquiries and Lead History pages: one box around its label and its control. */
+export const FILTER_BOX = 'filter-box flex items-center gap-2 min-h-[40px] px-3 rounded-[10px] border border-input-line bg-input-bg text-muted text-[12.5px] focus-within:border-primary focus-within:shadow-[0_0_0_3px_var(--primary-soft)]';
+export const FILTER_INPUT = 'border-0 bg-transparent text-text text-[13px] font-semibold outline-none [&>option]:bg-panel [&>option]:text-text';

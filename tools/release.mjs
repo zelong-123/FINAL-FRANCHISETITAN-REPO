@@ -8,7 +8,7 @@
 //   3. backup of every table (backup/, on this computer only);
 //   4. the new migrations: listed first, then applied;
 //   5. the API (tools/deploy-api.mjs, which also verifies the live code);
-//   6. a DRY RUN of demo:shift: it changes nothing. To apply it: npm run demo:shift -- --apply
+//   6. a DRY RUN of demo:shift and demo:supply: they change nothing. To apply one: npm run demo:supply -- --apply
 // Everything shown is also saved in release.log (not committed).
 import { spawn, spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
@@ -93,6 +93,7 @@ try {
 
   step('6/6 Demo data, dry run only');
   await must('The demo:shift dry run', 'npm', ['run', 'demo:shift']);
+  try { await must('The demo:supply dry run', 'npm', ['run', 'demo:supply']); } catch (error) { say(`Not a problem for the release: ${error?.message ?? error}`); }
 
   say(`\nDONE. Live is ${head.slice(0, 7)}. Tell Claude: "tapos na ang release".`);
 } catch (error) {

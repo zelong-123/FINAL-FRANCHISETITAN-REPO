@@ -36,3 +36,10 @@ export function useSessionAvailability(handlerId, activityType, month, durationM
     })).data;
   }, [handlerId, activityType, month, durationMinutes, ignoreSessionId]);
 }
+
+/** The sessions this applicant could join (GET /schedule-sessions/joinable): read once, used by the picker, the day window and the list below. */
+export function useJoinable(applicantId, activityType) {
+  return useRemote(async () => (applicantId && activityType
+    ? (await api.get('/schedule-sessions/joinable', { applicant_id: applicantId, activity_type: activityType })).data
+    : null), [applicantId, activityType]);
+}

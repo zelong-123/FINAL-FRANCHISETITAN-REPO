@@ -50,12 +50,13 @@ export const LABELS: Record<string, string> = {
 /** SQL list literal, e.g. `status in (${sqlList(OPEN)})`. Only ever built from these constants. */
 export const sqlList = (statuses: readonly string[]) => statuses.map((s) => `'${s}'`).join(', ');
 
-export interface OwnerContext { pod: boolean; received: boolean; pendingDate: boolean; pendingShortage: boolean }
+export interface OwnerContext { pod: boolean; received: boolean; pendingDate: boolean; pendingShortage: boolean; investigating?: boolean }
 
 /** Who must act next. More than one owner is possible (e.g. dispatched: Logistics for the POD, Branch for the receipt). */
 export function ownersOf(status: string, ctx: OwnerContext): ('admin' | 'logistics' | 'branch')[] {
   const owners = new Set<'admin' | 'logistics' | 'branch'>();
-  if (['submitted', 'under_review', 'on_hold', 'discrepancy_review'].includes(status)) owners.add('admin');
+  if (['submitted', 'under_review', 'on_hold', 'discrepancy_review'].includes(status) && !ctx.investigating) owners.add('admin');
+  if (status === 'discrepancy_review' && ctx.investigating) owners.add('logistics');
   if ((ctx.pendingDate || ctx.pendingShortage) && TO_SHIP.includes(status)) owners.add('admin');
   else if (TO_SHIP.includes(status)) owners.add('logistics');
   if (status === 'dispatched' && !ctx.pod) owners.add('logistics');

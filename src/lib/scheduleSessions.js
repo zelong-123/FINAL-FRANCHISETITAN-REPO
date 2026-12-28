@@ -25,19 +25,28 @@ export const SESSION_STATUSES = [
   { value: 'merged', label: 'Merged' },
 ];
 
-/** Pending yellow · Confirmed green · Completed blue · Cancelled (and closed) grey. */
+/** Pending amber · Confirmed green · Completed blue · Cancelled red · Rescheduled and Merged grey.
+ * The pinned cards of the Master schedule use the same families (tailwind.css, .ms-event). */
 export const STATUS_COLORS = {
   pending: '#f4b84a',
   confirmed: '#32c997',
   completed: '#54a8ff',
-  cancelled: '#6b7488',
+  cancelled: '#da5656',
   rescheduled: '#6b7488',
   merged: '#6b7488',
 };
 
+/** The two activities: green for Orientation/Tasting, gold for Training (the pinned cards and the Pipeline list). */
+export const ACTIVITY_COLORS = { orientation: '#6fae66', training: '#c9ab54' };
+
+/** Attendance is expected within 1 hour after the session; after that the card shows Did Not Attend until it is logged. */
+export const LOG_GRACE_MS = 3600_000;
+
 export const VENUE_OPTIONS = ['Main Office (In-person)'];
 
-export const NO_BRAND_PREFERENCE = 'Itakda muna ang brand preference ng applicant.';
+/** How Sales agreed on a schedule with the applicant (the API holds the same list). */
+export const AGREED_VIA = ['Messenger', 'Viber', 'Call', 'SMS', 'In person'];
+export const NO_BRAND_PREFERENCE = 'Set the brand preference of the applicant first.';
 
 // Older Product Tasting rows read as Orientation/Tasting.
 export const activityLabel = (value) => (value === 'product_tasting' ? 'Orientation/Tasting' : ACTIVITY_TYPES.find((item) => item.value === value)?.label || value);
@@ -128,8 +137,8 @@ export function isBeforeScheduledDay(startsAt, now = new Date()) {
 
 /**
  * One seated applicant did not attend: the activity is marked No Show, or the session is still
- * pending/confirmed while its start time already passed and that seat was never completed (the
- * same rule the Activities table badge uses). Adjusting that applicant's schedule activity
+ * pending/confirmed, it ended more than 1 hour ago and that seat was never logged. This is what the
+ * card shows; Sales can still log the attendance in Activities. Adjusting that applicant's schedule activity
  * (Set Again / Adjust) or marking the seat attended clears it, because the API rewrites the seat
  * from the activity.
  */
@@ -137,7 +146,16 @@ export function participantDidNotAttend(session, participant, now = Date.now()) 
   if (!participant) return false;
   if (participant.attendance_status === 'no_show') return true;
   if (!['pending', 'confirmed'].includes(session?.status) || !session?.start_at) return false;
-  return participant.attendance_status === 'scheduled' && new Date(session.start_at).getTime() < now;
+  return participant.attendance_status === 'scheduled' && new Date(session.end_at || session.start_at).getTime() + LOG_GRACE_MS < now;
+}
+
+/** Where a session is right now: 'ongoing' while its time runs, 'needs_log' for the hour after it when a seat is not logged yet. */
+export function sessionPhase(session, now = Date.now()) {
+  if (!['pending', 'confirmed'].includes(session?.status) || !session?.start_at || !session?.end_at) return null;
+  const end = new Date(session.end_at).getTime();
+  if (now >= new Date(session.start_at).getTime() && now < end) return 'ongoing';
+  const waiting = (session.active_participants ?? []).some((p) => p.attendance_status === 'scheduled');
+  return waiting && now >= end && now <= end + LOG_GRACE_MS ? 'needs_log' : null;
 }
 
 /** True when at least one seated applicant did not attend (the red Master Schedule card). */
@@ -146,5 +164,5 @@ export function sessionDidNotAttend(session, now = Date.now()) {
   return seated.some((participant) => participantDidNotAttend(session, participant, now));
 }
 
-export const EARLY_COMPLETE_MESSAGE = 'Hindi pa dumarating ang araw ng scheduled activity. Gusto mo pa rin ba itong i-mark as complete?';
-export const EARLY_COMPLETE_TASTING_NOTE = 'Mala-lock din nito ang brand preference ng applicant.';
+export const EARLY_COMPLETE_MESSAGE = 'The day of this scheduled activity has not come yet. Mark it as complete anyway?';
+export const EARLY_COMPLETE_TASTING_NOTE = 'This also locks the brand preference of the applicant.';

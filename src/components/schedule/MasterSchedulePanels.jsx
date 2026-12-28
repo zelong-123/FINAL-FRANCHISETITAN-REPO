@@ -6,7 +6,8 @@ import { dayDots, monthWeeks, shiftMonth } from '../../lib/masterScheduleDays';
 const MONTH_LABEL = new Intl.DateTimeFormat('en-PH', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 const DAY_HEADINGS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
 
-/** Mon-Fri mini calendar. Clicking a day switches the chart; dots = scheduled applicants. */
+/** Mon-Fri mini calendar. Clicking a day switches the chart; dots = scheduled applicants.
+ * With activeWeekStart/End (Week view) the shown days are a band instead of a circle on one day. */
 export function MiniCalendar({ month, selectedDate, todayDate, sessions, onMonth, onPickDate, children, plain = false, activeWeekStart = null, activeWeekEnd = null }) {
   const weeks = monthWeeks(month);
   const title = MONTH_LABEL.format(new Date(`${month}-01T00:00:00Z`));
@@ -26,7 +27,7 @@ export function MiniCalendar({ month, selectedDate, todayDate, sessions, onMonth
         <strong className="text-text text-[14px] font-[700]">{title}</strong>
         <button type="button" aria-label="Next month" className="inline-flex items-center justify-center w-[32px] h-[32px] border border-line rounded-[8px] [background:transparent] text-muted hover:text-text" onClick={() => { setSlide('ms-cal-grid-next'); onMonth(shiftMonth(month, 1)); }}><FaChevronRight aria-hidden="true" /></button>
       </div>
-      {indicator && !plain && <span aria-hidden="true" className="ms-day-indicator absolute z-0 w-[30px] h-[30px] rounded-[50%] [background:#070A13] [border:2px_solid_#5b7fc0] pointer-events-none" style={{ left: indicator.left, top: indicator.top }} />}
+      {indicator && !plain && !activeWeekStart && <span aria-hidden="true" className="ms-day-indicator absolute z-0 w-[30px] h-[30px] rounded-[50%] [background:#070A13] [border:2px_solid_#5b7fc0] pointer-events-none" style={{ left: indicator.left, top: indicator.top }} />}
       <table key={month} className={`w-full table-fixed border-collapse text-center text-[13px] ${slide}`}>
         <thead>
           <tr>{DAY_HEADINGS.map((day) => <th key={day} className="p-0 pb-[6px] text-muted text-[12px] font-semibold normal-case tracking-normal">{day}</th>)}</tr>
@@ -40,7 +41,7 @@ export function MiniCalendar({ month, selectedDate, todayDate, sessions, onMonth
                 const selected = date === selectedDate;
                 const isToday = date === todayDate;
                 return (
-                  <td key={cell} className={`p-[3px_0] ${plain && activeWeekStart && date >= activeWeekStart && date <= activeWeekEnd ? '[background:rgba(59,91,143,.18)]' : ''}`}>
+                  <td key={cell} className={`p-[3px_0] ${activeWeekStart && date >= activeWeekStart && date <= activeWeekEnd ? '[background:rgba(59,91,143,.18)]' : ''}`}>
                     <button
                       type="button"
                       aria-label={date}
@@ -118,7 +119,7 @@ function WeekSideBox({ title, rows, className = '' }) {
           return (
             <li key={row.key} className="flex items-center justify-between text-text-secondary">
               {row.onClick ? (
-                <button type="button" aria-pressed={row.active} onClick={row.onClick} className={`w-full flex items-center justify-between [background:transparent] border-0 p-0 cursor-pointer hover:text-text ${row.active ? 'text-text' : 'text-text-secondary'}`}>{content}</button>
+                <button type="button" data-sk-open="" aria-pressed={row.active} onClick={row.onClick} className={`w-full flex items-center justify-between [background:transparent] border-0 p-0 cursor-pointer hover:text-text ${row.active ? 'text-text' : 'text-text-secondary'}`}>{content}</button>
               ) : content}
             </li>
           );

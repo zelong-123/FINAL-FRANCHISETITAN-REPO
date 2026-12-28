@@ -1,10 +1,12 @@
 // Smart scheduling: handler availability (any activity + the 1-hour gap), capacity per session,
 // facility limits, the Training brand, business hours 9:00–5:00, the calendar picker data, the
 // Sessions panel (Join this session) and the Master Schedule counts.
-import { test } from 'node:test';
+import { mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ADMIN, SALES, setup } from '../support/harness.ts';
 import { createStaff } from '../support/accounts.ts';
+import { ONE_DAY_AHEAD, resolveWindow } from '../../supabase/functions/api/services/schedule/rules.ts';
+import { slotReason } from '../../supabase/functions/api/services/schedule/availability.ts';
 
 const { pg, call, login } = await setup();
 const admin = await login(ADMIN);
@@ -157,6 +159,12 @@ test('picker data: only the applicant\'s Sales user and the selected activity; b
   assert.equal(slotAt('15:00').available, true, 'another Sales user at 3:00 PM does not block this Sales user');
   assert.match(slotAt('16:00').reason, /Sessions must end by 5:00 PM/);
   assert.ok(data.next_available?.start_at, 'a Next available time is offered');
+  // "Next" goes through several free times: ahead of now, in order, one morning and one afternoon start a day at most.
+  const list = data.suggestions as any[];
+  assert.ok(list.length > 5, 'several suggestions');
+  assert.deepEqual(list[0], data.next_available);
+  assert.deepEqual(list.map((x) => x.start_at), [...new Set(list.map((x) => x.start_at))].sort(), 'no repeats, in order');
+  assert.ok(new Set(list.map((x) => x.date)).size >= list.length / 2);
   assert.equal(data.capacity, 5);
   assert.equal(data.facility_limit, 5);
   // Looking at the picker (and closing the modal) never schedules the applicant.
@@ -223,17 +231,17 @@ test('Sessions panel: Join this session allowed and refused with the reason', as
   const trainingPanel = (await call('GET', `/schedule-sessions/joinable?applicant_id=${who}&activity_type=training`, { token: sales })).json.data.sessions;
   assert.equal(trainingPanel.find((r: any) => r.id === trainingOther).reason, `This Training session is for ${brandB.name}; the applicant selected ${brandA.name}.`);
 
-  // Join via the existing participant API: official at once, audited.
-  const joined = await call('POST', `/schedule-sessions/${openId}/participants`, { token: sales, body: { applicant_id: who } });
+  // Join via the existing participant API: waits for Admin, audited.
+  const joined = await call('POST', `/schedule-sessions/${openId}/participants`, { token: sales, body: { applicant_id: who, agreed_via: 'Messenger' } });
   assert.equal(joined.status, 200, JSON.stringify(joined.json));
-  assert.equal(joined.json.data.status, 'confirmed');
+  assert.equal(joined.json.data.status, 'pending');
   assert.equal(joined.json.data.participant_count, 2);
-  assert.equal((await q(`select approval_status from activity_schedules where applicant_id = $1`, [who]))[0].approval_status, 'immediate');
+  assert.equal((await q(`select approval_status from activity_schedules where applicant_id = $1`, [who]))[0].approval_status, 'pending_admin');
   assert.equal((await q(`select count(*)::int n from audit_logs where action = 'schedule_session.participant_added' and auditable_id = $1`, [openId]))[0].n, 1);
   const again = (await call('GET', `/schedule-sessions/joinable?applicant_id=${who}&activity_type=orientation`, { token: sales })).json.data.sessions;
   assert.equal(again.find((r: any) => r.id === openId).reason, 'The applicant is already in this session.');
   // A refused join leaves the applicant out.
-  const refused = await call('POST', `/schedule-sessions/${full}/participants`, { token: sales, body: { applicant_id: await applicant() } });
+  const refused = await call('POST', `/schedule-sessions/${full}/participants`, { token: sales, body: { applicant_id: await applicant(), agreed_via: 'Messenger' } });
   assert.equal(refused.status, 422);
 });
 
@@ -245,8 +253,8 @@ test('Master Schedule form: an overlap of the same Sales user is refused, and Ad
   const evaluation = await evaluate(ot([who], start));
   assert.equal(evaluation.status, 'blocked');
   assert.deepEqual(evaluation.merge_targets.map((t: any) => t.session_id), [first.json.data.session.id]);
-  assert.equal((await call('POST', '/schedule-sessions', { token: sales, body: { ...ot([who], start), join_session_id: first.json.data.session.id } })).status, 403, 'Sales joins from the Sessions panel instead');
-  const joined = await call('POST', '/schedule-sessions', { token: admin, body: { ...ot([who], start), join_session_id: first.json.data.session.id } });
+  assert.equal((await call('POST', '/schedule-sessions', { token: sales, body: { ...ot([who], start), agreed_via: 'Call', join_session_id: first.json.data.session.id } })).status, 403, 'Sales joins from the Sessions panel instead');
+  const joined = await call('POST', '/schedule-sessions', { token: admin, body: { ...ot([who], start), agreed_via: 'Call', join_session_id: first.json.data.session.id } });
   assert.equal(joined.status, 201, JSON.stringify(joined.json));
   assert.equal(joined.json.data.joined_existing, true);
   assert.equal(joined.json.data.session.participant_count, 2);
@@ -266,4 +274,28 @@ test('Master Schedule summary: scoped to the range and the filters (status inclu
   const cancelledOnly = (await call('GET', `/schedule-sessions/summary?${range(day, nextDay)}&status[]=cancelled`, { token: admin })).json.data;
   assert.equal(cancelledOnly.status_counts.confirmed, 0, 'the status filter applies');
   assert.equal(cancelledOnly.activity_counts.orientation, 1);
+});
+
+test('one day ahead: nothing is scheduled for today, whatever the hour; tomorrow is the first day', () => {
+  const now = new Date('2026-12-28T08:00:00+08:00'); // a Monday, before opening time
+  const at = (iso: string) => new Date(`${iso}:00+08:00`);
+  assert.equal(slotReason('orientation', salesUser.id, at('2026-12-28T16:00'), 60, [], [], now), ONE_DAY_AHEAD);
+  assert.equal(slotReason('orientation', salesUser.id, at('2026-12-29T09:00'), 60, [], [], now), null);
+  mock.timers.enable({ apis: ['Date'], now });
+  try {
+    const refusal = (run: () => unknown) => { try { run(); return ''; } catch (e: any) { return Object.values(e.errors).flat().join(' '); } };
+    assert.equal(refusal(() => resolveWindow(at('2026-12-28T16:00'), 60, null)), ONE_DAY_AHEAD);
+    assert.equal(refusal(() => resolveWindow(at('2026-12-29T09:00'), 60, null)), '');
+    assert.equal(refusal(() => resolveWindow(at('2026-12-28T16:00'), 60, null, null, at('2026-12-28T16:00'))), '', 'the venue of a schedule that is already today can still be saved');
+  } finally { mock.timers.reset(); }
+});
+
+test('one day ahead: a session of today is not offered for joining', async () => {
+  const today = new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10);
+  const id = await rawSession('orientation', `${today}T22:00:00+08:00`, 1, salesUser.id);
+  const who = await applicant();
+  const list = (await call('GET', `/schedule-sessions/joinable?applicant_id=${who}&activity_type=orientation`, { token: sales })).json.data.sessions;
+  assert.equal(list.some((r: any) => Number(r.id) === id), false);
+  const add = await call('POST', `/schedule-sessions/${id}/participants`, { token: admin, body: { applicant_id: who } });
+  assert.equal(add.status, 422);
 });

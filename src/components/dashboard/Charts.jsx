@@ -17,7 +17,10 @@ import {
   YAxis,
 } from 'recharts';
 import { FaBoxesStacked, FaCalendarDay, FaChevronDown, FaCircleCheck, FaClipboardCheck, FaTruckFast } from 'react-icons/fa6';
-import { EmptyState, LoadingState, Notice, StatusBadge } from '../ApiUi';
+import { EmptyState, Notice, StatusBadge } from '../ApiUi';
+import SkeletonView from '../SkeletonView';
+import { useSkeleton } from '../../lib/skeletonContext';
+import ChartShape from './ChartShapes';
 import { formatNumber, titleCase } from '../../lib/format';
 import { conversionRatePercent, formatPercent } from '../../lib/conversion';
 
@@ -59,9 +62,10 @@ export function CountUp({ value, decimals = 0, start = true }) {
   const target = Number(value) || 0;
   const [display, setDisplay] = useState(0);
   const shownRef = useRef(0);
+  const still = useSkeleton();
 
   useEffect(() => {
-    if (!start) return undefined;
+    if (!start || still) return undefined;
     const reduceMotion = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     if (reduceMotion) {
       shownRef.current = target;
@@ -82,9 +86,9 @@ export function CountUp({ value, decimals = 0, start = true }) {
     };
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-  }, [target, start]);
+  }, [target, start, still]);
 
-  return <>{formatNumber(display, decimals)}</>;
+  return <>{formatNumber(still ? target : display, decimals)}</>;
 }
 
 /* Flips to true once the element scrolls into view, then stops observing (plays once). */
@@ -133,13 +137,14 @@ function EmptyNote() {
 /**
  * Fixed-height chart frame. The box always renders — with its axes, grid and
  * legend — so a chart is never a blank rectangle; when the range holds nothing
- * the empty flag adds the "No data in this range" note inside the frame.
+ * the empty flag adds the "No data in this range" note inside the frame. `shape` is what a loading view draws instead.
  */
-function ChartFrame({ height, empty = false, children }) {
+function ChartFrame({ height, empty = false, shape, children }) {
+  const waiting = useSkeleton();
   return (
     <div className="chart-frame [.branch-portal-page_&]:relative [.branch-portal-page_&]:w-full [.branch-portal-page_&]:min-w-0 [.dashboard-page_.chart-row-2_&]:h-[260px]! [.dashboard-page_&]:relative [.dashboard-page_&]:w-full [.dashboard-page_&]:min-w-0" style={{ height }}>
-      {children}
-      {empty && <EmptyNote />}
+      {waiting ? <ChartShape {...shape} /> : children}
+      {empty && !waiting && <EmptyNote />}
     </div>
   );
 }
@@ -154,10 +159,10 @@ export function SalesTrendCombo({ rows }) {
   return (
     <div className="chart-surface">
       <div className="chart-legend [.dashboard-page_&]:flex [.dashboard-page_&]:flex-wrap [.dashboard-page_&]:gap-[15px] [.dashboard-page_&]:p-[12px_16px_0]">
-        <span className="chart-legend-item"><i className="legend-swatch legend-bar [.dashboard-page_&]:[background:#6687ff]" /> Units sold (bars)</span>
-        <span className="chart-legend-item"><i className="legend-swatch legend-line" /> Transactions (line)</span>
+        <span className="chart-legend-item"><i data-sk-block="" className="legend-swatch legend-bar [.dashboard-page_&]:[background:#6687ff]" /> Units sold (bars)</span>
+        <span className="chart-legend-item"><i data-sk-block="" className="legend-swatch legend-line" /> Transactions (line)</span>
       </div>
-      <ChartFrame height={280} empty={empty}>
+      <ChartFrame height={280} empty={empty} shape={{ kind: 'columns' }}>
         <ResponsiveContainer width="100%" height="100%">
           <ComposedChart data={data} margin={{ top: 12, right: 10, left: -14, bottom: 0 }}>
             <CartesianGrid stroke={GRID} vertical={false} />
@@ -193,10 +198,10 @@ export function ProductionTrendCombo({ rows, gold = false, lineStroke = '#32c997
   return (
     <div className="chart-surface">
       <div className="chart-legend [.dashboard-page_&]:flex [.dashboard-page_&]:flex-wrap [.dashboard-page_&]:gap-[15px] [.dashboard-page_&]:p-[12px_16px_0]">
-        <span className="chart-legend-item"><i className={`legend-swatch legend-bar ${gold ? '' : '[.dashboard-page_&]:[background:#6687ff]'}`} style={legendBar} /> Units produced (bars)</span>
-        <span className="chart-legend-item"><i className="legend-swatch legend-line" style={{ background: lineStroke }} /> Production transactions (line)</span>
+        <span className="chart-legend-item"><i data-sk-block="" className={`legend-swatch legend-bar ${gold ? '' : '[.dashboard-page_&]:[background:#6687ff]'}`} style={legendBar} /> Units produced (bars)</span>
+        <span className="chart-legend-item"><i data-sk-block="" className="legend-swatch legend-line" style={{ background: lineStroke }} /> Production transactions (line)</span>
       </div>
-      <ChartFrame height={300} empty={empty}>
+      <ChartFrame height={300} empty={empty} shape={{ kind: 'columns' }}>
         <ResponsiveContainer width="100%" height="100%">
           <ComposedChart data={data} margin={{ top: 12, right: 10, left: -14, bottom: 0 }}>
             <CartesianGrid stroke={GRID} vertical={false} />
@@ -295,7 +300,7 @@ export function SourceDonut({ entries, categories = KNOWN_SOURCES, colors = null
   return (
     <div className="[.dashboard-page_&]:grid [.dashboard-page_&]:grid-cols-[minmax(0,_1fr)_minmax(170px,_0.85fr)] [.dashboard-page_&]:gap-3 [.dashboard-page_&]:items-center [.dashboard-page_&]:p-[12px_16px_16px] max-[1121px]:later:[.dashboard-page_&]:grid-cols-[1fr]">
       <div className="[.dashboard-page_&]:relative [.dashboard-page_&]:min-w-0">
-        <ChartFrame height={224} empty={empty}>
+        <ChartFrame height={224} empty={empty} shape={{ kind: 'ring' }}>
           <ResponsiveContainer width="100%" height="100%">
             <PieChart>
               <SourceGradientDefs />
@@ -316,7 +321,7 @@ export function SourceDonut({ entries, categories = KNOWN_SOURCES, colors = null
       <ul className="donut-legend [.dashboard-page_&]:flex [.dashboard-page_&]:flex-col [.dashboard-page_&]:gap-[9px] [.dashboard-page_&]:m-0 [.dashboard-page_&]:p-0 [.dashboard-page_&]:[list-style:none] [.dashboard-page_&_li]:grid [.dashboard-page_&_li]:grid-cols-[10px_minmax(0,_1fr)_auto_auto] [.dashboard-page_&_li]:gap-[9px] [.dashboard-page_&_li]:items-center [.dashboard-page_&_li]:p-[8px_10px] [.dashboard-page_&_li]:border [.dashboard-page_&_li]:border-line [.dashboard-page_&_li]:rounded-[11px] [.dashboard-page_&_li]:[background:var(--surface-subtle)] [.dashboard-page_&_li]:text-text-secondary [.dashboard-page_&_li]:text-[9px] [.dashboard-page_&_li_strong]:text-text [.dashboard-page_&_li_strong]:text-[13px] [.dashboard-page_&_li_strong]:font-[800] [.dashboard-page_&_li_small]:min-w-[32px] [.dashboard-page_&_li_small]:text-muted [.dashboard-page_&_li_small]:text-[10px] [.dashboard-page_&_li_small]:font-[700] [.dashboard-page_&_li_small]:text-right [.dashboard-page_&_li.legend-normal_strong]:text-success-text later:[.dashboard-page_&_li.legend-low_strong]:text-[color:var(--warning-text)] later-2:[.dashboard-page_&_li.legend-critical_strong]:text-danger-text">
         {legend.map((entry) => (
           <li key={entry.name}>
-            <span className="[.dashboard-page_&]:w-[9px] [.dashboard-page_&]:h-[9px] [.dashboard-page_&]:rounded-[50%]" style={{ background: entry.swatch }} />
+            <span data-sk-block="" className="[.dashboard-page_&]:w-[9px] [.dashboard-page_&]:h-[9px] [.dashboard-page_&]:rounded-[50%]" style={{ background: entry.swatch }} />
             <span className="[.dashboard-page_.donut-legend_&]:whitespace-nowrap [.dashboard-page_.donut-legend_&]:overflow-hidden [.dashboard-page_.donut-legend_&]:text-ellipsis [.dashboard-page_.donut-legend_&]:uppercase [.dashboard-page_.donut-legend_&]:text-[11px] [.dashboard-page_.donut-legend_&]:font-[700] [.dashboard-page_.donut-legend_&]:tracking-[0.03em]">{titleCase(entry.name)}</span>
             <strong><CountUp value={entry.value} /></strong>
             <small>{percentOf(entry.value)}%</small>
@@ -370,7 +375,7 @@ export function AcquisitionBars({ rows }) {
 
   return (
     <div className="chart-surface">
-      <ChartFrame height={260} empty={empty}>
+      <ChartFrame height={260} empty={empty} shape={{ kind: 'bars', count: data.length }}>
         <ResponsiveContainer width="100%" height="100%">
           <BarChart data={data} layout="vertical" margin={{ top: 8, right: 56, left: 8, bottom: 4 }} barCategoryGap={14}>
             <SourceGradientDefs />
@@ -408,6 +413,7 @@ const FUNNEL_STAGES = [
 ];
 
 export function ApplicantFunnel({ funnel }) {
+  const waiting = useSkeleton();
   const [funnelRef, inView] = useInView();
   const counts = funnel || {};
   const reached = (from) => FUNNEL_FLOW.slice(from).reduce((sum, status) => sum + Number(counts[status] || 0), 0);
@@ -437,15 +443,17 @@ export function ApplicantFunnel({ funnel }) {
             return (
               <React.Fragment key={stage.key}>
                 {previous && (
-                  <div className={`[.dashboard-page_&]:flex [.dashboard-page_&]:items-center [.dashboard-page_&]:gap-[10px] [.dashboard-page_&]:m-[4px_0] [.dashboard-page_&]:p-[4px_13px] [.dashboard-page_&]:border [.dashboard-page_&]:border-dashed [.dashboard-page_&]:border-line [.dashboard-page_&]:rounded-[999px] [.dashboard-page_&]:text-muted [.dashboard-page_&]:text-[8.5px] [.dashboard-page_&]:font-[700] [.dashboard-page_&_small]:text-muted [.dashboard-page_&_small]:text-[8px] [.dashboard-page_&_small]:font-[500] [.dashboard-page_&.has-loss]:border-[color:color-mix(in_srgb,_var(--danger)_38%,_transparent)] [.dashboard-page_&.has-loss]:text-danger-text [.dashboard-page_&.has-loss]:[background:color-mix(in_srgb,_var(--danger)_7%,_transparent)] [.dashboard-page_&.has-loss_small]:text-[color:color-mix(in_srgb,_var(--danger-text)_78%,_var(--muted))] ${drop > 0 ? ' has-loss' : ''}`}>
+                  <div data-sk-block="" className={`[.dashboard-page_&]:flex [.dashboard-page_&]:items-center [.dashboard-page_&]:gap-[10px] [.dashboard-page_&]:m-[4px_0] [.dashboard-page_&]:p-[4px_13px] [.dashboard-page_&]:border [.dashboard-page_&]:border-dashed [.dashboard-page_&]:border-line [.dashboard-page_&]:rounded-[999px] [.dashboard-page_&]:text-muted [.dashboard-page_&]:text-[8.5px] [.dashboard-page_&]:font-[700] [.dashboard-page_&_small]:text-muted [.dashboard-page_&_small]:text-[8px] [.dashboard-page_&_small]:font-[500] [.dashboard-page_&.has-loss]:border-[color:color-mix(in_srgb,_var(--danger)_38%,_transparent)] [.dashboard-page_&.has-loss]:text-danger-text [.dashboard-page_&.has-loss]:[background:color-mix(in_srgb,_var(--danger)_7%,_transparent)] [.dashboard-page_&.has-loss_small]:text-[color:color-mix(in_srgb,_var(--danger-text)_78%,_var(--muted))] ${drop > 0 ? ' has-loss' : ''}`}>
                     <span>↓ {formatNumber(drop, 1)}% drop-off</span>
                     <small>{formatNumber(lost)} did not continue</small>
                   </div>
                 )}
+                {waiting ? <i data-sk-skip="" className="sk-fill min-w-[215px] min-h-[56px] rounded-none!" style={{ width: `${share}%`, clipPath: 'polygon(3% 0, 97% 0, 100% 100%, 0 100%)' }} /> : (
                 <div className="[.dashboard-page_&]:min-w-[215px] [.dashboard-page_&]:min-h-[56px] [.dashboard-page_&]:flex [.dashboard-page_&]:items-center [.dashboard-page_&]:justify-between [.dashboard-page_&]:gap-[18px] [.dashboard-page_&]:p-[0_clamp(18px,_4vw,_42px)] [.dashboard-page_&]:[clip-path:polygon(3%_0,_97%_0,_100%_100%,_0_100%)] [.dashboard-page_&]:[background:linear-gradient(_135deg,_color-mix(in_srgb,_var(--accent)_88%,_#05070d),_color-mix(in_srgb,_var(--accent-2)_88%,_#05070d)_)] [.dashboard-page_&]:[filter:hue-rotate(calc(var(--funnel-step,_0)_*_24deg))] [.dashboard-page_&]:[box-shadow:0_14px_30px_color-mix(in_srgb,_var(--accent)_18%,_transparent)] later:[.dashboard-page_&_strong]:text-[#fff] later-4:[.dashboard-page_&_strong]:text-[clamp(16px,_1.7vw,_21px)] later-2:[.dashboard-page_&_strong]:tracking-[-0.03em] max-[681px]:later:[.dashboard-page_&]:min-w-[160px] max-[681px]:later:[.dashboard-page_&]:p-[0_16px]" style={{ width: `${inView ? share : 0}%`, transition: 'width 1100ms cubic-bezier(0.22, 1, 0.36, 1)', '--funnel-step': index }}>
                   <span className="[.dashboard-page_&]:text-[rgba(255,_255,_255,_0.9)] [.dashboard-page_&]:text-[10px] [.dashboard-page_&]:font-[780] [.dashboard-page_&]:tracking-[0.06em] [.dashboard-page_&]:uppercase [.dashboard-page_&]:whitespace-nowrap">{stage.label}</span>
                   <strong><CountUp value={stage.value} start={inView} /></strong>
                 </div>
+                )}
               </React.Fragment>
             );
           })}
@@ -475,7 +483,7 @@ export function InventoryDonut({ status }) {
   return (
     <div className="[.dashboard-page_&]:grid [.dashboard-page_&]:grid-cols-[minmax(0,_1fr)_minmax(170px,_0.85fr)] [.dashboard-page_&]:gap-3 [.dashboard-page_&]:items-center [.dashboard-page_&]:p-[12px_16px_16px] max-[1121px]:later:[.dashboard-page_&]:grid-cols-[1fr]">
       <div className="[.dashboard-page_&]:relative [.dashboard-page_&]:min-w-0">
-        <ChartFrame height={224} empty={empty}>
+        <ChartFrame height={224} empty={empty} shape={{ kind: 'ring' }}>
           <ResponsiveContainer width="100%" height="100%">
             <PieChart>
               <Pie data={data} dataKey="value" nameKey="name" innerRadius="62%" outerRadius="90%" paddingAngle={3} stroke="none">
@@ -497,7 +505,7 @@ export function InventoryDonut({ status }) {
           <li className="muted-note text-muted text-[8px] leading-[1.6]">No inventory records in this view.</li>
         ) : data.map((entry) => (
           <li key={entry.key} className={`legend-${entry.key}`}>
-            <span className="[.dashboard-page_&]:w-[9px] [.dashboard-page_&]:h-[9px] [.dashboard-page_&]:rounded-[50%]" style={{ background: entry.color }} />
+            <span data-sk-block="" className="[.dashboard-page_&]:w-[9px] [.dashboard-page_&]:h-[9px] [.dashboard-page_&]:rounded-[50%]" style={{ background: entry.color }} />
             <span className="[.dashboard-page_.donut-legend_&]:whitespace-nowrap [.dashboard-page_.donut-legend_&]:overflow-hidden [.dashboard-page_.donut-legend_&]:text-ellipsis">{entry.name}</span>
             <strong><CountUp value={entry.value} /></strong>
           </li>
@@ -528,7 +536,7 @@ export function TopBranchesBars({ rows, metric }) {
 
   return (
     <div className="chart-surface">
-      <ChartFrame height={height} empty={empty}>
+      <ChartFrame height={height} empty={empty} shape={{ kind: 'bars', count: data.length || 5, label: 190 }}>
         <ResponsiveContainer width="100%" height="100%">
           <BarChart data={data} layout="vertical" margin={{ top: 8, right: 64, left: 8, bottom: 4 }} barCategoryGap={18}>
             <CartesianGrid horizontal={false} stroke={GRID} />
@@ -563,7 +571,7 @@ export function StageBarChart({ stages }) {
 
   return (
     <div className="chart-surface">
-      <ChartFrame height={260} empty={empty}>
+      <ChartFrame height={260} empty={empty} shape={{ kind: 'columns' }}>
         <ResponsiveContainer width="100%" height="100%">
           <BarChart data={data} margin={{ top: 14, right: 10, left: -18, bottom: 0 }}>
             <CartesianGrid stroke={GRID} vertical={false} />
@@ -602,10 +610,10 @@ export function FulfillmentTrend({ rows }) {
   return (
     <div className="chart-surface">
       <div className="chart-legend [.dashboard-page_&]:flex [.dashboard-page_&]:flex-wrap [.dashboard-page_&]:gap-[15px] [.dashboard-page_&]:p-[12px_16px_0]">
-        <span className="chart-legend-item"><i className="legend-swatch legend-line [.dashboard-page_&.legend-line]:[background:#6687ff]" /> Submitted</span>
-        <span className="chart-legend-item"><i className="legend-swatch legend-line [.dashboard-page_&.legend-line]:[background:#32c997]" /> Completed</span>
+        <span className="chart-legend-item"><i data-sk-block="" className="legend-swatch legend-line [.dashboard-page_&.legend-line]:[background:#6687ff]" /> Submitted</span>
+        <span className="chart-legend-item"><i data-sk-block="" className="legend-swatch legend-line [.dashboard-page_&.legend-line]:[background:#32c997]" /> Completed</span>
       </div>
-      <ChartFrame height={260} empty={empty}>
+      <ChartFrame height={260} empty={empty} shape={{ kind: 'lines' }}>
         <ResponsiveContainer width="100%" height="100%">
           <LineChart data={data} margin={{ top: 12, right: 12, left: -18, bottom: 0 }}>
             <CartesianGrid stroke={GRID} vertical={false} />
@@ -798,10 +806,18 @@ export function StageChevronChart({ stages = [], avgCycleTime }) {
   );
 }
 
+/** The shape of the tracker's first loading view. */
+const SAMPLE_TRACKER = {
+  kpis: Object.fromEntries(TRACKER_CARDS.map((card) => [card.key, { value: 100, meta: 'Latest: FT-20260101-XXXXXX' }])),
+  avg_cycle_time: 3.6,
+  rows: Array.from({ length: 12 }, (_, i) => ({ id: `FT-20260101-XXXX${i}`, branch: 'GoDo Quezon City, Teachers Village East', category: i % 3 === 1 ? 'Coffee Beans / Coffee Base, Packaging' : 'Packaging', stage: 'Discrepancy review', queue_days: 1.3, last_update: 'Jan 01, 09:00', cycle_days: 1.3 })),
+};
+
 export function SupplyStageTracker({ data, loading, error }) {
   // Table paging state is declared before the early returns; the page is clamped below, so no reset effect is needed.
   const [page, setPage] = useState(0);
-  if (loading) return <LoadingState label="Loading supply pipeline…" />;
+  const Shape = loading ? SkeletonView : React.Fragment;
+  if (loading) data ??= SAMPLE_TRACKER;
   if (error) return <Notice type="error" inline>{error}</Notice>;
 
   const stages = data?.stages || [];
@@ -820,7 +836,8 @@ export function SupplyStageTracker({ data, loading, error }) {
   })();
 
   return (
-    <>
+    <Shape {...(loading ? { label: 'Loading supply pipeline' } : {})}>
+      <div data-sk-content="">
       <div className="stage-metric-grid">
         {TRACKER_CARDS.map((card) => {
           const payload = kpis[card.key] || {};
@@ -920,6 +937,7 @@ export function SupplyStageTracker({ data, loading, error }) {
         </>
       )}
     </section>
-    </>
+      </div>
+    </Shape>
   );
 }

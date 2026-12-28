@@ -17,6 +17,8 @@ import { api, firstValidationMessage } from '../../lib/api';
 import { supplyStatusLabel } from '../../lib/supplyStatus';
 import useRemote from '../../lib/useRemote';
 import SchedulePicker from './SchedulePicker';
+import { SkeletonShape } from '../SkeletonView';
+import { SUPPLY_REQUEST } from '../../lib/skeletonSamples';
 
 const NOTE_LIMIT = 255;
 const NOTE_WARN_AT = 220;
@@ -109,14 +111,15 @@ export default function MarkDeliveredModal({ requestId, onClose, onDelivered }) 
     return response.data;
   }, [requestId]);
 
-  const request = remote.data;
+  const waiting = !remote.data && !remote.error;
+  const request = remote.data ?? (waiting ? SUPPLY_REQUEST : null);
   const delivery = request?.delivery;
-  // The POD cannot land on the dispatch day: the truck needs at least one night on the road.
+  // The POD cannot land on the dispatch day: the nearest branch is 2 days on the road.
   const dispatchAt = delivery?.dispatched_at || delivery?.departed_at || '';
-  const earliestDay = dispatchAt ? addDays(manilaDay(dispatchAt), 1) : '';
+  const earliestDay = dispatchAt ? addDays(manilaDay(dispatchAt), 2) : '';
   const pickedDay = deliveredAt ? manilaDay(deliveredAt) : '';
   const timeError = earliestDay && pickedDay && pickedDay < earliestDay
-    ? `Choose ${dayText(earliestDay)} or later: a day after the dispatch.`
+    ? `Choose ${dayText(earliestDay)} or later: 2 days after the dispatch.`
     : '';
   const nowAllowed = !earliestDay || manilaDay(new Date()) >= earliestDay;
   // Until the field is touched, the default follows the earliest allowed day (the request loads a moment later).
@@ -130,7 +133,7 @@ export default function MarkDeliveredModal({ requestId, onClose, onDelivered }) 
     !file && 'POD photo or slip',
     receivedBy.trim().length < 2 && 'who received it',
     !shownDeliveredAt && 'the delivery date and time',
-    Boolean(timeError) && 'a day after the dispatch',
+    Boolean(timeError) && '2 days after the dispatch',
   ].filter(Boolean);
   const missingText = `Still needed: ${missing.join(', ')}.`;
 
@@ -268,7 +271,7 @@ export default function MarkDeliveredModal({ requestId, onClose, onDelivered }) 
     }
   };
 
-  const saveEnabled = complete && !saving && !saved;
+  const saveEnabled = !waiting && complete && !saving && !saved;
 
   return createPortal(
     <div
@@ -318,15 +321,8 @@ export default function MarkDeliveredModal({ requestId, onClose, onDelivered }) 
             </div>
           )}
 
-          {!request && !remote.error && (
-            <div className="flex items-center gap-[10px] p-[12px_2px] text-muted text-[12.5px]" role="status" aria-live="polite">
-              <span className="spinner inline-block h-[16px] w-[16px] rounded-[50%] border-[2px] border-[color:color-mix(in_srgb,_var(--muted)_25%,_transparent)] border-t-accent [animation:spin_.8s_linear_infinite]" aria-hidden="true" />
-              Loading request…
-            </div>
-          )}
-
           {request && (
-            <>
+            <SkeletonShape when={waiting} label="Loading the request" className="grid gap-[13px]">
               <div className={`grid grid-cols-[1fr_1.4fr_auto] items-center gap-x-[14px] gap-y-[8px] p-[10px_12px] border border-line rounded-[9px] ${SURFACE} max-[520px]:grid-cols-1`}>
                 <div className="min-w-0">
                   <div className="text-muted text-[10px] font-[720] uppercase tracking-[.09em]">Request ID</div>
@@ -483,7 +479,7 @@ export default function MarkDeliveredModal({ requestId, onClose, onDelivered }) 
                       type="button"
                       onClick={() => { setTimeTouched(true); setDeliveredAt(nowLocal()); }}
                       disabled={saving || saved || !nowAllowed}
-                      title={nowAllowed ? undefined : `The delivery is at least a day after dispatch${earliestDay ? ` (${dayText(earliestDay)})` : ''}.`}
+                      title={nowAllowed ? undefined : `The delivery is at least 2 days after dispatch${earliestDay ? ` (${dayText(earliestDay)})` : ''}.`}
                       className="inline-flex flex-none items-center gap-[4px] p-0 border-0 text-accent-text text-[11px] font-[650] cursor-pointer [background:transparent] underline underline-offset-2 [transition:color_.12s_ease] hover:text-text focus-visible:[outline:2px_solid_var(--accent)] focus-visible:[outline-offset:2px] disabled:opacity-[.5] disabled:cursor-not-allowed"
                     >
                       <FaClock aria-hidden="true" /> Use current time
@@ -525,7 +521,7 @@ export default function MarkDeliveredModal({ requestId, onClose, onDelivered }) 
                   <span>{error}</span>
                 </div>
               )}
-            </>
+            </SkeletonShape>
           )}
         </div>
 

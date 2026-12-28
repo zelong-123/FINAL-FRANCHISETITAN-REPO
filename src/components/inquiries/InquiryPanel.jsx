@@ -7,7 +7,8 @@ import { createPortal } from 'react-dom';
 import { FaPaperPlane, FaXmark } from 'react-icons/fa6';
 import { api, firstValidationMessage } from '../../lib/api';
 import { Modal, Notice } from '../ApiUi';
-import { fmtDateTime, usePanelInView } from '../redesign/ui';
+import { publicBarangays, publicLocations } from '../../lib/publicApi';
+import { PsgcAddress, fmtDateTime, usePanelInView } from '../redesign/ui';
 import { CopyButton } from '../redesign/controls';
 import ContactLog, { CHANNEL_LABEL, INQUIRY_OUTCOMES, OUTCOME_LABEL, OUTCOME_TONE } from '../redesign/ContactLog';
 import { STATUS, brandLabel, locationLabel, sourceLabel } from './constants';
@@ -47,7 +48,7 @@ function PanelBody({ row, role, onDone, onEndorsed, onClose }) {
   const facts = [
     ['Source', `${sourceLabel(row.source)}${row.submitted_via === 'form' ? ', through the inquiry form' : ''}`],
     ['Received', fmtDateTime(row.created_at)],
-    ['Lives in', row.current_city], ['Budget', row.budget_range],
+    ['Budget', row.budget_range],
   ].filter(([, v]) => v);
 
   return (
@@ -67,6 +68,7 @@ function PanelBody({ row, role, onDone, onEndorsed, onClose }) {
         <div className="flex flex-col gap-[2px] text-[13px]">
           {row.phone ? <span className="inline-flex items-center gap-1"><a href={`tel:${row.phone.replace(/[^\d+]/g, '')}`} className="ui-focus text-text hover:text-primary-text tabular-nums">{row.phone}</a>{row.viber_number && <span className="text-muted">· Viber</span>}<CopyButton value={row.phone} label="phone" /></span> : <span className="text-muted">No phone</span>}
           <EmailLine row={row} canEdit={['marketing', 'admin'].includes(role) && ['new', 'endorsed'].includes(row.status) && !row.archived_at} onDone={onDone} />
+          <ResidenceLine row={row} canEdit={['marketing', 'admin'].includes(role) && !row.archived_at} onDone={onDone} />
         </div>
       </header>
 
@@ -180,6 +182,36 @@ function EmailLine({ row, canEdit, onDone }) {
         </span>
       )}
       {error && <span role="alert" className="tone-rose tone-text text-[12.5px]">{error}</span>}
+    </span>
+  );
+}
+
+/** Where the person lives now; Marketing and Admin can add or correct it. */
+function ResidenceLine({ row, canEdit, onDone }) {
+  const [draft, setDraft] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const loc = row.residence_location;
+  const text = loc?.city ? `${loc.city}, ${loc.province}` : row.current_city;
+  const save = async (e) => {
+    e.preventDefault();
+    setBusy(true); setError('');
+    try { const r = await api.put(`/inquiries/${row.id}/residence`, { residence: draft }); setDraft(null); onDone(r.message); } catch (err) { setError(firstValidationMessage(err)); } finally { setBusy(false); }
+  };
+  if (draft) {
+    return (
+      <form className="flex flex-col gap-[10px] mt-[6px]" onSubmit={save}>
+        <PsgcAddress cityOnly name="residence" value={draft} onChange={setDraft} loadReference={publicLocations} loadBarangays={publicBarangays} />
+        <span className="flex gap-2"><button type="submit" className="ui-btn ui-btn-primary ui-btn-sm" disabled={busy || !draft.city_code}>{busy ? 'Saving…' : 'Save'}</button>
+          <button type="button" className="ui-btn ui-btn-tertiary ui-btn-sm" onClick={() => { setDraft(null); setError(''); }}>Cancel</button></span>
+        {error && <span role="alert" className="tone-rose tone-text text-[12.5px]">{error}</span>}
+      </form>
+    );
+  }
+  return (
+    <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+      <span className="text-text-secondary">{text ? <>Lives in <span className="text-text">{text}</span></> : 'No current residence'}</span>
+      {canEdit && <button type="button" className="ui-focus bg-transparent border-0 p-0 text-[12.5px] font-semibold text-primary-text cursor-pointer hover:underline" onClick={() => setDraft({ province_code: loc?.province_code ?? null, city_code: loc?.city_code ?? null })}>{text ? 'Change' : 'Add residence'}</button>}
     </span>
   );
 }

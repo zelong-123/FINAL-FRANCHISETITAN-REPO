@@ -20,7 +20,7 @@ async function branchAccount(email: string, name: string, city: string) {
   const [applicant] = await q(`insert into applicants (full_name, status, user_id, preferred_brand_id, application_date) values ($1, 'active_franchisee', $2, $3, '2026-01-01') returning id`, [`${name} Owner`, user.id, brand.id]);
   const [franchisee] = await q(`insert into franchisees (applicant_id, user_id, business_name, franchise_status, approval_date) values ($1, $2, $3, 'active', '2026-01-01') returning id`, [applicant.id, user.id, name]);
   const [location] = await q(
-    `insert into franchise_locations (franchisee_id, brand_id, name, branch_code, type, address, city, contact_number, is_active) values ($1, $2, $3, $4, 'franchise', $5, $6, '09170000000', true) returning id`,
+    `insert into franchise_locations (franchisee_id, brand_id, name, branch_code, type, address, city, province, contact_number, is_active) values ($1, $2, $3, $4, 'franchise', $5, $6, 'Metro Manila (NCR)', '09170000000', true) returning id`,
     [franchisee.id, brand.id, name, `SC-${user.id}`, `${name} street`, city],
   );
   const res = await call('POST', '/auth/login', { body: { email, password: PASSWORD, portal: 'branch' } });
@@ -95,7 +95,7 @@ test('1. normal request, full stock, end to end', async () => {
   const beans = await product('Coffee beans', 'kg', 50);
   const sr = await create(A, [[beans, 10]]);
   assert.equal(sr.status, 'submitted');
-  assert.equal(sr.target_delivery_date, earliestTargetDate(manilaDate(), 2), 'defaults to the earliest date');
+  assert.equal(sr.target_delivery_date, earliestTargetDate(manilaDate(), 1, 2), 'defaults to the earliest date');
   assert.deepEqual(await notified('supply_request_submitted', sr.id), ['admin']);
   await act(admin, sr.id, 'start-review');
   const review = (await detail(admin, sr.id)).review_lines[0];
@@ -288,7 +288,7 @@ test('7. Logistics reports a shortage per item, back to Admin for a new decision
   assert.match((await act(logistics, sr.id, 'shortage', { reason: 'Wet boxes', items: [{ item_id: teaItem, actual_count: 7 }] }, 422)).errors['items.1.actual_count'][0], /actual count/, 'every item is counted');
   await act(logistics, sr.id, 'shortage', { reason: 'Three boxes were wet', items: [{ item_id: teaItem, actual_count: 7 }, { item_id: lidItem, actual_count: 20 }] });
   assert.deepEqual(await notified('supply_request_shortage', sr.id), ['admin']);
-  assert.equal(await stockOf(tea), 10, 'no silent inventory change');
+  assert.equal(await stockOf(tea), 10, 'the stock changes only with the decision of Admin');
   const pending = await detail(admin, sr.id);
   assert.deepEqual(pending.owners, ['admin']);
   assert.equal(pending.pending_shortage_report.items[0].actual_count, 7);
@@ -303,11 +303,19 @@ test('7. Logistics reports a shortage per item, back to Admin for a new decision
   await act(logistics, sr.id, 'prepare');
   const sent = await dispatch(sr.id);
   assert.deepEqual(sent.data.items.map((i: any) => Number(i.quantity_prepared)), [7, 20]);
-  assert.equal(await stockOf(tea), 3);
+  assert.equal(await stockOf(tea), 0, 'the three wet boxes left the stock with the decision');
 });
 
+/** A request taken to Preparing. */
+async function prepared(p: { id: number }) {
+  const sr = await create(A, [[p, 1]]);
+  for (const [who, step] of [[admin, 'start-review'], [admin, 'endorse'], [logistics, 'accept-schedule'], [logistics, 'prepare']]) await act(who, sr.id, step);
+  return sr;
+}
+
 test('8. dispatched Thursday, ETA Sunday: the branch confirms Sunday, the POD is encoded Monday with Sunday\'s time', async () => {
-  // The most recent Thursday at least a week back, so every time is in the past.
+  // The most recent Thursday at least a week back, so every time is in the past (dated back like the demo seed).
+  await q(`select set_config('franchisetitan.history_at', now()::text, false)`);
   let thursday = addDays(manilaDate(), -7);
   while (weekday(thursday) !== 4) thursday = addDays(thursday, -1);
   const sunday = addDays(thursday, 3);
@@ -318,7 +326,9 @@ test('8. dispatched Thursday, ETA Sunday: the branch confirms Sunday, the POD is
   await act(admin, sr.id, 'endorse');
   await act(logistics, sr.id, 'accept-schedule');
   await act(logistics, sr.id, 'prepare');
-  const sent = await dispatch(sr.id, { departed_at: at(thursday, 15), eta_at: at(sunday, 10) });
+  const sent = await dispatch(sr.id, { plate_number: 'THU 4444', driver_contact: '09184444444', departed_at: at(thursday, 15), eta_at: at(sunday, 10) });
+  await q(`select set_config('franchisetitan.history_at', '', false)`);
+  assert.match((await act(logistics, (await prepared(rice)).id, 'dispatch', { ...DRIVER, departed_at: at(thursday, 15), eta_at: at(sunday, 10) }, 422)).errors.departed_at[0], /more than 3 days ago/);
   assert.deepEqual(sent.data.warnings, ['The ETA is on a weekend. Branches can receive it, but Admin processes the papers on the next working day.']);
   assert.match((await detail(admin, sr.id)).overdue_reason, /POD/, 'past the ETA with no POD after one working day');
 
@@ -326,7 +336,7 @@ test('8. dispatched Thursday, ETA Sunday: the branch confirms Sunday, the POD is
   assert.equal(received.data.status, 'dispatched', 'received before the POD');
   assert.equal(await branchStock(A, rice), 12, 'credited at once');
   assert.match((await pod(sr.id, at(thursday, 14), 422)).errors.actual_delivered_at[0], /on or after the departure/);
-  assert.match((await pod(sr.id, at(thursday, 20), 422)).errors.actual_delivered_at[0], /at least a day after the dispatch date/, 'never the dispatch day itself');
+  assert.match((await pod(sr.id, at(thursday, 20), 422)).errors.actual_delivered_at[0], /at least 2 days after the dispatch date/, 'never the dispatch day itself');
   const done = await pod(sr.id, at(sunday, 11));
   assert.equal(done.data.status, 'completed');
   assert.equal(new Date(done.data.delivery.actual_delivered_at).toISOString(), at(sunday, 11));
@@ -359,8 +369,14 @@ test('9. damaged items: only the good quantity is credited, then discrepancy rev
   assert.equal((await call('GET', `/supply-requests/${sr.id}/documents/${photo.id}/download`, { token: admin })).status, 200);
   assert.ok(files.store.size > 0);
   const resolved = await act(admin, sr.id, 'discrepancy/resolve', { action: 'logistics_investigation', remarks: 'Check the packing of egg trays' });
-  assert.equal(resolved.data.status, 'completed_with_discrepancy');
-  assert.equal(resolved.data.discrepancy_action, 'logistics_investigation');
+  assert.equal(resolved.data.status, 'discrepancy_review', 'open until Logistics reports what it found');
+  assert.deepEqual(resolved.data.owners, ['logistics']);
+  assert.match((await act(admin, sr.id, 'discrepancy/resolve', { action: 'accept_loss', remarks: 'Close it now' }, 422)).errors.action[0], /still investigating/);
+  await act(logistics, sr.id, 'discrepancy/findings', { findings: 'no' }, 422);
+  const found = await act(logistics, sr.id, 'discrepancy/findings', { findings: 'The trays were stacked too high' });
+  assert.deepEqual([found.data.status, found.data.owners], ['discrepancy_review', ['admin']]);
+  const closed = await act(admin, sr.id, 'discrepancy/resolve', { action: 'accept_loss', remarks: 'Packing was corrected' });
+  assert.equal(closed.data.status, 'completed_with_discrepancy');
   assert.deepEqual((await notified('supply_request_discrepancy_resolved', sr.id)).sort(), ['franchisee', 'logistics']);
 });
 
@@ -475,3 +491,79 @@ test('list: tabs, KPIs, filters and sorts follow the role', async () => {
   assert.ok(branchList.data.every((r: any) => r.location_id === A.id), 'a branch sees only its own');
   assert.ok(branchList.meta.tabs.needs_action >= 0);
 });
+
+test('complete details: contact, address and whole pieces; only a branch asks; Admin cannot', async () => {
+  const lids = await product('Dome lids', 'pcs', 100);
+  const ask = (extra: object, token = A.token) => post(token, '/supply-requests', { location_id: A.id, delivery_address: 'Branch street 12', items: [{ product_id: lids.id, quantity_requested: 5 }], ...extra });
+  assert.match((await ask({ contact_number: 'abc' })).json.errors.contact_number[0], /valid mobile/);
+  assert.match((await ask({ delivery_address: 'x' })).json.errors.delivery_address[0], /complete delivery address/);
+  assert.match((await ask({ items: [{ product_id: lids.id, quantity_requested: 1.37 }] })).json.errors['items.0.quantity_requested'][0], /whole number/);
+  assert.equal((await ask({ contact_number: '(02) 8645 9048' })).status, 201);
+  assert.equal((await ask({}, admin)).status, 403);
+});
+
+test('travel days by location: the target, the schedule and the ETA follow the zone of the branch', async () => {
+  const [far] = await q(`insert into franchise_locations (brand_id, name, type, address, city, province, is_active) values ($1, 'Far Branch', 'franchise', 'Rizal Street', 'Davao City', 'Davao del Sur', true) returning id`, [brand.id]);
+  const zones = async () => (await q(`select l.name, supply_travel_days(l.id) as days from franchise_locations l where l.id = any($1::bigint[]) order by l.id`, [`{${A.id},${far.id}}`])).map((r) => Number(r.days));
+  assert.deepEqual(await zones(), [2, 10]);
+  assert.deepEqual((await q(`select p.name, z.days from psgc_provinces p join supply_travel_provinces t on t.province_code = p.code join supply_travel_zones z on z.key = t.zone_key where p.name in ('Bulacan', 'Albay', 'Cebu', 'Palawan', 'Bukidnon') order by 2, 1`)).map((r) => [r.name, r.days]),
+    [['Bulacan', 3], ['Albay', 5], ['Cebu', 7], ['Palawan', 7], ['Bukidnon', 10]]);
+  await q(`delete from franchise_locations where id = $1`, [far.id]);
+  const settings = (await call('GET', '/supply-settings', { token: admin })).json.data;
+  assert.equal(settings.zones.length, 5);
+  assert.equal(settings.provinces.length, 84);
+  const save = (body: object, token = admin) => call('PUT', '/supply-settings', { token, body: { supply_lead_time_working_days: 1, bulk_threshold_percent: 50, ...body } });
+  assert.match((await save({ zones: [{ key: 'metro', days: 1 }] })).json.errors['zones.0.days'][0], /from 2 to 30/);
+  assert.equal((await save({ zones: [{ key: 'metro', days: 4 }] })).status, 200);
+  const own = (await call('GET', '/supply-settings', { token: A.token })).json.data;
+  assert.deepEqual([own.travel_days, own.earliest_normal], [4, earliestTargetDate(manilaDate(), 1, 4)]);
+  const salt = await product('Sea salt', 'kg', 100);
+  const sr = await create(A, [[salt, 5]]);
+  await act(admin, sr.id, 'start-review');
+  await act(admin, sr.id, 'endorse');
+  // The date can no longer be met: Logistics asks for a new one instead of accepting it.
+  await q(`update supply_requests set target_delivery_date = $2 where id = $1`, [sr.id, later(1)]);
+  assert.match((await act(logistics, sr.id, 'accept-schedule', {}, 422)).errors.status[0], /can no longer be met.*Request a new date/);
+  assert.equal((await detail(logistics, sr.id)).date_missed, true);
+  assert.match((await act(logistics, sr.id, 'date-change', { proposed_date: later(2), reason: 'Truck in repair' }, 422)).errors.proposed_date[0], /4 days on the road/);
+  await act(logistics, sr.id, 'date-change', { proposed_date: later(9), reason: 'Truck in repair' });
+  await act(admin, sr.id, 'date-change/decide', { approve: true });
+  await act(logistics, sr.id, 'prepare');
+  assert.match((await act(logistics, sr.id, 'dispatch', { ...DRIVER, departed_at: minutesAgo(5), eta_at: `${later(3)}T09:00:00+08:00` }, 422)).errors.eta_at[0], /at least 4 days/);
+  // Later than the confirmed date: a reason, and Admin and the branch are told.
+  const late = { ...DRIVER, plate_number: 'LTE 1234', driver_contact: '09189990000', departed_at: minutesAgo(5), eta_at: `${later(11)}T09:00:00+08:00` };
+  assert.match((await act(logistics, sr.id, 'dispatch', late, 422)).errors.late_reason[0], /later than the confirmed date/);
+  const sent = await act(logistics, sr.id, 'dispatch', { ...late, late_reason: 'Typhoon on the route' });
+  assert.equal(sent.data.delivery.late_reason, 'Typhoon on the route');
+  assert.deepEqual(await notified('supply_request_late', sr.id), ['admin']);
+  // The same vehicle cannot leave again on another day while it is on the road.
+  await q(`update deliveries set departed_at = now() - interval '2 days' where supply_request_id = $1`, [sr.id]);
+  const other = await prepared(salt);
+  assert.match((await act(logistics, other.id, 'dispatch', { ...late, eta_at: `${later(5)}T09:00:00+08:00` }, 422)).errors.plate_number[0], /still on the road/);
+  await save({ zones: [{ key: 'metro', days: 2 }] });
+});
+
+test('restocked: Admin is told once that a request on hold can resume; performance rates', async () => {
+  const straws = await product('Paper straws', 'pack', 2);
+  const sr = await create(A, [[straws, 6]]);
+  await act(admin, sr.id, 'start-review');
+  await act(admin, sr.id, 'fulfillment', { type: 'hold', reason: 'Waiting for the supplier', items: [{ item_id: sr.items[0].id, restock_date: later(4) }] });
+  const run = () => post(admin, '/supply-requests/alerts/run');
+  await run();
+  assert.deepEqual(await notified('supply_request_restocked', sr.id), []);
+  await addStock(straws, 10);
+  await run();
+  await run();
+  assert.deepEqual(await notified('supply_request_restocked', sr.id), ['admin']);
+  assert.equal((await detail(admin, sr.id)).restock_ready, true);
+  const p = (await call('GET', '/supply-requests/stats', { token: admin })).json.data.performance;
+  assert.ok(p.delivered >= 1 && p.on_time <= p.delivered && p.on_time_rate >= 0 && p.on_time_rate <= 100 && p.submitted >= p.returned, JSON.stringify(p));
+  const board = (await call('GET', '/supply-requests/pipeline', { token: admin })).json.data.performance;
+  assert.ok(board.delivered >= p.delivered && board.submitted >= p.submitted, 'the dashboard counts the chosen dates (here: all)');
+  // The blue number on the nav is the "Needs my action" tab.
+  for (const token of [admin, logistics]) {
+    const tab = (await call('GET', '/supply-requests', { token })).json.meta.tabs.needs_action;
+    assert.equal((await call('GET', '/pipeline/nav-counts?fresh=1', { token })).json.data.supply, tab);
+  }
+});
+

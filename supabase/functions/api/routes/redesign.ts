@@ -18,13 +18,14 @@ import { followUpSettings } from '../services/followUp.ts';
 import { readLocation, formatLocation, branchNameFromSite } from '../services/psgc.ts';
 import { inviteAccount, inviteDelivery } from '../services/accounts.ts';
 import {
-  checklist, enterStage, assertNotInReview, isLateLog, latestActivity, latestSigned, loiOutdated, preload, REVIEWED_STAGES, sessionActions, sessionStatus, reviewFiles, reviewStage, SITE_PHOTOS, SITE_TYPES, siteState, STAGE_INFO, STAGES,
-  stageOf, submissionOf, submitStage, unopened, waitingOn, type Preload, type Stage,
+  checklist, enterStage, assertNotInReview, isLateLog, latestActivity, latestSigned, loiOutdated, preload, REVIEWED_STAGES, sessionActions, sessionStatus, reviewStage, SITE_PHOTOS, SITE_TYPES, siteState, STAGE_INFO, STAGES,
+  stageOf, submissionOf, submitStage, reviewList, waitingOn, type Preload, type Stage,
 } from '../services/redesign/stages.ts';
 import { logEvent } from '../services/applicantStage.ts';
 import { CLEARANCE_STAGES, clearanceOf, clearanceProofs, decideClearance, saveClearance } from '../services/redesign/clearance.ts';
 import { checkSignature, KIND_LABEL, preview, storeSigned } from '../services/redesign/documents.ts';
 import { maskEmail, newToken, sendEmail } from '../services/redesign/mailer.ts';
+import { supplyNeedsAction } from './supply.ts';
 
 export const redesignRoutes = new Hono<AppEnv>();
 const staff = role('admin', 'sales');
@@ -142,7 +143,8 @@ redesignRoutes.get('/pipeline/applicants/:applicant', staff, async (c) => {
   }
   const signed = await db.query(
     `select id, kind, version, signer_name, signed_at, method, reference, otp_contact, signer_device, document_id, (select k.signed_at from agreement_countersigns k where k.signed_document_id = d.id) as countersigned_at,
-       exists (select 1 from signed_document_views v where v.signed_document_id = d.id and v.user_id = $2) as opened_by_me
+       (exists (select 1 from signed_document_views v where v.signed_document_id = d.id and v.user_id = $2)
+         or exists (select 1 from activity_document_views w where w.document_id = d.document_id and w.user_id = $2)) as opened_by_me -- a paper copy is opened as a file
      from signed_documents d where applicant_id = $1 order by kind, version desc`, [a.id, c.get('user').id],
   );
   const site = await siteState(db, a);
@@ -169,7 +171,7 @@ redesignRoutes.get('/pipeline/applicants/:applicant', staff, async (c) => {
      from follow_ups f where followable_type = 'inquiry' and followable_id = $1 order by contacted_at`, [inquiry.id]) : [];
   const [franchisee] = await db.query(`select id, invite_sent_at, invite_accepted_at from franchisees where applicant_id = $1 limit 1`, [a.id]);
   const [branch] = await db.query(`select id, name, address, branch_code from franchise_locations where applicant_id = $1 order by id limit 1`, [a.id]);
-  const files = REVIEWED_STAGES.includes(current) ? await reviewFiles(db, a, current) : { documents: [], signed: [] };
+  const files = REVIEWED_STAGES.includes(current) ? await reviewList(db, a, current, Number(c.get('user').id)) : [];
   return ok(c, {
     ...sum,
     applicant: {
@@ -185,7 +187,7 @@ redesignRoutes.get('/pipeline/applicants/:applicant', staff, async (c) => {
     links, application: form ? { data: form.data, submitted_at: form.submitted_at, updated_at: form.updated_at } : null, valid_id: validId ?? null,
     follow_ups: followUps, history, franchisee: franchisee ?? null, branch: branch ?? null,
     branch_preview: { name: branchNameFromSite(a.brand_name, a.site?.location), address: site.text },
-    review: { files: files.documents.length + files.signed.length, unopened: roleName(c) === 'admin' ? await unopened(db, a, current, Number(c.get('user').id)) : null },
+    review: { files, unopened: roleName(c) === 'admin' ? files.filter((f) => !f.opened).length : null },
   });
 });
 
@@ -483,7 +485,9 @@ async function sessionRows(c: Context<AppEnv>, completed: { from: string; to: st
   let when = `and (s.starts_at > now() - interval '21 days' or (s.status in ('pending', 'confirmed') and s.starts_at < now()))`;
   if (completed) {
     params.push(completed.from, completed.to);
-    when = `and s.status = 'completed' and s.review_status = 'approved'
+    when = `and s.status = 'completed' and (s.review_status = 'approved'
+        or (s.activity_type = 'orientation' and a.stage in ('application', 'loi_site', 'payment', 'training', 'activation', 'active'))
+        or (s.activity_type = 'training' and a.stage in ('activation', 'active')))
       and (s.starts_at at time zone 'Asia/Manila')::date between $${params.length - 1}::date and $${params.length}::date`;
   }
   const rows = await db.query(
@@ -491,6 +495,10 @@ async function sessionRows(c: Context<AppEnv>, completed: { from: string; to: st
        (select jsonb_build_object('start_at', n.requested_start_at, 'end_at', n.requested_end_at, 'message', n.request_message, 'hold_until', n.hold_expires_at, 'joins', n.requested_session_id is not null)
           from schedule_notices n where n.activity_schedule_id = s.id and n.request_state = 'requested' order by n.id desc limit 1) as request,
        (select count(*)::int from activity_schedules x where x.applicant_id = s.applicant_id and x.activity_type = s.activity_type and x.status = 'no_show') as missed,
+       (select jsonb_build_object('start_at', k.start_at, 'end_at', k.end_at, 'source', k.source, 'agreed_via', k.agreed_via, 'message', k.message)
+          from schedule_changes k where k.activity_schedule_id = s.id and k.state = 'waiting' limit 1) as change,
+       s.agreed_via, s.reject_reason, (select full_name from users u where u.id = s.scheduled_by_user_id) as set_by,
+       (select k.decline_reason from schedule_changes k where k.activity_schedule_id = s.id and k.state = 'declined' and k.decided_at = s.news_at limit 1) as kept_reason,
        case when s.news_at is not null and s.news_by_user_id is distinct from $1::bigint
          and not exists (select 1 from activity_schedule_views v where v.activity_schedule_id = s.id and v.user_id = $1::bigint and v.seen_at >= s.news_at) then s.news_kind end as news,
        s.completed_at, a.full_name, a.applicant_code, a.stage, a.preferred_brand_id,
@@ -498,13 +506,15 @@ async function sessionRows(c: Context<AppEnv>, completed: { from: string; to: st
        (select name from brands b where b.id = coalesce(s.selected_brand_id, a.preferred_brand_id)) as brand,
        (select full_name from users u where u.id = coalesce(s.assigned_to_user_id, a.assigned_sales_user_id)) as handler
      from activity_schedules s join applicants a on a.id = s.applicant_id
-     where s.activity_type in ('orientation', 'training') and s.status <> 'cancelled' and s.approval_status <> 'rejected'
+     where s.activity_type in ('orientation', 'training') and s.status <> 'cancelled'
+       and (s.approval_status <> 'rejected' or (s.reject_reason is not null and s.approved_at > now() - interval '14 days'
+         and not exists (select 1 from activity_schedules x where x.applicant_id = s.applicant_id and x.activity_type = s.activity_type and x.id > s.id)))
        and a.archived_at is null and coalesce(a.status, '') <> 'rejected' ${mine}
        ${when}
      order by s.starts_at ${completed ? 'desc' : ''}, s.id`, params,
   );
   // News matters while the session is still ahead; the request of an applicant is for its Sales user.
-  const newsOf = (r: Row, status: string) => (['Scheduled', 'Awaiting approval'].includes(status) && (r.news !== 'request' || roleName(c) === 'sales') ? r.news : null);
+  const newsOf = (r: Row, status: string) => (['Scheduled', 'Awaiting approval', 'Not approved'].includes(status) && (r.news !== 'request' || roleName(c) === 'sales') ? r.news : null);
   const out = rows.map((r) => ({ ...r, news: newsOf(r, SESSION_STATUS(r)), live_status: SESSION_STATUS(r), late_log: isLateLog(r), type_label: r.activity_type === 'orientation' ? 'Orientation & Tasting' : 'Crew training' }));
   return completed ? out : out.filter((r) => r.live_status !== 'Verified');
 }
@@ -532,7 +542,8 @@ redesignRoutes.get('/pipeline/sessions', staff, async (c) => {
     today: rows.filter((r) => dayOf(r.starts_at) === today).length,
     waiting_admin: rows.filter((r) => r.live_status === 'Waiting for Admin').length,
     requests: rows.filter((r) => r.request && r.live_status === 'Scheduled').length,
-    awaiting_approval: rows.filter((r) => r.live_status === 'Awaiting approval').length,
+    awaiting_approval: rows.filter((r) => r.live_status === 'Awaiting approval' || r.change).length,
+    not_approved: rows.filter((r) => r.live_status === 'Not approved').length,
     did_not_attend: rows.filter((r) => r.live_status === 'Did Not Attend' && Date.now() - new Date(r.starts_at).getTime() < 7 * 86_400_000).length,
   };
   return ok(c, { rows, counts, server_time: new Date().toISOString() });
@@ -556,11 +567,11 @@ redesignRoutes.get('/pipeline/sessions/summary', staff, async (c) => {
   return ok(c, { needs_log: rows.filter((r) => ['Needs log', 'Log overdue'].includes(r.live_status)).length });
 });
 
-/** The blue numbers on the Inquiries, Applicants and Activities nav items: work waiting on this user.
+/** The blue numbers on the Inquiries, Applicants, Activities and Supply requests nav items: work waiting on this user.
  * Polled every 30 s by every open tab, so one answer is reused for a few seconds per user. */
 const NAV_TTL_MS = 15_000;
 const navCache = new Map<string, { at: number; data: Row }>();
-redesignRoutes.get('/pipeline/nav-counts', role('admin', 'sales', 'marketing'), async (c) => {
+redesignRoutes.get('/pipeline/nav-counts', role('admin', 'sales', 'marketing', 'logistics'), async (c) => {
   const { db } = c.get('deps');
   const who = roleName(c);
   const me = c.get('user').id;
@@ -575,7 +586,8 @@ redesignRoutes.get('/pipeline/nav-counts', role('admin', 'sales', 'marketing'), 
     counts.inquiries = (await db.query(`select count(*)::int as n from franchise_inquiries i where i.archived_at is null and i.status = 'new'
       and (i.submitted_via = 'form' or i.encoded_by_user_id = $1)`, [me]))[0].n;
   }
-  if (who !== 'marketing') {
+  if (who === 'admin' || who === 'logistics') counts.supply = await supplyNeedsAction(c);
+  if (who === 'admin' || who === 'sales') {
     const params: unknown[] = [];
     let mine = '';
     if (who === 'sales') { params.push(me); mine = `and a.assigned_sales_user_id = $1`; }
@@ -583,8 +595,8 @@ redesignRoutes.get('/pipeline/nav-counts', role('admin', 'sales', 'marketing'), 
     const thresholds = await followUpSettings(db);
     const mine2 = who === 'admin' ? 'Admin' : 'Sales';
     counts.applicants = (await summaries(db, rows, thresholds)).filter((r) => r.waiting_on === mine2).length;
-    counts.activities = (await sessionRows(c)).filter((r) => ['Needs log', 'Log overdue'].includes(r.live_status) || (who === 'sales' && r.request && r.live_status === 'Scheduled')
-      || (who === 'admin' && ['Waiting for Admin', 'Awaiting approval'].includes(r.live_status))).length;
+    counts.activities = (await sessionRows(c)).filter((r) => ['Needs log', 'Log overdue'].includes(r.live_status) || (who === 'sales' && ((r.request && r.live_status === 'Scheduled') || r.live_status === 'Not approved'))
+      || (who === 'admin' && (['Waiting for Admin', 'Awaiting approval'].includes(r.live_status) || r.change))).length;
   }
   navCache.set(cacheKey, { at: Date.now(), data: counts });
   if (navCache.size > 500) navCache.delete(navCache.keys().next().value!);

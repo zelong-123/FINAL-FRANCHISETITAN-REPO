@@ -3,7 +3,7 @@
 // and sorts on the server, a row opens the drawer, and each action opens its own modal.
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { FaGear, FaPlus, FaXmark } from 'react-icons/fa6';
+import { FaGear, FaXmark } from 'react-icons/fa6';
 import {
   MdOutlineAccessTime, MdOutlineAssignment, MdOutlineCalendarMonth, MdOutlineCheckCircleOutline, MdOutlineFactCheck, MdOutlineFindInPage, MdOutlineGridView,
   MdOutlineInventory2, MdOutlineLocalShipping, MdOutlineLock, MdOutlineManageSearch, MdOutlinePauseCircleOutline, MdOutlinePlayCircleOutline, MdOutlineWarningAmber,
@@ -12,7 +12,8 @@ import { api, firstValidationMessage } from '../lib/api';
 import useRemote from '../lib/useRemote';
 import { setHeaderCrumb } from '../lib/headerCrumbs';
 import { formatDate, formatNumber } from '../lib/format';
-import { EmptyState, Field, LoadingState, Modal, Notice, Pagination } from '../components/ApiUi';
+import { EmptyState, Notice, Pagination } from '../components/ApiUi';
+import SkeletonView from '../components/SkeletonView';
 import BranchCombobox from '../components/BranchCombobox';
 import DatePickerField from '../components/DatePickerField';
 import { rowActionLabel } from '../lib/supplyActions';
@@ -21,11 +22,11 @@ import SupplyDrawer from '../components/supply/SupplyDrawer';
 import MarkDispatchedModal from '../components/supply/MarkDispatchedModal';
 import MarkDeliveredModal from '../components/supply/MarkDeliveredModal';
 import DateRevisionModal from '../components/supply/DateRevisionModal';
-import EstimateHint from '../components/supply/EstimateHint';
+import SupplySettingsModal from '../components/supply/SupplySettingsModal';
 import {
-  ConfirmActionModal, FulfillmentModal, ReasonModal, RequestDateModal, ResolveDiscrepancyModal, RestockDateModal, ShortageModal, SupplySettingsModal,
+  ConfirmActionModal, FindingsModal, FulfillmentModal, ReasonModal, RequestDateModal, ResolveDiscrepancyModal, RestockDateModal, ShortageModal,
 } from '../components/supply/SupplyModals';
-import { Chip, StatusChip, Stepper, UrgencyChip } from '../components/supply/supplyUi';
+import { Chip, StatusChip, Stepper, UrgencyText } from '../components/supply/supplyUi';
 import { BTN_GHOST, BTN_PRIMARY, BTN_SMALL, TOOL, PANEL, branchLabel, waitingText } from '../components/supply/supplyStyles';
 import { useAuth } from '../context/AuthContext';
 
@@ -53,14 +54,7 @@ const COUNT_TONE = {
   under_review: 'accent', on_hold: 'accent', scheduled_preparing: 'accent', dispatched: 'accent',
   completed: 'success',
 };
-// Deep, natural tone with a bright digit: visible in both themes at 11px.
-const COUNT_CLASS = {
-  danger: 'text-[#ffdfe4] font-[750] [background:color-mix(in_srgb,_var(--danger)_52%,_#0b0f1b)]',
-  accent: 'text-[#dde5ff] font-[750] [background:color-mix(in_srgb,_var(--accent)_54%,_#0b0f1b)]',
-  success: 'text-[#d9fbee] font-[750] [background:color-mix(in_srgb,_var(--success)_50%,_#0b0f1b)]',
-};
-const COUNT_NEUTRAL = 'text-muted font-[700] [background:var(--surface-strong)]';
-const countClass = (key, value) => (value > 0 && COUNT_TONE[key] ? COUNT_CLASS[COUNT_TONE[key]] : COUNT_NEUTRAL);
+const countClass = (key, value) => `cat-count ${value > 0 && COUNT_TONE[key] ? `is-${COUNT_TONE[key]}` : ''}`;
 const TABS = [
   ['needs_action', 'Needs my action'], ['all', 'All'], ['under_review', 'Under review'], ['on_hold', 'On hold'],
   ['scheduled_preparing', 'Scheduled / Preparing'], ['dispatched', 'Dispatched'], ['discrepancy', 'Discrepancy'],
@@ -114,15 +108,15 @@ function latestActivity(request) {
 
 function RequestedCell({ request }) {
   const date = request.submitted_at || request.created_at;
-  return <span className="block text-text text-[13.5px] font-[650] whitespace-nowrap">{date ? formatDate(date) : '—'}</span>;
+  return <span className="block text-text text-[13px] whitespace-nowrap">{date ? formatDate(date) : '—'}</span>;
 }
 
 function TargetCell({ request }) {
   const date = request.effective_delivery_date || request.target_delivery_date;
   return (
     <>
-      <strong className="block text-text text-[13.5px] font-[650]">{date ? formatDate(date) : '—'}</strong>
-      {request.overdue && <span className="block mt-[3px] text-danger-text text-[11px] font-[800] tracking-[.04em]" title={request.overdue_reason}>● OVERDUE</span>}
+      <span className="block text-text text-[13px]">{date ? formatDate(date) : '—'}</span>
+      {request.overdue && <span className="block mt-[3px] text-danger-text text-[12px]" title={request.overdue_reason}>Overdue</span>}
     </>
   );
 }
@@ -132,7 +126,7 @@ function ProgressCell({ request }) {
     <>
       <Stepper status={request.status} />
       <div className="mt-[5px] flex flex-wrap items-center gap-[6px]">
-        {request.status === 'returned' ? <StatusChip status="returned" /> : <span className="text-text text-[13px] font-[650]">{supplyStatusLabel(request.status)}</span>}
+        {request.status === 'returned' ? <StatusChip status="returned" /> : <span className="text-text text-[13px]">{supplyStatusLabel(request.status)}</span>}
         {request.pending_date_change && <Chip tone="warning">New date requested</Chip>}
         {request.pending_shortage && <Chip tone="danger">Shortage reported</Chip>}
       </div>
@@ -141,98 +135,11 @@ function ProgressCell({ request }) {
   );
 }
 
-/** Admin creates a request for a branch (the branch normally does this in its portal). */
-function CreateRequestModal({ onClose, onCreated }) {
-  const [lookups, setLookups] = useState({ locations: [], products: [], settings: null });
-  const [form, setForm] = useState({ location_id: '', urgency: 'normal', urgency_reason: '', target_delivery_date: '', delivery_address: '', contact_number: '', bulk_reason: '', remarks: '' });
-  const [items, setItems] = useState([{ product_id: '', quantity_requested: '' }]);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState('');
-  const [warnings, setWarnings] = useState([]);
-  useEffect(() => {
-    Promise.all([api.get('/locations'), api.get('/products', { per_page: 100 }), api.get('/supply-settings')])
-      .then(([l, p, s]) => setLookups({ locations: (l.data || []).filter((x) => x.type === 'franchise' && x.is_active), products: p.data || [], settings: s.data }))
-      .catch((e) => setError(firstValidationMessage(e)));
-  }, []);
-  const location = lookups.locations.find((l) => String(l.id) === String(form.location_id));
-  const products = lookups.products.filter((p) => !location || Number(p.brand_id) === Number(location.brand_id));
-  const urgent = form.urgency !== 'normal';
-  const earliest = lookups.settings ? (urgent ? lookups.settings.earliest_urgent : lookups.settings.earliest_normal) : null;
-  const set = (key, value) => setForm((f) => ({ ...f, [key]: value }));
-  const submit = async (event) => {
-    event.preventDefault();
-    if (!form.location_id) { setError('Please select a branch.'); return; }
-    if (items.some((i) => !i.product_id)) { setError('Please select a product for each item.'); return; }
-    setSaving(true); setError('');
-    try {
-      const res = await api.post('/supply-requests', {
-        ...form, location_id: Number(form.location_id), target_delivery_date: form.target_delivery_date || null,
-        urgency_reason: urgent ? form.urgency_reason : null, bulk_reason: form.bulk_reason || null, submit: true,
-        items: items.filter((i) => i.product_id).map((i) => ({ product_id: Number(i.product_id), quantity_requested: Number(i.quantity_requested) })),
-      });
-      setWarnings(res.data.warnings || []);
-      onCreated(res.data);
-    } catch (e) {
-      setError(firstValidationMessage(e));
-    } finally {
-      setSaving(false);
-    }
-  };
-  const weekend = form.target_delivery_date && [0, 6].includes(new Date(`${form.target_delivery_date}T00:00:00Z`).getUTCDay());
-  return (
-    <Modal title="Create supply request" size="wide" onClose={onClose} footer={<><button type="button" className={BTN_GHOST} onClick={onClose}>Cancel</button><button type="submit" form="supply-create" className={BTN_PRIMARY} disabled={saving}>{saving ? 'Submitting…' : 'Submit request'}</button></>}>
-      <Notice type="error">{error}</Notice>
-      {warnings.map((w) => <Notice key={w} type="info">{w}</Notice>)}
-      <form id="supply-create" onSubmit={submit} className="form-grid grid grid-cols-2 gap-[14px] max-[681px]:grid-cols-1">
-        <Field label="Branch" required>
-          <BranchCombobox
-            label="Branch"
-            placeholder="Select branch"
-            branches={lookups.locations}
-            value={form.location_id}
-            onChange={(next) => { const l = lookups.locations.find((x) => String(x.id) === String(next)); setForm((f) => ({ ...f, location_id: String(next), delivery_address: l?.address || '', contact_number: l?.contact_number || '' })); setItems([{ product_id: '', quantity_requested: '' }]); }}
-          />
-        </Field>
-        <Field label="Urgency" required>
-          <select value={form.urgency} onChange={(e) => set('urgency', e.target.value)}>
-            <option value="normal">Normal</option><option value="urgent">Urgent</option><option value="critical">Critical</option>
-          </select>
-        </Field>
-        {urgent && <Field label="Urgency reason" full required><input required minLength={5} value={form.urgency_reason} onChange={(e) => set('urgency_reason', e.target.value)} /></Field>}
-        <Field label="Target delivery date" hint={earliest ? `Earliest delivery date: ${formatDate(earliest)}${urgent ? ' (urgent/critical)' : ''}. Leave blank for the earliest.` : undefined}>
-          <DatePickerField ariaLabel="Target delivery date" min={earliest || undefined} value={form.target_delivery_date} onChange={(next) => set('target_delivery_date', next)} className="w-full" inputClassName="w-full min-w-0!" />
-          {weekend && <small className="block mt-[4px] text-[color:var(--warning-text)] text-[11.5px]">Target date is a weekend. Make sure the branch can receive.</small>}
-        </Field>
-        <Field label="Contact number"><input value={form.contact_number} onChange={(e) => set('contact_number', e.target.value)} /></Field>
-        <Field label="Delivery address" full required><input required value={form.delivery_address} onChange={(e) => set('delivery_address', e.target.value)} /></Field>
-        <Field label="Items" full required hint="Each product once; the quantity is in the product's unit.">
-          <div className="grid gap-[8px]">
-            {items.map((item, index) => (
-              <div key={index} className="grid grid-cols-[minmax(0,1fr)_130px_auto] gap-[8px] items-start max-[560px]:grid-cols-1">
-                <BranchCombobox
-                  label="Product"
-                  placeholder={location ? 'Select product' : 'Choose the branch first'}
-                  disabled={!location}
-                  branches={products
-                    .filter((p) => !items.some((row, i) => i !== index && row.product_id === String(p.id)))
-                    .map((p) => ({ id: p.id, name: `${p.name} (${p.unit})` }))}
-                  value={item.product_id}
-                  onChange={(next) => setItems(items.map((row, i) => (i === index ? { ...row, product_id: String(next) } : row)))}
-                />
-                <input required aria-label="Quantity" type="number" min="0.01" step="0.01" value={item.quantity_requested} onChange={(e) => setItems(items.map((row, i) => (i === index ? { ...row, quantity_requested: e.target.value } : row)))} />
-                <button type="button" className={`${BTN_GHOST} ${BTN_SMALL}`} disabled={items.length === 1} onClick={() => setItems(items.filter((_, i) => i !== index))}>Remove</button>
-                <div className="col-span-full"><EstimateHint locationId={form.location_id} productId={item.product_id} /></div>
-              </div>
-            ))}
-            <button type="button" className={`${BTN_GHOST} ${BTN_SMALL} justify-self-start`} onClick={() => setItems([...items, { product_id: '', quantity_requested: '' }])}>Add another item</button>
-          </div>
-        </Field>
-        <Field label="Bulk reason" full hint={`Required when a quantity is more than ${lookups.settings?.bulk_percent ?? 50}% above the suggested quantity.`}><input value={form.bulk_reason} onChange={(e) => set('bulk_reason', e.target.value)} /></Field>
-        <Field label="Remarks" full><textarea value={form.remarks} onChange={(e) => set('remarks', e.target.value)} /></Field>
-      </form>
-    </Modal>
-  );
-}
+/** The rows that give the first loading view its shape. */
+const SAMPLE_ROWS = Array.from({ length: PAGE_SIZE }, (_, i) => ({
+  id: `sample-${i}`, status: ['under_review', 'preparing', 'dispatched'][i % 3], urgency: 'normal', owners: ['admin'], request_number: 'SR-2026-00000',
+  location: { name: i % 2 ? 'Brand Branch City Name' : 'Brand Branch City Name, Barangay' }, items: [{}, {}], created_at: '2026-01-01', target_delivery_date: '2026-01-10',
+}));
 
 export default function SupplyRequests() {
   const { role } = useAuth();
@@ -254,7 +161,6 @@ export default function SupplyRequests() {
   const [notice, setNotice] = useState({ type: '', text: '' });
   const [brands, setBrands] = useState([]);
   const [branchOptions, setBranchOptions] = useState([]);
-  const [showCreate, setShowCreate] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [showAllTabs, setShowAllTabs] = useState(false);
   const [pageDir, setPageDir] = useState(1);
@@ -321,7 +227,10 @@ export default function SupplyRequests() {
     // Ordered locally, so the API never has to know this sort and the list still loads today.
     ...(filters.sort === 'activity' ? { sort: '' } : {}),
   }), [tab, stage, wideList, page, overdue, locationId, filters]);
-  const remote = useRemote(async () => api.get('/supply-requests', query), [JSON.stringify(query), reloadKey]);
+  const queryKey = JSON.stringify(query);
+  const remote = useRemote(async () => ({ ...(await api.get('/supply-requests', query)), key: queryKey }), [queryKey, reloadKey]);
+  // Another tab, filter or page is on its way: the table shows its loading view. A refresh of the same list does not.
+  const waiting = !remote.error && remote.data?.key !== queryKey;
   // All leaves out finished requests (they stay under Completed). Filtered and paged here so it works before the API is deployed.
   const fetchedRows = remote.data?.data || [];
   const openRows = tab === 'all' || stage ? fetchedRows.filter((r) => !DONE_STATUSES.includes(r.status)) : fetchedRows;
@@ -333,7 +242,9 @@ export default function SupplyRequests() {
   const allLast = Math.max(1, Math.ceil(listRows.length / PAGE_SIZE));
   const allPage = Math.min(page, allLast);
   const allMeta = { current_page: allPage, per_page: PAGE_SIZE, total: listRows.length, last_page: allLast };
-  const rows = wideList ? listRows.slice((allPage - 1) * PAGE_SIZE, allPage * PAGE_SIZE) : fetchedRows;
+  const readyRows = wideList ? listRows.slice((allPage - 1) * PAGE_SIZE, allPage * PAGE_SIZE) : fetchedRows;
+  const rows = waiting ? SAMPLE_ROWS : readyRows;
+  const TableShape = waiting ? SkeletonView : React.Fragment;
   const meta = wideList ? allMeta : remote.data?.meta;
   const tabs = remote.data?.meta?.tabs || {};
   const kpis = remote.data?.meta?.kpis || {};
@@ -352,7 +263,7 @@ export default function SupplyRequests() {
     if (focusId) navigate(`${location.pathname}${location.search}`, { replace: true, state: null });
   };
 
-  const refresh = () => { setReloadKey((k) => k + 1); };
+  const refresh = () => { setReloadKey((k) => k + 1); window.dispatchEvent(new Event('herald:nav-counts')); };
   const say = (text, type = 'success') => setNotice({ type, text });
   const setFilter = (key, value) => { setFilters((f) => ({ ...f, [key]: value })); update({ [key]: value }); };
   const branchName = locationId ? (rows[0]?.location?.name || `Branch #${locationId}`) : '';
@@ -392,24 +303,22 @@ export default function SupplyRequests() {
     ? ALL_GROUPS.reduce((sum, key) => sum + Number(tabs[key] || 0), 0)
     : (tabs.all ?? 0) - (tabs.completed ?? 0);
   const countOf = (key) => (key === 'all' ? allCount : (tabs[key] ?? 0));
+  const countText = (key, value) => (remote.data ? <span className={countClass(key, value)}>{formatNumber(value)}</span> : <span className="ui-skeleton w-[16px] h-[12px]" aria-hidden="true" />);
   const isMainTab = (key) => key === 'all' || (key === tab && !overdue);
   const tabButton = ([key, label]) => {
     const TabIcon = TAB_ICONS[key];
     return (
     <button key={key} type="button" role="tab" aria-selected={tab === key && !overdue}
-      className={`whitespace-nowrap inline-flex items-center gap-[7px] p-[8px_13px] border rounded-[11px] text-[12.5px] font-[680] cursor-pointer ${tab === key && !overdue ? 'border-accent text-text [background:color-mix(in_srgb,_var(--accent)_14%,_transparent)]' : 'border-line text-text-secondary [background:var(--surface-subtle)] hover:border-line-strong'}`}
+      className={`cat-tab whitespace-nowrap ${tab === key && !overdue ? 'is-on' : ''}`}
       onClick={() => update({ tab: key, overdue: '' })}
     >
-      {TabIcon && <TabIcon aria-hidden="true" className="text-[16px] shrink-0" />}{label}<span className={`min-w-[22px] p-[1px_7px] rounded-[8px] text-[11px] ${countClass(key, countOf(key))}`}>{formatNumber(countOf(key))}</span>
+      {TabIcon && <TabIcon aria-hidden="true" className="text-[16px] shrink-0" />}{label}{countText(key, countOf(key))}
     </button>
     );
   };
   const overdueButton = (
-    <button type="button" role="tab" aria-selected={overdue} key="overdue"
-      className={`whitespace-nowrap inline-flex items-center gap-[7px] p-[8px_13px] border rounded-[11px] text-[12.5px] font-[680] cursor-pointer ${overdue ? 'border-danger text-text [background:color-mix(in_srgb,_var(--danger)_14%,_transparent)]' : 'border-line text-text-secondary [background:var(--surface-subtle)] hover:border-line-strong'}`}
-      onClick={() => update(OVERDUE_TAB.target)}
-    >
-      <MdOutlineAccessTime aria-hidden="true" className="text-[16px] shrink-0" />{OVERDUE_TAB.label}<span className={`min-w-[22px] p-[1px_7px] rounded-[8px] text-[11px] ${countClass('overdue', kpis.overdue ?? 0)}`}>{formatNumber(kpis.overdue ?? 0)}</span>
+    <button type="button" role="tab" aria-selected={overdue} key="overdue" className={`cat-tab whitespace-nowrap ${overdue ? 'is-on' : ''}`} onClick={() => update(OVERDUE_TAB.target)}>
+      <MdOutlineAccessTime aria-hidden="true" className="text-[16px] shrink-0" />{OVERDUE_TAB.label}{countText('overdue', kpis.overdue ?? 0)}
     </button>
   );
 
@@ -429,19 +338,18 @@ export default function SupplyRequests() {
         <div className="flex flex-wrap gap-[6px]" role="tablist" aria-label="Request tabs">
           {TABS.filter(([key]) => isMainTab(key)).map(tabButton)}
           {overdue && overdueButton}
-          <button type="button" className={`${BTN_GHOST} min-h-[34px] text-[12px] p-[6px_12px]`} aria-expanded={showAllTabs} onClick={() => setShowAllTabs((v) => !v)}>
+          <button type="button" className="cat-tab" aria-expanded={showAllTabs} onClick={() => setShowAllTabs((v) => !v)}>
             {showAllTabs ? 'Hide' : 'Show all'}
           </button>
         </div>
         {isAdmin && (
           <div className="flex flex-wrap gap-[9px]">
             <button type="button" className={BTN_GHOST} onClick={() => setShowSettings(true)}><FaGear aria-hidden="true" /> Supply settings</button>
-            <button type="button" className={BTN_PRIMARY} onClick={() => setShowCreate(true)}><FaPlus aria-hidden="true" /> New supply request</button>
           </div>
         )}
       </div>
-      <div className={`tabs-collapse ${showAllTabs ? 'is-open' : ''} mb-[10px]`}>
-        <div className="tabs-collapse-inner flex flex-wrap gap-[6px] pb-[4px]" role="tablist" aria-label="More request tabs">
+      <div className={`tabs-collapse ${showAllTabs ? 'is-open mb-[8px]' : '-mt-[8px]'}`}>
+        <div className="tabs-collapse-inner flex flex-wrap gap-[6px] p-[4px_6px] -mx-[6px]" role="tablist" aria-label="More request tabs">
           {TABS.filter(([key]) => !isMainTab(key)).map(tabButton)}
           {!overdue && overdueButton}
         </div>
@@ -482,7 +390,7 @@ export default function SupplyRequests() {
       {locationId && <div className="mb-[10px]"><Chip tone="accent">Branch: {branchName} <button type="button" aria-label="Show every branch" className="ml-[2px] cursor-pointer [background:none] border-0 text-inherit" onClick={() => update({ location_id: '' })}><FaXmark /></button></Chip></div>}
 
       <section className={`${PANEL} overflow-hidden mb-[16px]`}>
-        {remote.loading && !remote.data ? <LoadingState label="Loading supply requests…" /> : remote.error && !remote.data ? (
+        {remote.error && !remote.data ? (
           <EmptyState label="The list is not available right now." detail="Check the connection, then press Retry above." />
         ) : !rows.length ? (
           <EmptyState
@@ -490,7 +398,8 @@ export default function SupplyRequests() {
             detail={stage ? 'Clear the stage chip to see the whole tab.' : (filtersOn ? 'Nothing matches these filters. Clear them to see more.' : (EMPTY[overdue ? 'overdue' : tab]?.[1] || 'Choose another tab.'))}
           />
         ) : (
-          <div key={`page-${allPage}-${tab}-${page}`} className={`supply-page-slide ${pageDir < 0 ? 'animate-cal-slide-from-left' : 'animate-cal-slide-from-right'}`}>
+          <TableShape {...(waiting ? { label: 'Loading supply requests' } : {})}>
+          <div key={waiting ? 'waiting' : `page-${allPage}-${tab}-${page}`} className={waiting ? '' : `supply-page-slide ${pageDir < 0 ? 'animate-cal-slide-from-left' : 'animate-cal-slide-from-right'}`}>
             <div className="overflow-x-auto max-[760px]:hidden">
               <table className="w-full min-w-[1040px] [border-collapse:collapse] [&_th]:p-[11px_14px] [&_th]:text-left [&_th]:text-muted [&_th]:text-[10.5px] [&_th]:font-[800] [&_th]:tracking-[.12em] [&_th]:uppercase [&_th]:[background:var(--surface-subtle)] [&_td]:p-[13px_14px] [&_td]:border-t [&_td]:border-line [&_td]:align-middle">
                 {/* Column widths, so the branch column cannot push Items and the dates out of place. */}
@@ -511,11 +420,11 @@ export default function SupplyRequests() {
                     return (
                       <tr key={r.id} onClick={() => setDrawerId(r.id)} className={`cursor-pointer hover:[background:var(--hover)] ${r.needs_my_action ? '[&>td:first-child]:[box-shadow:inset_3px_0_var(--accent-2)]' : ''}`}>
                         <td>
-                          <div className="text-text text-[14px] font-[720]">{branchLabel(r.location)}</div>
+                          <div className="text-text text-[14px] font-[600]">{branchLabel(r.location)}</div>
                           <div className="text-muted text-[11.5px] [font-family:ui-monospace,monospace]">{r.request_number}</div>
                         </td>
-                        <td><strong className="text-text text-[13px] font-[750] whitespace-nowrap">{items.count} item{items.count === 1 ? '' : 's'}</strong></td>
-                        <td className="whitespace-nowrap"><UrgencyChip urgency={r.urgency} /></td>
+                        <td><span className="text-text text-[13px] whitespace-nowrap">{items.count} item{items.count === 1 ? '' : 's'}</span></td>
+                        <td className="whitespace-nowrap"><UrgencyText urgency={r.urgency} /></td>
                         <td><RequestedCell request={r} /></td>
                         <td><TargetCell request={r} /></td>
                         <td><ProgressCell request={r} /></td>
@@ -533,11 +442,11 @@ export default function SupplyRequests() {
                 const items = itemsSummary(r);
                 const label = rowActionLabel(role, r);
                 return (
-                  <li key={r.id} className={`p-[13px_14px] border-t border-line first:border-t-0 ${r.needs_my_action ? '[box-shadow:inset_3px_0_var(--accent-2)]' : ''}`}>
+                  <li key={r.id} role="listitem" className={`p-[13px_14px] border-t border-line first:border-t-0 ${r.needs_my_action ? '[box-shadow:inset_3px_0_var(--accent-2)]' : ''}`}>
                     <button type="button" className="w-full text-left [background:none] border-0 p-0 cursor-pointer" onClick={() => setDrawerId(r.id)}>
                       <div className="flex justify-between gap-2">
                         <div className="min-w-0"><div className="text-text text-[14px] font-[720]">{branchLabel(r.location)}</div><div className="text-muted text-[11px] [font-family:ui-monospace,monospace]">{r.request_number}</div></div>
-                        <UrgencyChip urgency={r.urgency} />
+                        <UrgencyText urgency={r.urgency} />
                       </div>
                       <div className="mt-[8px]"><ProgressCell request={r} /></div>
                       <div className="mt-[6px] flex justify-between gap-2 text-[12px]"><span className="text-muted">{items.count} item{items.count === 1 ? '' : 's'} · {items.first}</span><span className="text-right"><TargetCell request={r} /></span></div>
@@ -548,12 +457,15 @@ export default function SupplyRequests() {
               })}
             </ul>
           </div>
+          </TableShape>
         )}
-        <div className="p-[0_14px] [&_nav]:text-[13px] [&_nav_button]:text-[13px] [&_nav_span]:text-[13px]"><Pagination meta={meta} onPage={(p) => { setPageDir(p >= (meta?.current_page || 1) ? 1 : -1); update({ page: String(p) }); }} /></div>
+        <div className="p-[0_14px] [&_nav]:text-[13px] [&_nav_button]:text-[13px] [&_nav_span]:text-[13px]">{waiting
+          ? <div className="min-h-[58px] flex items-center justify-between border-t border-t-line" aria-hidden="true"><span className="ui-skeleton w-[130px] h-[14px]" /><span className="ui-skeleton w-[170px] h-[32px]" /></div>
+          : <Pagination meta={meta} onPage={(p) => { setPageDir(p >= (meta?.current_page || 1) ? 1 : -1); update({ page: String(p) }); }} />}</div>
       </section>
 
       {openId && (
-        <SupplyDrawer requestId={openId} role={role} reloadKey={reloadKey} onClose={closeDrawer} onAction={onAction} onOpenRequest={(id) => setDrawerId(id)} busyKey={busyAction} />
+        <SupplyDrawer requestId={openId} role={role} reloadKey={reloadKey} onClose={closeDrawer} onAction={onAction} onOpenRequest={(id) => setDrawerId(id)} busyKey={busyAction} preview={readyRows.find((x) => Number(x.id) === Number(openId)) ?? null} />
       )}
 
       {confirming && (
@@ -566,12 +478,12 @@ export default function SupplyRequests() {
       {modal?.key === 'restock_date' && <RestockDateModal request={modal.request} onClose={closeModal} onDone={done('Restock date updated. The branch was notified.')} />}
       {modal?.key === 'request_date' && <RequestDateModal request={modal.request} onClose={closeModal} onDone={done('New date sent to Admin.')} />}
       {modal?.key === 'shortage' && <ShortageModal request={modal.request} onClose={closeModal} onDone={done('Shortage reported to Admin.')} />}
-      {modal?.key === 'resolve_discrepancy' && <ResolveDiscrepancyModal request={modal.request} onClose={closeModal} onDone={done('Discrepancy resolved: completed with discrepancy.')} />}
+      {modal?.key === 'findings' && <FindingsModal request={modal.request} onClose={closeModal} onDone={done('Findings sent to Admin.')} />}
+      {modal?.key === 'resolve_discrepancy' && <ResolveDiscrepancyModal request={modal.request} onClose={closeModal} onDone={done('Discrepancy saved.')} />}
       {modal?.key === 'decide_date' && <DateRevisionModal requestId={modal.request.id} onClose={closeModal} onConfirmed={done('Date change decided. Logistics and the branch were notified.')} />}
       {modal?.key === 'dispatch' && <MarkDispatchedModal requestId={modal.request.id} onClose={closeModal} onDispatched={done('Dispatched. The branch was notified.')} />}
       {modal?.key === 'pod' && <MarkDeliveredModal requestId={modal.request.id} onClose={closeModal} onDelivered={done('Proof of delivery saved.')} />}
       {showSettings && <SupplySettingsModal onClose={() => setShowSettings(false)} onDone={() => { setShowSettings(false); say('Supply settings saved.'); }} />}
-      {showCreate && <CreateRequestModal onClose={() => setShowCreate(false)} onCreated={(sr) => { setShowCreate(false); say(`${sr.request_number} submitted.${(sr.warnings || []).length ? ` ${sr.warnings.join(' ')}` : ''}`); refresh(); }} />}
     </div>
   );
 }

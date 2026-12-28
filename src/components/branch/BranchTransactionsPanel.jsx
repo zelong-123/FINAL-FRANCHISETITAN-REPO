@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api, firstValidationMessage } from '../../lib/api';
-import { EmptyState, LoadingState, Notice, Pagination } from '../ApiUi';
+import { EmptyState, Notice, Pagination } from '../ApiUi';
+import { SkeletonShape } from '../SkeletonView';
+import { COUNT_ROWS, PAGE_META, PRODUCTION_ROWS } from '../../lib/skeletonSamples';
 import { formatDate, formatNumber } from '../../lib/format';
 
 const PAGE_SIZE = 8;
@@ -68,8 +70,10 @@ export default function BranchTransactionsPanel({ branchQuery = {} }) {
     : rows;
   const lastPage = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const safePage = Math.min(page, lastPage);
-  const visible = rangeActive ? filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE) : rows;
-  const pageMeta = rangeActive
+  const found = rangeActive ? filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE) : rows;
+  const waiting = loading && found.length === 0;
+  const visible = waiting ? PRODUCTION_ROWS.slice(0, PAGE_SIZE) : found;
+  const pageMeta = waiting ? PAGE_META : rangeActive
     ? { current_page: safePage, per_page: PAGE_SIZE, total: filtered.length, last_page: lastPage }
     : meta;
 
@@ -94,7 +98,8 @@ export default function BranchTransactionsPanel({ branchQuery = {} }) {
           </div>
         </header>
         <div className="flex-1 min-w-0 flex flex-col p-[16px_20px_20px] max-[761px]:later:p-[14px_16px_16px]">
-          {loading && visible.length === 0 ? <LoadingState label="Loading transactions…" /> : visible.length === 0 ? (
+          <SkeletonShape when={waiting} label="Loading transactions">
+          {visible.length === 0 ? (
             <EmptyState label={rangeActive ? 'No transactions in this date range.' : 'No transactions yet.'} detail={rangeActive ? 'Adjust the dates or clear the range.' : 'Record production and it appears here.'} />
           ) : (
             <>
@@ -117,6 +122,7 @@ export default function BranchTransactionsPanel({ branchQuery = {} }) {
               <Pagination meta={pageMeta} onPage={setPage} />
             </>
           )}
+          </SkeletonShape>
         </div>
       </section>
       <CountHistory branchQuery={branchQuery} />
@@ -126,7 +132,7 @@ export default function BranchTransactionsPanel({ branchQuery = {} }) {
 
 /** Physical counts of this branch with the reason given, newest first. */
 function CountHistory({ branchQuery }) {
-  const [rows, setRows] = useState([]);
+  const [loaded, setRows] = useState(null);
   const [meta, setMeta] = useState(null);
   const [page, setPage] = useState(1);
   const [error, setError] = useState('');
@@ -137,12 +143,15 @@ function CountHistory({ branchQuery }) {
       .catch((caught) => { if (alive) setError(firstValidationMessage(caught)); });
     return () => { alive = false; };
   }, [branchQuery, page]);
+  const waiting = !loaded && !error;
+  const rows = loaded ?? (waiting ? COUNT_ROWS : []);
   const delta = (row) => (row.delta === 0 ? 'No change' : `${row.delta > 0 ? '+' : ''}${formatNumber(row.delta, 3)} ${row.unit}`);
   return (
     <section className="data-panel overflow-hidden mb-[18px] border border-line rounded-[19px] [background:color-mix(in_srgb,_var(--panel)_96%,_transparent)] [box-shadow:var(--shadow-sm)] flex flex-col p-0" aria-labelledby="count-history-title">
       <header className="min-h-[60px] flex items-center m-[0_20px] p-[12px_8px] [border-bottom:1px_solid_color-mix(in_srgb,_var(--branch-accent)_28%,_var(--border))] [&_h2]:m-0 [&_h2]:text-text [&_h2]:text-[18px] [&_h2]:font-[800] [&_h2]:uppercase"><h2 id="count-history-title">Physical counts</h2></header>
       <div className="p-[16px_20px_20px]">
         <Notice type="error">{error}</Notice>
+        <SkeletonShape when={waiting} label="Loading the physical counts">
         {rows.length === 0 ? <EmptyState label="No physical counts yet." detail="Use Physical count in Raw materials; each count shows here with its reason." /> : (
           <>
             <div className="table-wrap overflow-x-auto">
@@ -162,9 +171,10 @@ function CountHistory({ branchQuery }) {
                 </tbody>
               </table>
             </div>
-            <Pagination meta={meta} onPage={setPage} />
+            <Pagination meta={waiting ? PAGE_META : meta} onPage={setPage} />
           </>
         )}
+        </SkeletonShape>
       </div>
     </section>
   );

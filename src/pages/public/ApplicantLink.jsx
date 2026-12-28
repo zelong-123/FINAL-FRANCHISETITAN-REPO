@@ -1,6 +1,8 @@
 // What the applicant sees on the Applicant link (no account): a code emailed to them, then only the
 // current stage's tasks — the application form and valid ID (stage 3), the LOI (stage 4) or the franchise
 // agreement (stage 5), or the proof of payment (its own link). Works on phone and computer. Canvas: "Applicant link".
+import PaperSkeleton, { BoxSkeleton } from '../../components/redesign/PaperSkeleton';
+import FormalDocument, { DownloadPdf } from '../../components/redesign/FormalDocument';
 import React, { useCallback, useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { PublicShell } from './InquireForm';
@@ -32,7 +34,7 @@ export default function ApplicantLink() {
   }), [token, session]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (fatal) return <PublicShell><div className={box}><h1 className="m-0 text-[20px] font-extrabold">This link cannot be opened</h1><p className="m-0 text-[14px] text-[#5b6278]">{fatal}</p></div></PublicShell>;
-  if (!info) return <PublicShell><div className={box}>Loading…</div></PublicShell>;
+  if (!info) return <PublicShell><div className={box}><BoxSkeleton rows={1} /></div></PublicShell>;
   if (info.done) return <PublicShell><div className={box}><h1 className="m-0 text-[20px] font-extrabold">All done, {info.first_name}</h1><p className="m-0 text-[14px] text-[#5b6278]">This step is complete. Your Sales contact will tell you what comes next.</p></div></PublicShell>;
   if (!session) return <PublicShell><CodeStep info={info} token={token} onVerified={saveSession} /></PublicShell>;
   return (
@@ -93,6 +95,7 @@ function Tasks({ info, call, open }) {
       <p className="m-0 text-[14px] text-[#5b6278]">{stageText(info)}.{data && !left && ' Everything here is done. Your Sales contact will tell you what comes next.'}</p>
       <Err e={error} />
       {data?.returned && <div className="text-[14px] text-[#92400e] bg-[#fef3c7] rounded-[10px] px-3 py-2"><b>Please correct this:</b> {data.returned}</div>}
+      {!data && !error && <BoxSkeleton rows={2} />}
       {data?.tasks.map((t) => (
         <div key={t.key} className={`flex items-center justify-between gap-3 flex-wrap rounded-[12px] border px-[14px] py-3 ${t.done ? 'border-[#bbf7d0] bg-[#f0fdf4]' : 'border-[#c7d2fe] bg-[#eef0ff]'}`}>
           <span className="flex flex-col gap-[2px]"><b className="text-[14px]">{t.label}</b><span className="text-[12.5px] text-[#5b6278]">{t.done ? 'Done' : t.locked ? 'After the application form' : t.detail ?? 'To do'}</span></span>
@@ -125,17 +128,16 @@ function SignDocument({ kind, call, back }) {
   };
   const title = kind === 'loi' ? 'Letter of Intent' : 'Franchise agreement';
   return (
-    <div className={`${box} relative`}>
+    <div className={`${box} !max-w-[860px] relative`}>
       <button type="button" className="self-start bg-transparent border-0 text-[#4f46e5] text-[13px] font-semibold cursor-pointer p-0" onClick={back}>← Back</button>
       <h1 className="m-0 text-[22px] font-extrabold">{title}</h1>
-      {doc?.is_sample && <span className="text-[12px] text-[#92400e] bg-[#fef3c7] rounded-[8px] px-3 py-2">Sample template prepared for the system. The franchisor's own agreement replaces it.</span>}
       <Err e={error} />
-      <pre className="m-0 whitespace-pre-wrap font-[Georgia,serif] text-[14.5px] leading-[1.6] bg-[#fafbff] border border-[#e1e4ee] rounded-[12px] p-4 max-h-[52vh] overflow-y-auto">{doc?.body ?? 'Loading…'}</pre>
+      {doc ? <div className="max-h-[70vh] overflow-y-auto rounded-[12px] bg-[#eef0f6] p-2 sm:p-4"><FormalDocument doc={doc} /></div> : (!error && <div className="rounded-[12px] bg-[#eef0f6] p-2 sm:p-4"><PaperSkeleton /></div>)}
       {doc?.signed ? (
         <div className="flex flex-col gap-2 rounded-[12px] border border-[#bbf7d0] bg-[#f0fdf4] p-3">
           <b className="text-[14px] text-[#15803d]">Signed {new Date(doc.signed_at).toLocaleString('en-PH')}</b>
-          {doc.signature_png && <img src={doc.signature_png} alt="Your signature" className="max-h-[80px] self-start" />}
           <span className="text-[12px] text-[#5b6278]">Reference {doc.reference}. This copy is locked; a change would make a new version.</span>
+          <DownloadPdf doc={doc} className={`${ghost} self-start`}>Download a copy</DownloadPdf>
         </div>
       ) : (
         <>
@@ -195,7 +197,7 @@ function ApplicationForm({ call, start, back }) {
   const [error, setError] = useState('');
   const load = useCallback(() => call('/application').then((r) => { setForm(r.data); return r.data; }).catch((e) => setError(e.message)), [call]);
   useEffect(() => { load().then((d) => { if (d && !step) setStep(d.sections.find((s) => !d.data.sections_done?.[s.key])?.key ?? 'sign'); }); }, [load]); // eslint-disable-line react-hooks/exhaustive-deps
-  if (!form) return <div className={box}>{error || 'Loading…'}</div>;
+  if (!form) return <div className={box}>{error || <BoxSkeleton rows={4} />}</div>;
   const done = form.data.sections_done ?? {};
   const keys = form.sections.map((s) => s.key);
   const next = () => setStep(keys.find((k, i) => i > keys.indexOf(step) && !done[k]) ?? keys.find((k) => !done[k]) ?? 'sign');

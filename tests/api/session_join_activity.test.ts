@@ -81,10 +81,10 @@ test('Remove, then add the same applicant again: the seat gets a fresh live reco
   const created = await call('POST', '/schedule-sessions', { token: admin, body: ot([a, b], slot(6, '09:00')) });
   const sessionId = created.json.data.session.id;
   assert.equal((await call('DELETE', `/schedule-sessions/${sessionId}/participants/${b}`, { token: admin, body: {} })).status, 200);
-  const again = await call('POST', `/schedule-sessions/${sessionId}/participants`, { token: sales, body: { applicant_id: b } });
+  const again = await call('POST', `/schedule-sessions/${sessionId}/participants`, { token: sales, body: { applicant_id: b, agreed_via: 'Call' } });
   assert.equal(again.status, 200, JSON.stringify(again.json));
-  const live = await assertLinked(b, sessionId);
-  assert.equal(live.approval_status, 'immediate', 'Sales joins its own applicant without an approval');
+  const live = await assertLinked(b, sessionId, 'pending_admin');
+  assert.equal(live.approval_status, 'pending_admin', 'who Sales adds waits for Admin');
 });
 
 test('first join, Admin join from the Master Schedule form, and capacity counts agree with the records', async () => {
@@ -111,15 +111,15 @@ test('merge and Set Again keep one live record per seat', async () => {
   const b = await applicant();
   const c = await applicant();
   const target = (await call('POST', '/schedule-sessions', { token: admin, body: ot([a], slot(8, '09:00')) })).json.data.session.id;
-  const source = (await call('POST', '/schedule-sessions', { token: sales, body: ot([b, c], slot(8, '13:00')) })).json.data.session.id;
+  const source = (await call('POST', '/schedule-sessions', { token: sales, body: { ...ot([b, c], slot(8, '13:00')), agreed_via: 'Call' } })).json.data.session.id;
   const merged = await call('POST', `/schedule-sessions/${source}/merge`, { token: admin, body: { target_session_id: target } });
   assert.equal(merged.status, 200, JSON.stringify(merged.json));
-  await assertLinked(b, target);
-  await assertLinked(c, target);
+  await assertLinked(b, target, 'pending_admin');
+  await assertLinked(c, target, 'pending_admin');
   const again = await call('POST', `/schedule-sessions/${target}/participants/${c}/set-again`, { token: admin, body: { start_at: slot(9, '13:00'), end_at: slot(9, '15:00') } });
   assert.equal(again.status, 200, JSON.stringify(again.json));
-  await assertLinked(c, again.json.data.session.id);
-  await assertLinked(b, target);
+  await assertLinked(c, again.json.data.session.id); // set by Admin: official
+  await assertLinked(b, target, 'pending_admin');
   // Merging back into a session where the applicant once had a (removed) seat reuses that seat row.
   const back = (await call('POST', '/schedule-sessions', { token: admin, body: ot([await applicant()], slot(9, '09:00')) })).json.data.session.id;
   const moved = await call('POST', `/schedule-sessions/${again.json.data.session.id}/merge`, { token: admin, body: { target_session_id: back } });

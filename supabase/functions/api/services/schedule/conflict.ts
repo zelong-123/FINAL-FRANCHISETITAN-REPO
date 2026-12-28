@@ -36,7 +36,9 @@ export const SESSION_RELATIONS = (alias: string) => `
   (select jsonb_build_object('id', u.id, 'full_name', u.full_name) from users u where u.id = ${alias}.handler_id) as handler,
   coalesce((select jsonb_agg(to_jsonb(p) || jsonb_build_object('applicant', (select jsonb_build_object('id', a.id, 'applicant_code', a.applicant_code, 'full_name', a.full_name, 'status', a.status, 'preferred_brand_id', a.preferred_brand_id, 'assigned_sales_user_id', a.assigned_sales_user_id,
       'preferred_brand', (select jsonb_build_object('id', b2.id, 'name', b2.name) from brands b2 where b2.id = a.preferred_brand_id)) from applicants a where a.id = p.applicant_id)) order by p.id)
-    from schedule_session_participants p where p.session_id = ${alias}.id and p.attendance_status not in ${inactive}), '[]'::jsonb) as active_participants`;
+    from schedule_session_participants p where p.session_id = ${alias}.id and p.attendance_status not in ${inactive}), '[]'::jsonb) as active_participants,
+  case when ${alias}.status = 'cancelled' then coalesce((select jsonb_agg(a.full_name order by p.id) from schedule_session_participants p join applicants a on a.id = p.applicant_id
+    where p.session_id = ${alias}.id and p.attendance_status = 'cancelled'), '[]'::jsonb) else '[]'::jsonb end as cancelled_names`;
 
 export async function loadSession(db: Db, id: number): Promise<Row | null> {
   return (await db.query(`select s.*, ${SESSION_RELATIONS('s')} from schedule_sessions s where s.id = $1`, [id]))[0] ?? null;
@@ -53,7 +55,12 @@ export async function liveSessions(db: Db, from: Date, to: Date): Promise<Row[]>
     `select -n.id as id, true as held, s.activity_type, a.assigned_sales_user_id as handler_id, n.requested_start_at as start_at, n.requested_end_at as end_at, 'confirmed' as status,
        null as brand_id, null as brand, jsonb_build_object('id', u.id, 'full_name', u.full_name) as handler, '[]'::jsonb as active_participants
      from schedule_notices n join activity_schedules s on s.id = n.activity_schedule_id join applicants a on a.id = n.applicant_id left join users u on u.id = a.assigned_sales_user_id
-     where n.request_state = 'requested' and n.requested_session_id is null and n.hold_expires_at > now() and n.requested_start_at < $1 and n.requested_end_at > $2`,
+     where n.request_state = 'requested' and n.requested_session_id is null and n.hold_expires_at > now() and n.requested_start_at < $1 and n.requested_end_at > $2
+     union all
+     select -1000000000 - k.id, true, s.activity_type, coalesce(s.assigned_to_user_id, a.assigned_sales_user_id), k.start_at, k.end_at, 'confirmed',
+       null, null, jsonb_build_object('id', u.id, 'full_name', u.full_name), '[]'::jsonb
+     from schedule_changes k join activity_schedules s on s.id = k.activity_schedule_id join applicants a on a.id = s.applicant_id left join users u on u.id = coalesce(s.assigned_to_user_id, a.assigned_sales_user_id)
+     where k.state = 'waiting' and k.session_id is null and k.hold_expires_at > now() and k.start_at < $1 and k.end_at > $2`,
     [to, from],
   );
   return held.length ? [...sessions, ...held].sort((x, y) => new Date(x.start_at).getTime() - new Date(y.start_at).getTime()) : sessions;
@@ -61,7 +68,8 @@ export async function liveSessions(db: Db, from: Date, to: Date): Promise<Row[]>
 
 /** Seats of a session held for applicants who asked to move there. */
 export const heldSeats = async (db: Db, sessionId: number): Promise<number> => (await db.query(
-  `select count(*)::int as n from schedule_notices where requested_session_id = $1 and request_state = 'requested' and hold_expires_at > now()`, [sessionId]))[0].n;
+  `select ((select count(*) from schedule_notices where requested_session_id = $1 and request_state = 'requested' and hold_expires_at > now())
+     + (select count(*) from schedule_changes where session_id = $1 and state = 'waiting' and hold_expires_at > now()))::int as n`, [sessionId]))[0].n;
 
 const startOf = (s: Row) => new Date(s.start_at);
 const endOf = (s: Row) => new Date(s.end_at);
@@ -356,15 +364,15 @@ export async function evaluate(db: Db, proposal: Row, actor: Row | null, withSug
   };
 }
 
-/** Every reason the source may NOT merge into the target (empty = mergeable). */
-export async function mergeReasons(db: Db, source: Row, target: Row, context?: Row[]): Promise<string[]> {
+/** Every reason the source may NOT merge into the target (empty = mergeable). `only`: just these applicants of the source move. */
+export async function mergeReasons(db: Db, source: Row, target: Row, context?: Row[], only?: number[] | null): Promise<string[]> {
   if (!isLive(target) || !isLive(source)) return ['Only Pending or Confirmed sessions can be merged.'];
   if (source.activity_type !== target.activity_type) return [`Different activities (${activityLabel(source.activity_type)} and ${activityLabel(target.activity_type)}) cannot be merged.`];
   if (target.activity_type === 'training') return ['Training sessions are never merged.'];
   // Only a future session can merge (business time): a source that is today or past cannot merge.
   if (localDay(startOf(source)) <= localDay(new Date())) return ['A session that is today or already past cannot be merged.'];
   const reasons: string[] = [];
-  const moving: Row[] = source.active_participants.map((r: Row) => r.applicant).filter(Boolean);
+  const moving: Row[] = source.active_participants.map((r: Row) => r.applicant).filter((a: Row | null) => a && (!only || only.includes(Number(a.id))));
   if (Number(source.handler_id ?? 0) !== Number(target.handler_id ?? -1)) reasons.push('Different Sales users: a session belongs to one Sales user. Reassign the applicants first.');
   reasons.push(...handlerReasons(target.activity_type, target.handler_id === null || target.handler_id === undefined ? null : Number(target.handler_id), moving));
   const taken = target.active_participants.length;
@@ -391,7 +399,15 @@ export async function evaluateDrag(db: Db, source: Row, from: Date, to: Date, ac
   const today = localDay(new Date());
   for (const target of sessions.filter((s) => !s.held && s.id !== source.id && localDay(startOf(s)) > today)) {
     const reasons = await mergeReasons(db, source, target, sessions);
-    out.push({ session_id: target.id, status: reasons.length ? 'blocked' : isAdmin(actor) ? 'mergeable' : 'neutral', reasons });
+    // The whole group does not fit, but some of it may: who, and for how many seats (the session window lets Admin choose them).
+    const able: number[] = [];
+    if (reasons.length && isAdmin(actor)) {
+      for (const seat of source.active_participants) {
+        if (!(await mergeReasons(db, source, target, sessions, [Number(seat.applicant_id)])).length) able.push(Number(seat.applicant_id));
+      }
+    }
+    const partial = able.length ? { applicant_ids: able, seats: Math.min(able.length, capacityOf(target) - target.active_participants.length) } : null;
+    out.push({ session_id: target.id, status: reasons.length ? 'blocked' : isAdmin(actor) ? 'mergeable' : 'neutral', reasons, partial });
   }
   return out;
 }

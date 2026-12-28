@@ -14,7 +14,7 @@ const declaredAt = (name) => {
 };
 
 test('mode and weekStart are declared before the range effect reads them', () => {
-  const rangeSet = source.search(/setRange\s*\(\s*\{\s*from\s*:/);
+  const rangeSet = source.search(/feedRange\(mode/);
   assert.ok(rangeSet > 0, 'range effect not found');
   const rangeEffectStart = source.lastIndexOf('useEffect(() => {', rangeSet);
   assert.ok(rangeEffectStart >= 0, 'range effect hook not found');

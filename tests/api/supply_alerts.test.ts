@@ -15,12 +15,12 @@ const uid = await auth.addUser('alerts.branch@test.local', PASSWORD);
 const [user] = await q(`insert into users (role_id, full_name, email, account_status, auth_user_id) values ($1, 'Alerts Owner', 'alerts.branch@test.local', 'active', $2::uuid) returning id`, [roleRow.id, uid]);
 const [applicant] = await q(`insert into applicants (full_name, status, user_id, preferred_brand_id, application_date) values ('Alerts Owner', 'active_franchisee', $1, $2, '2026-01-01') returning id`, [user.id, brand.id]);
 const [franchisee] = await q(`insert into franchisees (applicant_id, user_id, business_name, franchise_status, approval_date) values ($1, $2, 'Alerts Co', 'active', '2026-01-01') returning id`, [applicant.id, user.id]);
-const [location] = await q(`insert into franchise_locations (franchisee_id, brand_id, name, type, address, is_active) values ($1, $2, 'Alerts Branch', 'franchise', 'Addr', true) returning id`, [franchisee.id, brand.id]);
+const [location] = await q(`insert into franchise_locations (franchisee_id, brand_id, name, type, address, province, contact_number, is_active) values ($1, $2, 'Alerts Branch', 'franchise', '12 Main Road, Las Piñas', 'Metro Manila (NCR)', '09170000000', true) returning id`, [franchisee.id, brand.id]);
 const branch = (await call('POST', '/auth/login', { body: { email: 'alerts.branch@test.local', password: PASSWORD, portal: 'branch' } })).json.data.token;
 const [product] = await q(`insert into products (brand_id, sku, name, unit) values ($1, 'ALR-1', 'Alert beans', 'kg') returning id`, [brand.id]);
 await q(`insert into inventories (location_id, product_id, current_stock, reorder_level, critical_level) values ($1, $2, 100, 1, 0)`, [warehouse.id, product.id]);
 
-const create = async () => (await call('POST', '/supply-requests', { token: branch, body: { location_id: location.id, delivery_address: 'Addr', items: [{ product_id: product.id, quantity_requested: 2 }] } })).json.data;
+const create = async () => (await call('POST', '/supply-requests', { token: branch, body: { location_id: location.id, delivery_address: 'Branch street 12', items: [{ product_id: product.id, quantity_requested: 2 }] } })).json.data;
 const notes = async (type: string, id: number) => (await q(`select r.name as role from system_notifications n join users u on u.id = n.user_id join roles r on r.id = u.role_id where n.type = $1 and (n.data ->> 'supply_request_id')::bigint = $2 order by n.id`, [type, id])).map((r) => r.role);
 const run = async () => (await call('POST', '/supply-requests/alerts/run', { token: admin })).json.data;
 
@@ -44,7 +44,7 @@ test('Admin is told once when a request waits too long, again only for a new ove
   assert.deepEqual(await notes('supply_request_overdue', sr.id), ['admin', 'logistics'], 'now Logistics owns it');
 });
 
-test('the branch is reminded once, a day after the POD, and is never "overdue"', async () => {
+test('the branch is reminded every day from a day after the POD; Admin is told after 2 working days', async () => {
   const sr = await create();
   await call('POST', `/supply-requests/${sr.id}/start-review`, { token: admin });
   await call('POST', `/supply-requests/${sr.id}/endorse`, { token: admin });
@@ -65,8 +65,12 @@ test('the branch is reminded once, a day after the POD, and is never "overdue"',
   assert.equal(title, 'Please confirm the delivery you received.');
   await q(`update supply_requests set status_changed_at = now() - interval '30 days' where id = $1`, [sr.id]);
   await run();
-  assert.deepEqual(await notes('supply_request_receipt_reminder', sr.id), ['franchisee'], 'once');
-  assert.deepEqual(await notes('supply_request_overdue', sr.id), [], 'waiting for the branch is never overdue');
+  assert.deepEqual(await notes('supply_request_receipt_reminder', sr.id), ['franchisee'], 'once a day');
+  await q(`update deliveries set pod_encoded_at = now() - interval '12 days' where supply_request_id = $1`, [sr.id]);
+  await q(`update supply_requests set receipt_reminded_at = now() - interval '25 hours' where id = $1`, [sr.id]);
+  await run();
+  assert.equal((await notes('supply_request_receipt_reminder', sr.id)).length, 2);
+  assert.deepEqual(await notes('supply_request_overdue', sr.id), ['admin'], 'the stock of the branch is not updated yet');
 });
 
 test('the lists run the check on their own, at most every 10 minutes', async () => {

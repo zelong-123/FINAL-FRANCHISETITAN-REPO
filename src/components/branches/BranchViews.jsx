@@ -7,6 +7,8 @@ import { formatNumber } from '../../lib/format';
 import { formatQuantity } from '../../lib/quantity';
 import { lastCountClass, lastCountLabel, sortAttention } from '../../lib/stockView';
 import StockStatus from '../StockStatus';
+import { SkeletonShape } from '../SkeletonView';
+import { sampleOperations } from '../../lib/skeletonSamples';
 import { supplyStatusLabel } from '../../lib/supplyActions';
 import { branchHealth, branchStatus } from './branchDisplay';
 
@@ -55,7 +57,7 @@ export function HealthBar({ branch, height = 5 }) {
   const h = branchHealth(branch);
   const text = h.total ? `${h.ok} normal, ${h.low} low, ${h.critical} critical of ${h.total} materials` : 'No materials yet';
   return (
-    <span role="img" aria-label={text} title={text} className="flex gap-[2px] w-full overflow-hidden rounded-full bg-surface-strong" style={{ height }}>
+    <span role="img" data-sk-block="" aria-label={text} title={text} className="flex gap-[2px] w-full overflow-hidden rounded-full bg-surface-strong" style={{ height }}>
       {['critical', 'low', 'ok'].map((key) => (h[key] ? <span key={key} style={{ width: `${(h[key] / h.total) * 100}%`, background: LEVEL_COLOR[key] }} /> : null))}
     </span>
   );
@@ -72,7 +74,7 @@ const requestText = (branch) => { const n = Number(branch.open_request_count || 
  * `zoom` (Kkopi) makes up for the space at its sides. */
 export function BrandTile({ brand, label, className = 'w-[56px] h-[42px]' }) {
   return (
-    <span title={label} className={`relative flex-none grid place-items-center overflow-hidden ${className}`}>
+    <span title={label} data-sk-block="" className={`relative flex-none grid place-items-center overflow-hidden rounded-[6px] ${className}`}>
       {brand.logo ? <img src={brand.logo} alt={label} draggable="false" className={`absolute inset-0 w-full h-full ${brand.wide ? 'object-contain' : 'object-cover'}`} style={brand.zoom ? { transform: `scale(${brand.zoom})` } : undefined} /> : <span className="text-[10px] font-bold text-white text-center leading-[1.1]">{label}</span>}
     </span>
   );
@@ -198,9 +200,11 @@ const Stat = ({ label, children }) => <span className="flex flex-col gap-[3px] m
 const Title = ({ children }) => <h3 className="m-0 text-[14px] font-bold text-text">{children}</h3>;
 
 /** Half view, right: what a branch needs today, and the way to everything else (the full view). */
-export function SummaryPanel({ branch, display, brand, brandLabel, ops, loading, error, onRetry, at, total, onStep, onClose, onFull, onRequests, onMaterial, slide = '' }) {
-  const attention = sortAttention(ops?.needs_attention ?? []);
-  const requests = ops?.active_requests ?? [];
+export function SummaryPanel({ branch, display, brand, brandLabel, ops, error, onRetry, at, total, onStep, onClose, onFull, onRequests, onMaterial, slide = '' }) {
+  const waiting = !ops && !error;
+  const shape = ops ?? (waiting ? sampleOperations(branch) : null);
+  const attention = sortAttention(shape?.needs_attention ?? []);
+  const requests = shape?.active_requests ?? [];
   return (
     <div className="flex flex-col max-h-[inherit] rounded-[16px] border border-line bg-panel overflow-hidden">
       <header className="flex-none flex flex-col gap-[12px] p-[16px] border-b border-line">
@@ -222,14 +226,12 @@ export function SummaryPanel({ branch, display, brand, brandLabel, ops, loading,
         </div>
         {error && !ops ? (
           <div role="alert" className="flex flex-col items-start gap-[8px] text-[13px] text-text-secondary">{error}<button type="button" className="ui-btn ui-btn-secondary" onClick={onRetry}>Try again</button></div>
-        ) : loading && !ops ? (
-          <div role="status" aria-label="Loading branch data" className="flex flex-col gap-[10px]">{[0, 1, 2, 3].map((i) => <span key={i} className="ui-skeleton h-[34px]" />)}</div>
         ) : (
-          <>
+          <SkeletonShape when={waiting} label="Loading branch data" className="flex flex-col gap-[18px]">
             <section className="flex flex-col gap-[5px]">
               <Title>Needs attention</Title>
               {attention.length === 0 ? <span className="text-[13px] text-text-secondary">Everything is within level.</span> : attention.slice(0, 4).map((item) => (
-                <button key={item.material_id ?? item.label} type="button" onClick={() => onMaterial(item.material_id)} title={`Show ${item.label} in the full view`}
+                <button key={item.material_id ?? item.label} data-sk-open="" type="button" onClick={() => onMaterial(item.material_id)} title={`Show ${item.label} in the full view`}
                   className="ui-focus group flex items-center gap-3 m-[0_-8px] p-[6px_8px] rounded-[10px] border-0 bg-transparent text-left text-[13px] cursor-pointer transition-colors duration-150 hover:bg-hover">
                   <span className="flex-1 min-w-0 flex flex-col"><b className="font-semibold text-text truncate">{item.label}</b><span className="text-[12px] text-muted">{formatQuantity(item.on_hand ?? 0, item.unit, Math.max(Number(item.on_hand) || 0, Number(item.low_level) || 0))} left</span></span>
                   <StockStatus status={item.status} className="flex-none text-[12px]" />
@@ -244,7 +246,7 @@ export function SummaryPanel({ branch, display, brand, brandLabel, ops, loading,
                 <span key={r.id} className="flex items-center justify-between gap-3 text-[13px]"><span className="font-mono text-[12.5px] text-text truncate">{r.request_number}</span><span className="flex-none text-text-secondary">{r.status === 'returned' ? 'Returned' : supplyStatusLabel(r.status)}</span></span>
               ))}
             </section>
-          </>
+          </SkeletonShape>
         )}
       </div>
       <footer className="flex-none p-[14px_16px] border-t border-line bg-panel-2"><button type="button" className="ui-btn ui-btn-primary w-full" onClick={onFull}><FaExpand aria-hidden="true" /> Open full view</button></footer>

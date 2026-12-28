@@ -30,6 +30,7 @@ import { redesignRoutes } from './routes/redesign.ts';
 import { publicRoutes } from './routes/publicRoutes.ts';
 import { BUILD } from './build-info.ts';
 import { syncScheduleNotices } from './services/schedule/notices.ts';
+import { closeOverdueApprovals } from './services/schedule/approval.ts';
 import { loadScheduleLimits } from './services/schedule/settings.ts';
 
 export function createApp(deps: Deps, allowedOrigins: string[] = ['*']) {
@@ -45,7 +46,11 @@ export function createApp(deps: Deps, allowedOrigins: string[] = ['*']) {
   app.use('*', async (c, next) => { c.set('deps', deps); await next(); });
   app.use('*', costingFilter);
   // After any schedule change: the applicants concerned get their email. It never fails the change itself.
+  // Before: bookings nobody approved in time go back to Sales.
   app.use('*', async (c, next) => {
+    if (/\/(activities|schedule-sessions|pipeline)(\/|$)/.test(c.req.path)) {
+      try { await closeOverdueApprovals(deps.db); } catch (error) { console.error('Schedule approvals:', error); }
+    }
     await next();
     if (c.req.method === 'GET' || c.res.status >= 300 || !/\/(activities|schedule-sessions)(\/|$)/.test(c.req.path)) return;
     try { await syncScheduleNotices(deps.db, String(c.req.header('origin') ?? '')); } catch (error) { console.error('Schedule emails:', error); }

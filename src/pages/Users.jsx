@@ -5,7 +5,9 @@ import { api, firstValidationMessage } from '../lib/api';
 import useRemote from '../lib/useRemote';
 import { formatDate, titleCase } from '../lib/format';
 import { useAuth } from '../context/AuthContext';
-import { EmptyState, Field, LoadingState, Modal, Notice, PageHeader } from '../components/ApiUi';
+import { EmptyState, Field, Modal, Notice, PageHeader } from '../components/ApiUi';
+import { SkeletonShape } from '../components/SkeletonView';
+import { PAGE_META, USERS } from '../lib/skeletonSamples';
 import SlidingPagination from '../components/SlidingPagination';
 import { accountBadge, localDateTimeInput } from '../lib/accountStatus';
 
@@ -75,7 +77,8 @@ export default function Users() {
     search,
     role: tab === 'branch' ? 'franchisee' : (roleFilter || 'staff'),
   }), [page, search, tab, roleFilter]);
-  const visibleUsers = (remote.data?.data || []).filter((user) => {
+  const waiting = remote.loading; // every new list (tab, role, page, search) loads in the shape of the table
+  const visibleUsers = waiting ? USERS : (remote.data?.data || []).filter((user) => {
     const userRole = user.role?.name || user.role;
     return tab === 'branch'
       ? userRole === 'franchisee'
@@ -195,11 +198,11 @@ export default function Users() {
 
   const createUser = (event) => { event.preventDefault(); void sendInvite(false); };
 
-  const resend = async (user) => {
+  const resend = async (user, action = 'resend-invite') => {
     setActionError('');
     setSuccess('');
     try {
-      const response = await api.post(`/users/${user.id}/resend-invite`);
+      const response = await api.post(`/users/${user.id}/${action}`);
       setSuccess(response.message || `Invite email sent to ${user.email}.`);
       await remote.reload();
     } catch (error) {
@@ -258,6 +261,7 @@ export default function Users() {
   const onUpdate = (user, action) => {
     if (action === 'archive') openArchive(user);
     else if (action === 'resend') void resend(user);
+    else if (action === 'reset') void resend(user, 'send-password-reset');
     else if (action === 'cancel') { setActionError(''); setSuccess(''); setCancelTarget(user); }
   };
 
@@ -293,7 +297,8 @@ export default function Users() {
       </div>
 
       <section className="data-panel overflow-hidden mb-[18px] border border-line rounded-[10px] [background:color-mix(in_srgb,_var(--panel)_96%,_transparent)] [box-shadow:var(--shadow-sm)] [transition:border-color_.2s_ease,_box-shadow_.2s_ease] hover:border-line-strong hover:[box-shadow:var(--shadow-md)]">
-        {remote.loading ? <LoadingState /> : !visibleUsers.length ? (
+        <SkeletonShape when={waiting} label="Loading users">
+        {!visibleUsers.length ? (
           <EmptyState label={tab === 'branch' ? 'No branch accounts match this search.' : 'No staff users match this search.'} detail="Clear the search or create a new account. Archived users are in Admin settings → Archive." />
         ) : (
           <div className="table-wrap overflow-x-auto">
@@ -350,7 +355,10 @@ export default function Users() {
                                 <option value="cancel">Cancel invite</option>
                               </>
                             ) : (
-                              <option value="archive">Archive (suspend)</option>
+                              <>
+                                {user.account_status === 'active' && <option value="reset">Send password reset</option>}
+                                <option value="archive">Archive (suspend)</option>
+                              </>
                             )}
                           </select>
                         )}
@@ -362,7 +370,8 @@ export default function Users() {
             </table>
           </div>
         )}
-        <SlidingPagination meta={remote.data?.meta} onPage={setPage} />
+        <SlidingPagination meta={waiting ? remote.data?.meta ?? PAGE_META : remote.data?.meta} onPage={setPage} />
+        </SkeletonShape>
       </section>
 
       {showCreate && (

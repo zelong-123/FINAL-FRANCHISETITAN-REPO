@@ -65,7 +65,7 @@ publicRoutes.post('/public/inquiries', async (c) => {
   if (brandId && !(await db.query(`select 1 from brands where id = $1 and is_active`, [brandId])).length) fail('brand_id', 'Choose a brand from the list.');
   const noLocation = ['1', 'true', 'yes'].includes(String(input.no_location));
   const preferred = noLocation ? null : await readLocation(db, input.location, 'location', { full: true });
-  const residence = input.residence?.city_code ? await readLocation(db, input.residence, 'residence', { required: true }) : null;
+  const residence = await readLocation(db, input.residence, 'residence', { required: true });
   const budget = clean(input.budget_range, 40);
   if (!BUDGETS.includes(budget)) fail('budget_range', 'Choose your budget range.');
   const orientation = 'office'; // Orientation & Tasting is held at the Main Office only.
@@ -226,7 +226,9 @@ publicRoutes.get('/public/links/:token/document/:kind', async (c) => {
   if (!((kind === 'loi' && link.stage === 'loi_site') || (kind === 'agreement' && link.stage === 'payment'))) abort(404, 'Not available on this link.');
   const signed = await latestSigned(db, a.id, kind);
   if (signed && !(await mayResign(db, link, a, kind, signed))) {
-    const [d] = await db.query(`select body, signature_png, signed_at, reference, signer_name from signed_documents where id = $1`, [signed.id]);
+    const [d] = await db.query(`select body, body_sha256, signature_png, signed_at, reference, signer_name, otp_contact,
+        (select jsonb_build_object('signer_name', k.signer_name, 'signature_png', k.signature_png, 'signed_at', k.signed_at) from agreement_countersigns k where k.signed_document_id = d.id) as countersign
+      from signed_documents d where d.id = $1`, [signed.id]);
     return ok(c, { kind, signed: true, ...d });
   }
   return ok(c, { ...(await preview(db, a, kind as 'loi' | 'agreement')), signed: false });
@@ -383,7 +385,7 @@ publicRoutes.get('/public/schedule/:token', async (c) => {
   return ok(c, {
     name: n!.full_name, activity: sessionTitle(n!.activity_type), starts_at: n!.starts_at, ends_at: n!.ends_at, venue: n!.venue, current: n!.current, cancelled: n!.kind === 'cancelled',
     sales: { name: n!.sales_name, phone: n!.sales_phone }, blocker, options: blocker ? [] : await requestOptions(db, n!),
-    request: n!.request_state ? { state: n!.request_state, start_at: n!.requested_start_at, end_at: n!.requested_end_at, reason: n!.decline_reason } : null,
+    request: n!.request_state ? { state: n!.request_state === 'endorsed' ? 'requested' : n!.request_state, start_at: n!.requested_start_at, end_at: n!.requested_end_at, reason: n!.decline_reason } : null,
   });
 });
 

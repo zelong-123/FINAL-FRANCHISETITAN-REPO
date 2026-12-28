@@ -1,7 +1,7 @@
 // Run with: node --test src/lib/scheduleSessions.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { addMinutes, brandCheck, isBeforeScheduledDay, manilaIso, minutesBetween, participantDidNotAttend, sessionDidNotAttend, sessionPayload, splitManila } from './scheduleSessions.js';
+import { addMinutes, brandCheck, isBeforeScheduledDay, manilaIso, minutesBetween, participantDidNotAttend, sessionDidNotAttend, sessionPhase, sessionPayload, splitManila } from './scheduleSessions.js';
 
 test('Manila time round trip', () => {
   assert.equal(manilaIso('2026-11-16', '13:00'), '2026-11-16T13:00:00+08:00');
@@ -9,22 +9,23 @@ test('Manila time round trip', () => {
   assert.equal(manilaIso('', '13:00'), '');
 });
 
-test('did not attend: No Show seats, and live sessions whose start already passed', () => {
+test('did not attend: No Show seats, and live sessions not logged within 1 hour after the end', () => {
   const start = '2026-11-24T09:00:00+08:00';
-  const afterStart = new Date('2026-11-24T09:30:00+08:00').getTime();
-  const beforeStart = new Date('2026-11-24T08:30:00+08:00').getTime();
+  const end = '2026-11-24T11:00:00+08:00';
+  const late = new Date('2026-11-24T12:01:00+08:00').getTime();
+  const inTime = new Date('2026-11-24T11:59:00+08:00').getTime();
   const seat = (status) => ({ attendance_status: status });
-  const session = (status, participants) => ({ status, start_at: start, active_participants: participants });
+  const session = (status, participants) => ({ status, start_at: start, end_at: end, active_participants: participants });
 
-  assert.equal(participantDidNotAttend(session('confirmed', []), seat('no_show'), afterStart), true);
-  assert.equal(participantDidNotAttend(session('confirmed', []), seat('scheduled'), afterStart), true);
-  assert.equal(participantDidNotAttend(session('confirmed', []), seat('scheduled'), beforeStart), false);
-  assert.equal(participantDidNotAttend(session('confirmed', []), seat('attended'), afterStart), false);
-  assert.equal(participantDidNotAttend(session('confirmed', []), seat('completed'), afterStart), false);
-  assert.equal(participantDidNotAttend(session('completed', []), seat('scheduled'), afterStart), false);
-  assert.equal(sessionDidNotAttend(session('confirmed', [seat('attended'), seat('scheduled')]), afterStart), true);
-  assert.equal(sessionDidNotAttend(session('confirmed', [seat('attended'), seat('completed')]), afterStart), false);
-  assert.equal(sessionDidNotAttend({ status: 'confirmed', start_at: start }, afterStart), false);
+  assert.equal(participantDidNotAttend(session('confirmed', []), seat('no_show'), late), true);
+  assert.equal(participantDidNotAttend(session('confirmed', []), seat('scheduled'), late), true);
+  assert.equal(participantDidNotAttend(session('confirmed', []), seat('scheduled'), inTime), false);
+  assert.equal(participantDidNotAttend(session('confirmed', []), seat('attended'), late), false);
+  assert.equal(participantDidNotAttend(session('confirmed', []), seat('completed'), late), false);
+  assert.equal(participantDidNotAttend(session('completed', []), seat('scheduled'), late), false);
+  assert.equal(sessionDidNotAttend(session('confirmed', [seat('attended'), seat('scheduled')]), late), true);
+  assert.equal(sessionDidNotAttend(session('confirmed', [seat('attended'), seat('completed')]), late), false);
+  assert.equal(sessionDidNotAttend({ status: 'confirmed', start_at: start }, late), false);
 });
 
 test('end time follows the default duration', () => {
@@ -65,4 +66,15 @@ test('early completion is judged by the Manila day, not the hour', () => {
   assert.equal(isBeforeScheduledDay('2026-11-05T23:59:00+08:00', now), false);
   assert.equal(isBeforeScheduledDay('2026-11-01T09:00:00+08:00', now), false);
   assert.equal(isBeforeScheduledDay(null, now), false);
+});
+
+test('session phase: ongoing during its time, needs a log for the hour after, then nothing', () => {
+  const at = (t) => new Date(`2026-12-28T${t}:00+08:00`).getTime();
+  const s = (attendance, status = 'confirmed') => ({ status, start_at: '2026-12-28T09:00:00+08:00', end_at: '2026-12-28T11:00:00+08:00', active_participants: [{ attendance_status: attendance }] });
+  assert.equal(sessionPhase(s('scheduled'), at('08:59')), null);
+  assert.equal(sessionPhase(s('scheduled'), at('09:00')), 'ongoing');
+  assert.equal(sessionPhase(s('scheduled'), at('11:00')), 'needs_log');
+  assert.equal(sessionPhase(s('completed'), at('11:30')), null);
+  assert.equal(sessionPhase(s('scheduled'), at('12:01')), null);
+  assert.equal(sessionPhase(s('scheduled', 'cancelled'), at('10:00')), null);
 });

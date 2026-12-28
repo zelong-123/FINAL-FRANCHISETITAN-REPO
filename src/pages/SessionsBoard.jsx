@@ -15,39 +15,44 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import SectionTabs from '../components/redesign/SectionTabs';
 import { api, firstValidationMessage } from '../lib/api';
+import { ACTIVITY_COLORS } from '../lib/scheduleSessions';
 import useRemote from '../lib/useRemote';
 import useLiveRefresh from '../lib/useLiveRefresh';
 import { useAuth } from '../context/AuthContext';
-import { LoadingState, Notice } from '../components/ApiUi';
+import { Notice } from '../components/ApiUi';
+import { SkeletonShape } from '../components/SkeletonView';
+import { SESSIONS } from '../lib/skeletonSamples';
 import { Button, MetricCard, Pager, usePaged, PANEL_STICKY, usePanelInView } from '../components/redesign/ui';
-import { FaCalendarDay, FaCalendarCheck, FaClipboardList, FaClock, FaHourglassHalf, FaRightLeft, FaTriangleExclamation } from 'react-icons/fa6';
+import { FaBan, FaCalendarDay, FaCalendarCheck, FaClipboardList, FaClock, FaHourglassHalf, FaRightLeft, FaTriangleExclamation } from 'react-icons/fa6';
 
-const TYPE_COLOR = { orientation: '#818cf8', training: '#f472b6' };
+const TYPE_COLOR = ACTIVITY_COLORS;
 /** Status as coloured text, no background. */
 const STATUS_STYLE = {
   Scheduled: 'text-text-secondary', 'In session': 'text-[#38bdf8]',
   'Needs log': 'text-[#fbbf24]', 'Log overdue': 'text-[#f87171]',
   'Waiting for Admin': 'text-[#8b8cff]', Verified: 'text-[#4ade80]',
   'Did Not Attend': 'text-[#f87171]',
-  'Awaiting approval': 'text-[#c084fc]',
+  'Awaiting approval': 'text-[#c084fc]', 'Not approved': 'text-[#f87171]',
 };
-const RANK = ['Log overdue', 'Needs log', 'In session', 'Waiting for Admin', 'Awaiting approval', 'Scheduled', 'Did Not Attend', 'Verified'];
+const RANK = ['Log overdue', 'Needs log', 'In session', 'Waiting for Admin', 'Not approved', 'Awaiting approval', 'Scheduled', 'Did Not Attend', 'Verified'];
 const NEEDS_ACTION = ['Needs log', 'Log overdue', 'Waiting for Admin'];
 const manila = (opts) => new Intl.DateTimeFormat('en-PH', { timeZone: 'Asia/Manila', ...opts });
 const dayKey = (d) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila' }).format(new Date(d));
 const dayLabel = (d) => manila({ weekday: 'short', month: 'short', day: 'numeric' }).format(new Date(d));
 const fullDate = (d) => manila({ month: 'short', day: 'numeric', year: 'numeric' }).format(new Date(d));
 const time = (d) => manila({ hour: 'numeric', minute: '2-digit' }).format(new Date(d));
-const field = 'min-h-[36px] px-2 rounded-[6px] border border-input-line bg-input-bg text-text text-[13px]';
+const field = 'min-h-[36px] px-2 rounded-[10px] border border-input-line bg-input-bg text-text text-[13px]';
 
 /** Ended, and somebody in it is not logged yet: the blue dot of the assigned Sales user. */
 const toComplete = (s) => s.people.some((p) => ['Needs log', 'Log overdue'].includes(p.live_status));
 /** Set, moved, approved or asked to be changed by somebody else, and not opened yet by this user. */
-const NEWS_LABEL = { new: 'New schedule', moved: 'Schedule moved', approved: 'Schedule approved' };
+const NEWS_LABEL = { new: 'New schedule', moved: 'Schedule moved', approved: 'Schedule approved', change: 'New time to approve', kept: 'New time not approved', rejected: 'Schedule not approved' };
 const hasNews = (s) => s.people.some((p) => p.news);
 /** An applicant in it asked for another schedule, and Sales has not answered yet. */
 const asksToMove = (p) => Boolean(p.request) && p.live_status === 'Scheduled';
 const toAnswer = (s) => s.people.some(asksToMove);
+/** What Admin has to approve: a schedule set by Sales, or a new time for an approved one. */
+const toApprove = (p) => p.live_status === 'Awaiting approval' || Boolean(p.change);
 
 export default function SessionsBoard() {
   const { role } = useAuth();
@@ -75,11 +80,13 @@ export default function SessionsBoard() {
   useLiveRefresh(() => reload({ silent: true }));
   useEffect(() => { const t = setInterval(() => reload({ silent: true }), 60_000); return () => clearInterval(t); }, [reload]);
 
-  const source = showDone ? done.data : data;
+  const first = loading && !data;
+  const listLoading = first || (showDone && done.loading && !done.data);
+  const source = listLoading ? SESSIONS : showDone ? done.data : data;
   const sessions = useMemo(() => {
     const map = new Map();
     for (const r of source?.rows ?? []) {
-      const key = `${r.activity_type}|${r.starts_at}|${r.venue ?? ''}|${r.handler ?? ''}`;
+      const key = `${r.activity_type}|${r.starts_at}|${r.venue ?? ''}|${r.handler ?? ''}|${r.live_status === 'Not approved'}`;
       if (!map.has(key)) map.set(key, { key, type: r.activity_type, label: r.type_label, starts_at: r.starts_at, ends_at: r.ends_at, venue: r.venue, handler: r.handler, people: [] });
       map.get(key).people.push(opened[r.id] === source ? { ...r, news: null } : r);
     }
@@ -90,8 +97,9 @@ export default function SessionsBoard() {
   const needle = searchText.trim().toLowerCase();
   const matches = (s) => !needle || [s.label, s.venue, s.handler, s.brand, ...s.people.flatMap((p) => [p.full_name, p.applicant_code])]
     .some((v) => String(v ?? '').toLowerCase().includes(needle));
-  const visible = sessions.filter((s) => (type === 'all' || s.type === type) && matches(s)
-    && (showDone || !queue || (queue === 'today' ? dayKey(s.starts_at) === today : queue === 'requests' ? toAnswer(s) : s.people.some((p) => p.live_status === queue)))
+  // The samples of the loading view belong to nobody: they are never filtered by applicant.
+  const visible = listLoading ? (focusApplicant ? sessions.slice(0, 1) : sessions) : sessions.filter((s) => (type === 'all' || s.type === type) && matches(s)
+    && (showDone || !queue || (queue === 'today' ? dayKey(s.starts_at) === today : queue === 'requests' ? toAnswer(s) : queue === 'Awaiting approval' ? s.people.some(toApprove) : s.people.some((p) => p.live_status === queue)))
     && (!focusApplicant || s.people.some((p) => p.applicant_id === focusApplicant)));
   // Sessions needing action first, then by day (completed: newest first); 10 a page, grouped by day.
   const late = (s) => !showDone && NEEDS_ACTION.includes(s.status) && dayKey(s.starts_at) < today;
@@ -122,30 +130,27 @@ export default function SessionsBoard() {
     api.post('/pipeline/sessions/seen', { ids }).then(() => reload({ silent: true })).catch(() => {});
   }, [selected?.key]); // eslint-disable-line react-hooks/exhaustive-deps
   const newPages = [...new Set(ordered.flatMap((s, i) => (hasNews(s) ? [Math.floor(i / paged.perPage) + 1] : [])))];
-  const c = data?.counts;
+  const c = data?.counts ?? (first ? SESSIONS.counts : null);
   const queues = c ? [
+    { key: 'Awaiting approval', icon: FaHourglassHalf, label: 'Awaiting approval', count: c.awaiting_approval, hint: 'Set or moved by Sales: Admin approves', color: '#c084fc' },
     { key: 'Needs log', icon: FaClipboardList, label: 'Needs log', count: c.needs_log, hint: 'Ended, attendance not logged yet', color: '#d97706' },
     { key: 'Log overdue', icon: FaTriangleExclamation, label: 'Log overdue', count: c.overdue, hint: 'Not logged by the end of the next working day: Did Not Attend only', color: '#ef4444' },
     { key: 'today', icon: FaCalendarDay, label: 'Today', count: c.today, hint: 'Sessions today', color: '#0ea5e9' },
     { key: 'Waiting for Admin', icon: FaClock, label: 'Waiting for Admin', count: c.waiting_admin, hint: 'Logged, to verify', color: '#6366f1' },
-    { key: 'requests', icon: FaRightLeft, label: 'Schedule requests', count: c.requests ?? 0, hint: 'Applicants who asked for another schedule; Sales answers', color: '#a855f7' },
-    ...(c.awaiting_approval ? [{ key: 'Awaiting approval', icon: FaHourglassHalf, label: 'Awaiting approval', count: c.awaiting_approval, hint: 'Older bookings that still wait for Admin', color: '#a855f7' }] : []),
+    { key: 'requests', icon: FaRightLeft, label: 'Schedule requests', count: c.requests ?? 0, hint: 'Applicants who asked for another schedule: Sales reviews first, then Admin approves', color: '#a855f7' },
+    ...(c.not_approved ? [{ key: 'Not approved', icon: FaBan, label: 'Not approved', count: c.not_approved, hint: 'Returned by Admin: Sales sets another schedule', color: '#ef4444' }] : []),
   ] : [];
-  const dot = showDone ? 0 : sessions.flatMap((s) => s.people).filter((p) => p.news || ['Needs log', 'Log overdue'].includes(p.live_status) || (role === 'sales' && asksToMove(p))).length;
-  const listLoading = showDone ? done.loading && !done.data : loading && !data;
   const after = (m) => { setToast(m); reload({ silent: true }); if (showDone) done.reload?.({ silent: true }); };
 
   return (
-    <div className="page-container w-full max-w-[1680px] mx-auto box-border px-[14px] min-[861px]:pl-[34px] min-[861px]:pr-[20px] pt-[4px] pb-[24px] flex flex-col gap-[18px]">
+    <div className="page-container w-full max-w-[1680px] mx-auto box-border px-[14px] min-[861px]:pl-[34px] min-[861px]:pr-[20px] pt-[12px] pb-[24px] flex flex-col gap-[18px]">
       {toast && <div role="status" className="fixed bottom-5 right-5 z-50 px-4 py-3 rounded-[8px] bg-[#16a34a] text-white text-[14px] font-semibold shadow-xl">{toast}</div>}
-      <div className="flex flex-col gap-[6px]">
-        <h1 className="m-0 text-[26px] leading-tight font-extrabold text-text uppercase tracking-[.02em]">Pipeline sessions</h1>
-        <SectionTabs set="activities" extra={{ Pipeline: dot }} />
-      </div>
+      <SectionTabs set="activities" />
 
-      <section aria-label="Session summary" className="flex flex-wrap items-center gap-[10px]">
-        {queues.map((x) => <MetricCard quiet key={x.key} icon={x.icon} label={x.label} count={x.count} color={x.color} hint={x.hint} on={!showDone && queue === x.key} onClick={() => { setShowDone(false); setQueue(queue === x.key ? '' : x.key); }} />)}
-        <Button variant="primary" className="ml-auto" onClick={() => navigate('/activities/older?view=master-schedule&book=1')}>Book a session</Button>
+      <SkeletonShape when={first} label="Loading activities" className="flex flex-col gap-[18px]">
+      <section aria-label="Session summary" className="flex flex-wrap items-center gap-[8px]">
+        {queues.map((x) => <MetricCard quiet fill key={x.key} icon={x.icon} label={x.label} count={x.count} color={x.color} hint={x.hint} on={!showDone && queue === x.key} onClick={() => { setShowDone(false); setQueue(queue === x.key ? '' : x.key); }} />)}
+        <Button variant="primary" className="flex-none ml-auto" onClick={() => navigate('/activities/older?view=master-schedule&book=1')}>Book a session</Button>
       </section>
 
       <div className="flex gap-[6px] flex-wrap items-center">
@@ -168,35 +173,37 @@ export default function SessionsBoard() {
           </span>
         )}
         {focusApplicant && <span className="inline-flex items-center gap-2 ml-2 text-[12.5px] text-muted">Showing one applicant only<Link to="/activities" onClick={() => setPicked(null)} className="font-semibold text-accent">Show everyone</Link></span>}
-        <label className="ml-auto flex-[0_1_420px] min-w-[240px] flex items-center gap-2 min-h-[38px] px-3 border border-input-line rounded-[6px] bg-input-bg text-muted text-[13px]">Search
+        <label className="ml-auto flex-[0_1_420px] min-w-[240px] flex items-center gap-2 min-h-[38px] px-3 border border-input-line rounded-[10px] bg-input-bg text-muted text-[13px]">Search
           <input aria-label="Search sessions" placeholder="Applicant, code, handler, place" value={searchText} onChange={(e) => setSearchText(e.target.value)} className="flex-1 min-w-0 border-0 bg-transparent text-text text-[14px] outline-none" />
         </label>
       </div>
       {(error || done.error) && <Notice type="error">{error || done.error}</Notice>}
       {showDone && <span className="-mt-[8px] text-[12.5px] text-muted">Completed and verified sessions of {doneBy === 'month' ? manila({ month: 'long', year: 'numeric' }).format(new Date(`${doneMonth}-01T00:00:00+08:00`)) : manila({ month: 'long', day: 'numeric', year: 'numeric' }).format(new Date(`${doneDay}T00:00:00+08:00`))}, newest first.</span>}
 
+      <SkeletonShape when={listLoading && !first} label="Loading sessions">
       <div className="flex flex-wrap gap-4 items-start">
         <div className="flex-[999_1_640px] min-w-0 border border-line rounded-[8px] bg-panel overflow-x-auto">
           <div className="min-w-[600px]">
             <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,1.8fr)_minmax(0,1.5fr)_minmax(0,1.4fr)] gap-x-5 px-5 py-3 border-b border-line text-[11px] font-bold tracking-[.08em] uppercase text-muted">
               <span>Applicants</span><span>Session</span><span>Date</span><span>Status</span>
             </div>
-            {listLoading ? <LoadingState label="Loading sessions…" /> : groups.length === 0 ? <div className="p-6 text-[14px] text-muted">{showDone ? 'No completed sessions in this period.' : 'No sessions here.'}</div> : groups.map((g) => (
+            {groups.length === 0 ? <div className="p-6 text-[14px] text-muted">{showDone ? 'No completed sessions in this period.' : 'No sessions here.'}</div> : groups.map((g) => (
               <div key={g.label}>
                 <div className="px-4 py-2 bg-surface-subtle text-[11.5px] font-extrabold text-text-secondary tracking-[.06em] uppercase border-b border-line">{g.label}</div>
                 {g.items.map((s) => {
                   const on = selected?.key === s.key;
                   const mins = Math.round((new Date(s.ends_at) - new Date(s.starts_at)) / 60000);
                   // Opened for one applicant: the row names that applicant only.
-                  const shown = focusApplicant ? s.people.filter((p) => p.applicant_id === focusApplicant) : s.people;
+                  const own = focusApplicant ? s.people.filter((p) => p.applicant_id === focusApplicant) : [];
+                  const shown = own.length ? own : s.people;
                   return (
-                    <button key={s.key} type="button" aria-pressed={on} onClick={() => setPicked(on ? null : s.key)}
+                    <button key={s.key} data-sk-open="" type="button" aria-pressed={on} onClick={() => setPicked(on ? null : s.key)}
                       className={`w-full text-left grid grid-cols-[minmax(0,2fr)_minmax(0,1.8fr)_minmax(0,1.5fr)_minmax(0,1.4fr)] gap-x-5 items-center px-5 py-[14px] border-0 border-b border-line cursor-pointer text-text ${on ? 'bg-surface-strong' : 'bg-transparent hover:bg-hover'}`}
                       style={{ borderLeft: `3px solid ${on ? '#6366f1' : 'transparent'}` }}>
-                      <span className="flex flex-col gap-[2px]"><span className="text-[13px] font-extrabold uppercase tracking-[.02em]">{((role === 'sales' && toComplete(s)) || hasNews(s)) && <span role="img" aria-label={hasNews(s) ? 'New' : 'To complete'} title={hasNews(s) ? 'New: click to view' : 'This session ended: complete it'} className="session-dot" />}{shown[0].full_name}{!focusApplicant && s.people.length > 1 ? <span className="font-semibold normal-case text-muted">, +{s.people.length - 1}</span> : ''}</span><span className="text-[11.5px] text-muted">{focusApplicant ? (shown[0].live_status) : `${s.people.length} applicant${s.people.length > 1 ? 's' : ''}`}</span></span>
-                      <span className="flex items-center gap-2"><span className="flex-none w-[9px] h-[9px] rounded-full" style={{ background: TYPE_COLOR[s.type] }} /><span className="flex flex-col gap-[2px]"><span className="text-[13px] font-normal">{s.label}</span><span className="text-[11.5px] text-muted">{s.brand || '—'}</span></span></span>
+                      <span className="flex flex-col gap-[2px]"><span className="text-[14px] font-semibold">{((role === 'sales' && toComplete(s)) || hasNews(s)) && <span role="img" aria-label={hasNews(s) ? 'New' : 'To complete'} title={hasNews(s) ? 'New: click to view' : 'This session ended: complete it'} className="session-dot" />}{shown[0].full_name}{!focusApplicant && s.people.length > 1 ? <span className="font-normal text-muted">, +{s.people.length - 1}</span> : ''}</span><span className="text-[11.5px] text-muted">{focusApplicant ? (shown[0].live_status) : `${s.people.length} applicant${s.people.length > 1 ? 's' : ''}`}</span></span>
+                      <span className="flex items-center gap-2"><span data-sk-block="" className="flex-none w-[9px] h-[9px] rounded-full" style={{ background: TYPE_COLOR[s.type] }} /><span className="flex flex-col gap-[2px]"><span className="text-[13px] font-normal">{s.label}</span><span className="text-[11.5px] text-muted">{s.brand || '—'}</span></span></span>
                       <span className="flex flex-col gap-[2px]" title={mins >= 60 ? `${Math.round(mins / 60)} hour${mins >= 120 ? 's' : ''}` : `${mins} min`}><span className="text-[13.5px] font-bold">{fullDate(s.starts_at)}</span><span className="text-[12px] text-muted">{time(s.starts_at)} – {time(s.ends_at)}</span></span>
-                      <span className={`text-[13px] font-bold ${STATUS_STYLE[focusApplicant ? shown[0].live_status : s.status] ?? 'text-muted'}`}>{focusApplicant ? shown[0].live_status : s.status}{role === 'sales' && toComplete(s) && <span className="block text-[12px] font-semibold text-primary-text">Complete session</span>}{toAnswer(s) && <span className="block text-[12px] font-semibold text-[#c084fc]">Schedule request</span>}{NEWS_LABEL[s.people[0].news] && <span className="block text-[12px] font-semibold text-[#60a5fa]">{NEWS_LABEL[s.people[0].news]}</span>}{role === 'admin' && s.status === 'Waiting for Admin' && <span className="block text-[12px] font-semibold text-primary-text">Verify</span>}</span>
+                      <span className={`text-[13px] font-normal ${STATUS_STYLE[focusApplicant ? shown[0].live_status : s.status] ?? 'text-muted'}`}>{focusApplicant ? shown[0].live_status : s.status}{role === 'sales' && toComplete(s) && <span className="block text-[12px] font-medium text-primary-text">Complete session</span>}{toAnswer(s) && <span className="block text-[12px] font-medium text-[#c084fc]">Schedule request</span>}{s.people.some((p) => p.change) && !['change', 'moved'].includes(s.people[0].news) && <span className="block text-[12px] font-medium text-[#c084fc]">New time to approve</span>}{NEWS_LABEL[s.people[0].news] && <span className="block text-[12px] font-medium text-[#60a5fa]">{NEWS_LABEL[s.people[0].news]}</span>}{role === 'admin' && s.status === 'Waiting for Admin' && <span className="block text-[12px] font-medium text-primary-text">Verify</span>}</span>
                     </button>
                   );
                 })}
@@ -208,12 +215,15 @@ export default function SessionsBoard() {
         {selected && <SessionPanel key={selected.key} session={selected} role={role} focusApplicant={focusApplicant} onClose={() => setPicked(null)} onDone={after} />}
       </div>
 
+      </SkeletonShape>
+      </SkeletonShape>
+
       <div className="flex flex-wrap gap-[14px] items-center px-4 py-3 border border-dashed border-line-strong rounded-[8px] text-[12px] text-muted">
         <b className="text-text">Session types</b>
         <span className="inline-flex items-center gap-[6px]"><span className="w-[10px] h-[10px] rounded-full" style={{ background: TYPE_COLOR.orientation }} />Orientation &amp; Tasting · stage 2 · up to 5 · Main Office</span>
         <span className="inline-flex items-center gap-[6px]"><span className="w-[10px] h-[10px] rounded-full" style={{ background: TYPE_COLOR.training }} />Crew training · stage 6 · 1 · same brand</span>
-        <b className="text-text ml-2">Statuses</b><span>Scheduled → In session → Needs log → Log overdue (not logged by the end of the next working day) → Waiting for Admin → Verified · or Did Not Attend</span>
-        <span>Only the assigned Sales user sets, moves and completes a session; Admin verifies. Mon–Fri 9–5, no past dates, 1-hour handler gap. Nothing is marked automatically.</span>
+        <b className="text-text ml-2">Statuses</b><span>Awaiting approval → Scheduled (approved by Admin, official) → In session → Needs log → Log overdue (not logged by the end of the next working day) → Waiting for Admin → Verified · or Did Not Attend</span>
+        <span>The assigned Sales user sets, moves and completes a session; Admin approves the schedule and verifies the attendance. Mon–Fri 9–5, at least 1 day ahead, 1-hour handler gap. Nothing is marked automatically.</span>
       </div>
     </div>
   );
@@ -245,7 +255,14 @@ function SessionPanel({ session, role, focusApplicant, onDone, onClose }) {
   // The brand starts as the one on the applicant's record; Sales changes it only when another was chosen.
   const brandOf = (p) => marks[p.id]?.brand ?? (p.preferred_brand_id ? String(p.preferred_brand_id) : '');
   const validOf = (p) => { const m = marks[p.id]; return m && (m.attended === 'yes' ? (session.type !== 'orientation' || brandOf(p)) : m.attended === 'no' && reasonOk(p)); };
-  const markAll = () => setMarks((m) => ({ ...m, ...Object.fromEntries(markable.map((p) => [p.id, { ...(m[p.id] ?? {}), attended: 'yes' }])) }));
+  // Mark all attended, and the same button again puts back the choices made before it.
+  const [beforeAll, setBeforeAll] = useState({});
+  const allAttended = markable.length > 0 && markable.every((p) => marks[p.id]?.attended === 'yes');
+  const toggleAll = () => {
+    const next = allAttended ? beforeAll : Object.fromEntries(markable.map((p) => [p.id, 'yes']));
+    setBeforeAll(allAttended ? {} : Object.fromEntries(markable.map((p) => [p.id, marks[p.id]?.attended])));
+    setMarks((m) => ({ ...m, ...Object.fromEntries(markable.map((p) => [p.id, { ...(m[p.id] ?? {}), attended: next[p.id] }])) }));
+  };
   const ready = open.filter(validOf);
   const logOne = async (p) => {
     const m = marks[p.id];
@@ -277,7 +294,7 @@ function SessionPanel({ session, role, focusApplicant, onDone, onClose }) {
   const adjust = async (p) => {
     const m = marks[p.id] ?? {};
     setError('');
-    if (p.live_status === 'Did Not Attend') { navigate(bookAgainLink(p)); return; }
+    if (['Did Not Attend', 'Not approved'].includes(p.live_status)) { navigate(bookAgainLink(p)); return; }
     if (m.attended === 'no') {
       if (!reasonOk(p)) { setError('Give the reason for Did Not Attend first (at least 5 characters).'); return; }
       setBusy(true);
@@ -287,11 +304,12 @@ function SessionPanel({ session, role, focusApplicant, onDone, onClose }) {
     if (p.live_status === 'Log overdue') { setError('Mark Did Not Attend with a reason first, then adjust the schedule.'); return; }
     navigate(`/activities/older?view=master-schedule&edit=${p.id}`);
   };
+  const [rejecting, setRejecting] = useState(null); // { id, reason }
   const decide = async (p, action) => {
     setBusy(true); setError('');
     try {
-      await api.post(`/activities/${p.id}/${action}`);
-      onDone(action === 'approve' ? `Schedule approved for ${p.full_name}.` : `Schedule rejected for ${p.full_name}.`);
+      const r = await api.post(`/activities/${p.id}/${action}`, action === 'reject' ? { reason: rejecting.reason.trim() } : {});
+      setRejecting(null); onDone(`${p.full_name}: ${r.message}`);
     } catch (e) { setError(firstValidationMessage(e)); } finally { setBusy(false); }
   };
   const [declining, setDeclining] = useState(null); // { id, reason }
@@ -302,10 +320,10 @@ function SessionPanel({ session, role, focusApplicant, onDone, onClose }) {
       setDeclining(null); onDone(r.message);
     } catch (e) { setError(firstValidationMessage(e)); } finally { setBusy(false); }
   };
-  const canAdjust = (p) => staff && (['Scheduled', 'In session', 'Needs log'].includes(p.live_status) || (p.live_status === 'Log overdue' && isSales) || (p.live_status === 'Did Not Attend' && !p.rebooked));
+  const canAdjust = (p) => staff && (['Awaiting approval', 'Scheduled', 'In session', 'Needs log'].includes(p.live_status) || (p.live_status === 'Log overdue' && isSales) || (['Did Not Attend', 'Not approved'].includes(p.live_status) && !p.rebooked));
 
-  const statusTone = { 'Log overdue': 'text-[#f87171]', 'Did Not Attend': 'text-[#f87171]', 'Needs log': 'text-[#fbbf24]', 'In session': 'text-[#38bdf8]', 'Waiting for Admin': 'text-[#a5b4fc]', 'Awaiting approval': 'text-[#c084fc]', Verified: 'text-[#4ade80]' };
-  const loggedCount = people.filter((p) => !['In session', 'Needs log', 'Log overdue', 'Scheduled', 'Awaiting approval'].includes(p.live_status)).length;
+  const statusTone = { 'Log overdue': 'text-[#f87171]', 'Did Not Attend': 'text-[#f87171]', 'Needs log': 'text-[#fbbf24]', 'In session': 'text-[#38bdf8]', 'Waiting for Admin': 'text-[#a5b4fc]', 'Awaiting approval': 'text-[#c084fc]', 'Not approved': 'text-[#f87171]', Verified: 'text-[#4ade80]' };
+  const loggedCount = people.filter((p) => !['In session', 'Needs log', 'Log overdue', 'Scheduled', 'Awaiting approval', 'Not approved'].includes(p.live_status)).length;
   const label = 'text-[12.5px] font-semibold text-muted';
   const seg = 'flex-1 min-h-[38px] px-3 rounded-[6px] border text-[13px] font-bold cursor-pointer transition-colors';
   const wide = 'w-full min-h-[42px]';
@@ -314,7 +332,7 @@ function SessionPanel({ session, role, focusApplicant, onDone, onClose }) {
     <aside ref={panelRef} aria-label="Session detail" className={`flex-[1_1_380px] max-w-[440px] min-w-0 border border-line rounded-[8px] bg-panel flex flex-col animate-[panel-in_.22s_ease-out] ${PANEL_STICKY}`}>
       <div className="p-[20px_22px] border-b border-line flex justify-between items-start gap-3">
         <div className="flex flex-col gap-[6px] min-w-0">
-          <span className="flex items-center gap-[10px]"><span className="flex-none w-[10px] h-[10px] rounded-full" style={{ background: TYPE_COLOR[session.type] }} /><span className="text-[19px] font-extrabold text-text">{session.label}</span></span>
+          <span className="text-[19px] font-extrabold text-text">{session.label}</span>
           <span className="flex flex-col gap-[2px]"><span className="text-[14px] font-semibold text-text">{fullDate(session.starts_at)}</span><span className="text-[13px] text-text-secondary">{time(session.starts_at)} – {time(session.ends_at)}</span></span>
         </div>
         <button type="button" aria-label="Close details" title="Close (Esc)" onClick={onClose} className="flex-none w-[32px] h-[32px] rounded-[6px] border-0 bg-transparent text-muted text-[20px] leading-none cursor-pointer hover:text-text hover:bg-hover">×</button>
@@ -323,7 +341,7 @@ function SessionPanel({ session, role, focusApplicant, onDone, onClose }) {
       <div className="p-[18px_22px] flex flex-col gap-5">
         <div className="grid grid-cols-2 gap-x-4 gap-y-[14px]">
           {[['Brand', session.brand || '—'], ['Where', session.venue ?? '—'], ['Handler', session.handler ?? '—'], ['Status', session.status]].map(([k, v]) => (
-            <span key={k} className="flex flex-col gap-[3px] min-w-0"><span className={label}>{k}</span><span className={`text-[14px] font-bold break-words ${k === 'Status' ? statusTone[v] ?? 'text-text' : 'text-text'}`}>{v}</span></span>
+            <span key={k} className="flex flex-col gap-[3px] min-w-0"><span className={label}>{k}</span><span className={`text-[14px] break-words ${k === 'Status' ? `font-normal ${statusTone[v] ?? 'text-text'}` : 'font-bold text-text'}`}>{v}</span></span>
           ))}
         </div>
 
@@ -332,7 +350,7 @@ function SessionPanel({ session, role, focusApplicant, onDone, onClose }) {
             <span className="text-[11.5px] font-extrabold tracking-[.06em] uppercase text-muted">{canLog ? 'Complete this session' : 'Applicants'}</span>
             <span className="text-[12px] font-semibold text-muted">{loggedCount} of {people.length} logged</span>
           </span>
-          {markable.length > 1 && <Button variant="outline" className="w-full min-h-[38px]" disabled={busy} onClick={markAll}>Mark all attended ({markable.length})</Button>}
+          {markable.length > 1 && <Button variant="outline" className="w-full min-h-[38px]" disabled={busy} aria-pressed={allAttended} onClick={toggleAll}>{allAttended ? `Undo mark all (${markable.length})` : `Mark all attended (${markable.length})`}</Button>}
           {focused && others > 0 && (
             <button type="button" aria-pressed={showAll} onClick={() => setShowAll(!showAll)} className="self-start border-0 bg-transparent p-0 text-[12px] font-bold text-accent cursor-pointer">
               {showAll ? 'Hide the others' : `Show all applicants in session (${session.people.length})`}
@@ -350,7 +368,7 @@ function SessionPanel({ session, role, focusApplicant, onDone, onClose }) {
                     <Link to={`/applicants/${p.applicant_id}`} className="text-[15px] font-bold text-text hover:text-accent no-underline">{p.full_name}</Link>
                     <span className="font-mono text-[12px] text-muted tracking-[.02em]">{p.applicant_code}</span>
                   </span>
-                  <span className={`flex-none text-[12.5px] font-bold ${STATUS_STYLE[p.live_status] ?? 'text-muted'}`}>{p.live_status}{p.late_log && p.live_status === 'Waiting for Admin' && <span className="block text-right text-[11.5px] font-semibold text-[#fbbf24]" title="Logged more than 1 hour after the session ended">Late log</span>}</span>
+                  <span className={`flex-none text-[12.5px] font-normal ${STATUS_STYLE[p.live_status] ?? 'text-muted'}`}>{p.live_status}{p.late_log && p.live_status === 'Waiting for Admin' && <span className="block text-right text-[11.5px] text-[#fbbf24]" title="Logged more than 1 hour after the session ended">Late log</span>}</span>
                 </div>
                 {p.missed > 1 && p.live_status !== 'Verified' && <span className="text-[13px] font-semibold text-[#fbbf24]">Did Not Attend {p.missed} times</span>}
                 {asksToMove(p) && (
@@ -361,16 +379,37 @@ function SessionPanel({ session, role, focusApplicant, onDone, onClose }) {
                       {p.request.message && <span className="text-[13px] text-text-secondary break-words">{p.request.message}</span>}
                       <span className="text-[12px] text-muted">{p.request.joins ? 'Joins your session at that time. ' : ''}{new Date(p.request.hold_until) > new Date() ? `Held until ${dayLabel(p.request.hold_until)}, ${time(p.request.hold_until)}` : 'No longer held: approving checks that it is still free'}</span>
                     </span>
-                    {!isSales ? <span className="text-[13px] text-muted">The assigned Sales user approves or declines.</span> : declining?.id === p.id ? (
+                    {!isSales ? <span className="text-[13px] text-muted">The assigned Sales user reviews it first, then it comes to you.</span> : declining?.id === p.id ? (
                       <>
                         <input autoFocus value={declining.reason} onChange={(e) => setDeclining({ id: p.id, reason: e.target.value })} aria-label="Reason for declining" placeholder="Reason, emailed to the applicant" className={`${field} min-h-[42px]`} />
                         <span className="flex gap-2"><Button variant="reject" className="flex-1" busy={busy} disabled={declining.reason.trim().length < 5} onClick={() => answer(p, 'decline')}>Decline request</Button><Button variant="outline" onClick={() => setDeclining(null)}>Cancel</Button></span>
                       </>
                     ) : (
-                      <span className="flex gap-2"><Button variant="approve" className="flex-1" busy={busy} onClick={() => answer(p, 'approve')}>Approve</Button><Button variant="outline" className="flex-1" disabled={busy} onClick={() => setDeclining({ id: p.id, reason: '' })}>Decline</Button></span>
+                      <span className="flex gap-2"><Button variant="approve" className="flex-1" busy={busy} onClick={() => answer(p, 'approve')}>Send to Admin</Button><Button variant="outline" className="flex-1" disabled={busy} onClick={() => setDeclining({ id: p.id, reason: '' })}>Decline</Button></span>
                     )}
                   </span>
                 )}
+                {toApprove(p) && (
+                  <span className="flex flex-col gap-[10px] pt-3 border-t border-line">
+                    <span className="flex flex-col gap-[3px]">
+                      <span className={label}>{p.change ? (p.change.source === 'applicant' ? 'New time asked by the applicant, agreed by Sales' : 'New time set by Sales') : `Set by ${p.set_by ?? 'Sales'}`}</span>
+                      {p.change && <span className="text-[14.5px] font-bold text-text">{dayLabel(p.change.start_at)}, {time(p.change.start_at)} – {time(p.change.end_at)}</span>}
+                      {(p.change ? p.change.agreed_via : p.agreed_via) && <span className="text-[13px] text-text-secondary">Agreed with the applicant via <b className="text-text">{p.change ? p.change.agreed_via : p.agreed_via}</b></span>}
+                      {p.change?.message && <span className="text-[13px] text-text-secondary break-words">{p.change.message}</span>}
+                      <span className="text-[12px] text-muted">{p.change ? 'The schedule above stays official until the new time is approved.' : 'The time is held. The applicant is emailed once it is approved.'}</span>
+                    </span>
+                    {role !== 'admin' ? <span className="text-[13px] text-[#c084fc] font-semibold">Waiting for Admin to approve.</span> : rejecting?.id === p.id ? (
+                      <>
+                        <input autoFocus value={rejecting.reason} onChange={(e) => setRejecting({ id: p.id, reason: e.target.value })} aria-label="Reason for not approving" placeholder={p.change?.source === 'applicant' ? 'Reason, for Sales and the applicant' : 'Reason, for Sales'} className={`${field} min-h-[42px]`} />
+                        <span className="flex gap-2"><Button variant="reject" className="flex-1" busy={busy} disabled={rejecting.reason.trim().length < 5} onClick={() => decide(p, 'reject')}>Return to Sales</Button><Button variant="outline" onClick={() => setRejecting(null)}>Cancel</Button></span>
+                      </>
+                    ) : (
+                      <span className="flex gap-2"><Button variant="approve" className="flex-1" busy={busy} onClick={() => decide(p, 'approve')}>Approve</Button><Button variant="reject" className="flex-1" disabled={busy} onClick={() => setRejecting({ id: p.id, reason: '' })}>Reject</Button></span>
+                    )}
+                  </span>
+                )}
+                {p.live_status === 'Not approved' && <span className="flex flex-col gap-[3px] text-[13px]"><span className={label}>Reason from Admin</span><span className="text-text-secondary break-words">{p.reject_reason}</span></span>}
+                {p.kept_reason && !p.change && <span className="flex flex-col gap-[3px] text-[13px]"><span className={label}>New time not approved</span><span className="text-text-secondary break-words">{p.kept_reason} The schedule above stays official.</span></span>}
                 {p.review_status === 'returned' && loggable && <span className="text-[13px] text-[#fbbf24]">Returned by Admin: {p.return_reason}</span>}
                 {p.live_status === 'Did Not Attend' && (p.no_show_reason || p.rebooked) && <span className="text-[13px] text-muted">{p.no_show_reason}{p.rebooked ? `${p.no_show_reason ? ' · ' : ''}new date booked` : ''}</span>}
                 {overdue && loggable && <span className="text-[13.5px] text-text-secondary">Attended could be logged until the end of the next working day. It can only be logged as Did Not Attend now, then moved to a new date.</span>}
@@ -397,16 +436,10 @@ function SessionPanel({ session, role, focusApplicant, onDone, onClose }) {
                   <span className="flex flex-col gap-2">
                     {canAdjust(p) && (
                       <Button variant={p.live_status === 'Did Not Attend' && !loggable ? 'primary' : 'outline'} className={wide} busy={busy}
-                        disabled={overdue && !(no && reasonOk(p))} onClick={() => adjust(p)}>Adjust Schedule</Button>
+                        disabled={overdue && !(no && reasonOk(p))} onClick={() => adjust(p)}>{p.live_status === 'Not approved' ? 'Set another schedule' : 'Adjust Schedule'}</Button>
                     )}
                   </span>
                 )}
-                {p.live_status === 'Awaiting approval' && (role === 'admin' ? (
-                  <span className="flex flex-col gap-2">
-                    <Button variant="approve" className={wide} busy={busy} onClick={() => decide(p, 'approve')}>Approve schedule</Button>
-                    <Button variant="reject" className={wide} busy={busy} onClick={() => decide(p, 'reject')}>Reject</Button>
-                  </span>
-                ) : <span className="text-[13px] text-muted">Waiting for Admin to approve this booking.</span>)}
                 {p.live_status === 'Waiting for Admin' && role === 'admin' && (returning?.id === p.id ? (
                   <span className="flex flex-col gap-2">
                     <input autoFocus value={returning.remarks} onChange={(e) => setReturning({ id: p.id, remarks: e.target.value })} placeholder="What should Sales correct?" aria-label="Reason for returning" className={`${field} min-h-[42px]`} />
@@ -430,7 +463,7 @@ function SessionPanel({ session, role, focusApplicant, onDone, onClose }) {
         {error && <span className="text-[12.5px] text-[#ef4444]">{error}</span>}
         {canLog ? (
           <>
-            <Button variant={ready.length === open.length ? 'primary' : 'outline'} className={wide} busy={busy} disabled={!ready.length} onClick={save}>Complete session ({ready.length} of {open.length})</Button>
+            <Button variant="primary" className={wide} busy={busy} disabled={!ready.length} onClick={save}>Complete session ({ready.length} of {open.length})</Button>
             <span className="text-[12px] text-muted">One save for everybody. Attended applicants go to Admin to verify.</span>
           </>
         ) : toVerify.length > 0 ? (

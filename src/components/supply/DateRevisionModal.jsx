@@ -4,6 +4,8 @@ import { formatDate } from '../../lib/format';
 import { supplyStatusLabel } from '../../lib/supplyStatus';
 import useRemote from '../../lib/useRemote';
 import { EmptyState, Modal, Notice } from '../ApiUi';
+import { SkeletonShape } from '../SkeletonView';
+import { SUPPLY_REQUEST } from '../../lib/skeletonSamples';
 
 const REASON_MIN = 5;
 
@@ -21,7 +23,8 @@ export default function DateRevisionModal({ requestId, onClose, onConfirmed }) {
     return response.data;
   }, [requestId]);
 
-  const request = remote.data;
+  const loading = !remote.data && !remote.error;
+  const request = remote.data ?? (loading ? SUPPLY_REQUEST : null);
   const revision = request?.pending_date_revision;
   const waiting = Boolean(revision) && revision.proposed_by_role === 'logistics';
 
@@ -43,7 +46,7 @@ export default function DateRevisionModal({ requestId, onClose, onConfirmed }) {
     }
   };
 
-  const footer = request ? (
+  const footer = remote.data ? (
     <>
       <button type="button" className="inline-flex items-center justify-center min-h-[42px] p-[0_16px] border border-[#2b344c] rounded-[12px] bg-transparent text-[#c7cfe2] text-[13px] font-[700] cursor-pointer hover:[background:rgba(255,_255,_255,_.05)] disabled:opacity-40 disabled:cursor-not-allowed" onClick={onClose} disabled={saving}>Close</button>
       <button type="button" className="inline-flex items-center justify-center min-h-[42px] p-[0_16px] border border-[rgba(248,_113,_113,_.45)] rounded-[12px] [background:rgba(248,_113,_113,_.08)] text-[#fca5a5] text-[13px] font-[700] cursor-pointer hover:[background:rgba(248,_113,_113,_.16)] disabled:opacity-40 disabled:cursor-not-allowed" onClick={() => decide(false)} disabled={saving || !waiting || reason.trim().length < REASON_MIN} title={reason.trim().length < REASON_MIN ? 'Write the reason for rejecting first.' : ''}>Reject new date</button>
@@ -54,12 +57,12 @@ export default function DateRevisionModal({ requestId, onClose, onConfirmed }) {
   ) : null;
 
   return (
-    <Modal title={request ? `Date change · ${request.request_number}` : 'Date change'} onClose={onClose} size="small" footer={footer}>
+    <Modal title={remote.data ? `Date change · ${request.request_number}` : 'Date change'} onClose={onClose} size="small" footer={footer}>
       {remote.error && <Notice type="error">{remote.error}</Notice>}
       {error && <Notice type="error">{error}</Notice>}
-      {!request && !remote.error && <EmptyState label="Loading request…" />}
 
       {request && (
+        <SkeletonShape when={loading} label="Loading the request">
         <div className="grid gap-[16px]">
           <dl className="grid grid-cols-2 gap-[10px] m-0 max-[480px]:grid-cols-1">
             {[
@@ -109,6 +112,7 @@ export default function DateRevisionModal({ requestId, onClose, onConfirmed }) {
             </div>
           )}
         </div>
+        </SkeletonShape>
       )}
     </Modal>
   );

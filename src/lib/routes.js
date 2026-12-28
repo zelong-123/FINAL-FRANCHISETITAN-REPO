@@ -4,6 +4,7 @@ export const routeTitles = {
   '/sales-dashboard': ['Sales dashboard', 'Applicant pipeline and activities'],
   '/logistics-dashboard': ['Logistics dashboard', 'Inventory and fulfillment'],
   '/franchisee-dashboard': ['Franchise dashboard', 'Your application and supply activity'],
+  '/inquiry-history': ['Lead History', 'Entered, endorsed and archived leads'],
   '/inquiries': ['Leads & inquiries', 'Marketing and sales pipeline'],
   '/applicants': ['Applicant monitoring', 'Candidate progress and approvals'],
   '/activities': ['Activities & schedules', 'Orientations, training, and events'],

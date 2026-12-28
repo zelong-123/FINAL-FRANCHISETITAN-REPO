@@ -8,7 +8,7 @@ import { requireFound } from '../lib/middleware.ts';
 import { audit, liftExpiredSuspensions, loadUser, loadUserRelations, publicUser } from '../services/users.ts';
 import { forUsers } from '../services/presence.ts';
 import { accountAuditValues, cleanOptionalPhone, cleanPersonName } from '../services/credentials.ts';
-import { archiveUser, cancelInvite, inviteAccount, inviteDelivery, inviteState, isLastActiveAdmin, resendInvite, restoreUser } from '../services/accounts.ts';
+import { inviteRedirect, archiveUser, cancelInvite, inviteAccount, inviteDelivery, inviteState, isLastActiveAdmin, resendInvite, restoreUser } from '../services/accounts.ts';
 
 export const userRoutes = new Hono<AppEnv>();
 const USER = 'App\\Models\\User';
@@ -88,6 +88,16 @@ userRoutes.post('/users/:user/resend-invite', async (c) => {
   return ok(c, await loadUser(db, target.id), email === 'invite'
     ? `Invite email sent to ${target.email}.`
     : `Password setup email ("Reset password") sent to ${target.email}. The link sets their password and accepts the invite.`);
+});
+
+/** Somebody cannot sign in: a "Reset password" email to their own address. Admin never sees or sets a password. */
+userRoutes.post('/users/:user/send-password-reset', async (c) => {
+  const { db, auth } = c.get('deps');
+  const target = await loadTarget(db, routeId(c, 'user'));
+  if (target.account_status !== 'active' || !target.auth_user_id) fail('user', 'This account is not active. Use Resend invite, or restore the account first.');
+  try { await auth.sendPasswordReset(target.email, { redirectTo: inviteRedirect(c, target.role?.name) }); } catch (error) { fail('email', `The email could not be sent: ${error instanceof Error ? error.message : String(error)}`); }
+  await audit(c, db, 'user.password_reset_sent', { type: USER, id: target.id }, null, { sent_to: target.email });
+  return ok(c, null, `Password reset email sent to ${target.email}.`);
 });
 
 /** Cancel an invitation nobody accepted: the account and its pending sign-in are removed completely. */

@@ -17,11 +17,12 @@ const TONES = {
   success: 'text-success-text [border-color:color-mix(in_srgb,_var(--success)_40%,_transparent)] [background:color-mix(in_srgb,_var(--success)_11%,_transparent)]',
 };
 export function Chip({ tone = 'neutral', children, title, borderless = false }) {
-  return <span title={title} className={`inline-flex items-center gap-[5px] min-h-[22px] p-[2px_9px] ${borderless ? '' : 'border'} rounded-[999px] text-[11px] font-[720] whitespace-nowrap ${TONES[tone] || TONES.neutral}`}>{children}</span>;
+  return <span title={title} data-sk-block="" className={`inline-flex items-center gap-[5px] min-h-[22px] p-[2px_9px] ${borderless ? '' : 'border'} rounded-[999px] text-[11px] font-[720] whitespace-nowrap ${TONES[tone] || TONES.neutral}`}>{children}</span>;
 }
 
-export function UrgencyChip({ urgency }) {
-  return <Chip tone={URGENCY_TONE[urgency] || 'neutral'}>{urgencyLabel(urgency)}</Chip>;
+/** Urgency as plain text in its colour: no border, no background. */
+export function UrgencyText({ urgency }) {
+  return <span className={`text-[13px] whitespace-nowrap ${TONE_TEXT[URGENCY_TONE[urgency]] || TONE_TEXT.neutral}`}>{urgencyLabel(urgency)}</span>;
 }
 
 const STATUS_TONE = {
@@ -60,7 +61,7 @@ export function Stepper({ status, wide = false }) {
   const done = isFinished(status);
   const stopped = ['rejected', 'cancelled'].includes(status);
   return (
-    <div className={`flex gap-[3px] ${wide ? 'w-full' : ''}`} aria-label={`Stage ${current + 1} of ${STAGES.length}`}>
+    <div data-sk-block="" className={`flex gap-[3px] ${wide ? 'w-full' : 'w-max'}`} aria-label={`Stage ${current + 1} of ${STAGES.length}`}>
       {STAGES.map(([key, label], index) => {
         const state = done || index < current ? 'done' : index === current ? (stopped ? 'stopped' : 'current') : 'todo';
         const color = {

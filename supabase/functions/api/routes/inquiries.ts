@@ -114,6 +114,9 @@ inquiryRoutes.get('/inquiries', marketingAdminSales, async (c) => {
   if (q.year) f.add('extract(year from franchise_inquiries.inquiry_date) = ?::int', intParam(q.year));
   if (q.month) f.add('extract(month from franchise_inquiries.inquiry_date) = ?::int', intParam(q.month));
 
+  // Lead History (Marketing): newest first, and the search also reads the source and the concept.
+  const mine = boolParam(q.encoded_by_me);
+  const history = mine || (archived && name === 'marketing');
   const order: string[] = [];
   const orderParams: unknown[] = [];
   const ranked = applyRecordSearch(
@@ -123,6 +126,7 @@ inquiryRoutes.get('/inquiries', marketingAdminSales, async (c) => {
       'franchise_inquiries.lead_name', 'franchise_inquiries.email',
       '(select enc.full_name from users enc where enc.id = franchise_inquiries.encoded_by_user_id)',
       '(select enc.user_code from users enc where enc.id = franchise_inquiries.encoded_by_user_id)',
+      ...(history ? [`replace(franchise_inquiries.source, '_', ' ')`, '(select b.name from brands b where b.id = franchise_inquiries.preferred_brand_id)'] : []),
     ],
     ['franchise_inquiries.phone'],
   );
@@ -130,12 +134,13 @@ inquiryRoutes.get('/inquiries', marketingAdminSales, async (c) => {
   // sort=recent (the Inquiries board): the lead somebody just worked on comes first, so nobody has to
   // look for it again. Admin still sees the endorsed ones (waiting for an applicant) before the rest.
   const recent = q.sort === 'recent' && !archived;
-  if (name === 'marketing' && !recent) order.push(`case franchise_inquiries.status when 'new' then 0 when 'endorsed' then 1 when 'converted' then 2 else 3 end`);
+  if (name === 'marketing' && !recent && !history) order.push(`case franchise_inquiries.status when 'new' then 0 when 'endorsed' then 1 when 'converted' then 2 else 3 end`);
   // Admin: Endorsed (not yet converted) leads first, then Converted, then the rest.
   if (name === 'admin' && !archived && q.sort !== 'date') order.push(`case franchise_inquiries.status when 'endorsed' then 0 when 'converted' then 1 else 2 end`);
   if (q.sort === 'date') order.push('franchise_inquiries.inquiry_date desc', 'franchise_inquiries.id desc');
   else if (recent) order.push(`${LAST_ACTIVITY_SQL('franchise_inquiries')} desc`, 'franchise_inquiries.id desc');
   else if (archived) order.push('franchise_inquiries.archived_at desc', 'franchise_inquiries.id desc');
+  else if (mine) order.push('franchise_inquiries.created_at desc', 'franchise_inquiries.id desc');
   else order.push('franchise_inquiries.id asc');
 
   return paginate(c, db, {
@@ -233,17 +238,18 @@ inquiryRoutes.get('/inquiries/endorsement-history', marketingAdminSales, async (
   f.add(`al.action = 'inquiry.endorsed' and al.auditable_type = ?`, INQUIRY_MODEL);
   f.add(`actor_role.name = 'marketing'`);
   f.add('al.user_id = ?', c.get('user').id);
+  if (c.req.query('brand_id')) f.add('fi.preferred_brand_id = ?', intParam(c.req.query('brand_id')));
   const raw = String(c.req.query('search') ?? '').trim();
   const order = ['al.created_at desc', 'al.id desc'];
   const orderParams: unknown[] = [];
   if (raw) {
     const term = `%${raw.replace(/[\\%_]/g, '\\$&')}%`;
-    f.add('(fi.lead_name ilike ? or fi.lead_code ilike ? or b.name ilike ?)', term, term, term);
+    f.add(`(fi.lead_name ilike ? or fi.lead_code ilike ? or b.name ilike ? or replace(fi.source, '_', ' ') ilike ?)`, term, term, term, term);
     order.unshift('case when lower(fi.lead_code) = ? then 0 else 1 end');
     orderParams.push(raw.toLowerCase());
   }
   return paginate(c, db, {
-    columns: `al.id, fi.lead_name, fi.id as lead_id, fi.lead_code, b.name as concept, al.created_at as endorsed_at`,
+    columns: `al.id, fi.lead_name, fi.id as lead_id, fi.lead_code, fi.source, b.name as concept, al.created_at as endorsed_at`,
     from: `audit_logs al join users actor on actor.id = al.user_id join roles actor_role on actor_role.id = actor.role_id
            left join franchise_inquiries fi on fi.id = al.auditable_id left join brands b on b.id = fi.preferred_brand_id`,
     where: f.clauses, params: f.params, orderBy: order.join(', '), orderParams, perPage: perPage(c, 15),
@@ -387,6 +393,20 @@ inquiryRoutes.put('/inquiries/:inquiry/email', marketingAdmin, async (c) => {
   await sendConfirmation(db, saved, originOf(c, input));
   await audit(c, db, 'inquiry.updated', { type: INQUIRY_MODEL, id: inquiry.id }, { email: inquiry.email }, { email: saved.email });
   return ok(c, await withRelations(db, inquiry.id), `Saved. A confirmation link was sent to ${saved.email}.`);
+});
+
+/** Add or correct where the person lives; the linked applicant follows. */
+inquiryRoutes.put('/inquiries/:inquiry/residence', marketingAdmin, async (c) => {
+  const { db } = c.get('deps');
+  const inquiry = await loadInquiry(db, routeId(c, 'inquiry'));
+  await ensureVisible(c, db, inquiry);
+  if (inquiry.archived_at) fail('residence', 'This inquiry is archived.');
+  const residence = await readLocation(db, (await readInput(c)).residence, 'residence', { required: true });
+  const changes = { residence_location: residence }; // the older free-text city stays as it was typed
+  const saved = await updateInquiry(db, inquiry, changes);
+  await syncLinkedApplicant(db, saved, changes);
+  await audit(c, db, 'inquiry.updated', { type: INQUIRY_MODEL, id: inquiry.id }, { residence_location: inquiry.residence_location }, { residence_location: residence });
+  return ok(c, await withRelations(db, inquiry.id), 'Current residence saved.');
 });
 
 inquiryRoutes.post('/inquiries/:inquiry/resend-confirmation', marketingAdmin, async (c) => {

@@ -9,7 +9,9 @@ import { api } from '../lib/api';
 import useRemote from '../lib/useRemote';
 import useForecastLiveRefresh from '../lib/useForecastLiveRefresh';
 import { formatNumber } from '../lib/format';
-import { EmptyState, Field, LoadingState, Notice, PageHeader, Pagination } from '../components/ApiUi';
+import { EmptyState, Field, Notice, PageHeader, Pagination } from '../components/ApiUi';
+import { SkeletonShape } from '../components/SkeletonView';
+import { NETWORK } from '../lib/skeletonSamples';
 
 const PAGE_SIZE = 10;
 
@@ -50,7 +52,7 @@ export default function ForecastNetwork() {
 
   useForecastLiveRefresh(() => { void remote.reload({ silent: true }); });
 
-  const payload = remote.data?.data;
+  const payload = remote.loading ? NETWORK : remote.data?.data;
   const products = useMemo(() => payload?.products || [], [payload]);
   const unmapped = payload?.unmapped || [];
   const pageCount = Math.max(1, Math.ceil(products.length / PAGE_SIZE));
@@ -87,7 +89,7 @@ export default function ForecastNetwork() {
         <Field label="Brand">
           <select value={brandId} onChange={(event) => setBrandId(event.target.value)}>
             <option value="">All brands</option>
-            {(payload?.brands || []).map((brand) => (
+            {(remote.data?.data?.brands || []).map((brand) => (
               <option key={brand.id} value={brand.id}>{brand.name}</option>
             ))}
           </select>
@@ -105,7 +107,7 @@ export default function ForecastNetwork() {
         </Field>
       </div>
 
-      {remote.loading ? <LoadingState label="Adding up the network…" /> : (
+      <SkeletonShape when={remote.loading} label="Loading the network">
         <>
           <div className="grid grid-cols-[repeat(auto-fit,_minmax(180px,_1fr))] gap-3 mb-4">
             <article className={CARD}><span className={CARD_HEAD}><FaBoxesStacked aria-hidden="true" /><strong>{formatNumber(payload?.branch_count ?? 0)}</strong></span><span className={CARD_LABEL}>Branches counted</span></article>
@@ -226,7 +228,7 @@ export default function ForecastNetwork() {
 
           <p className="text-muted text-[12px] m-[10px_0_0]">{NOTE} Rows are ordered by the number of branches with Low cover, then name. Statistical estimates from recorded usage (no AI). Nothing here creates, changes or approves a supply request.</p>
         </>
-      )}
+      </SkeletonShape>
     </div>
   );
 }

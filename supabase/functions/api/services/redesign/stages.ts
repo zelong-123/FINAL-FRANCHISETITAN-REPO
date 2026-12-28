@@ -116,14 +116,20 @@ export const LATE_LOG_MS = 60 * 60_000;
 export const isLateLog = (r: Row) => Boolean(r.status === 'completed' && r.completed_at && r.ends_at
   && new Date(r.completed_at).getTime() - new Date(r.ends_at).getTime() > LATE_LOG_MS);
 
+/** The applicant is already at a later stage than the one this session belongs to. */
+const pastSession = (r: Row) => Boolean(r.stage) && ['orientation', 'training'].includes(r.activity_type)
+  && STAGES.indexOf(r.stage) > STAGES.indexOf(r.activity_type);
+
 /** The one live status of a booking, used by both the Applicant record checklist and Activities & Schedule,
  * so the two always say the same thing. */
 export function sessionStatus(r: Row, now = Date.now()): string {
   const start = new Date(r.starts_at).getTime();
   const end = new Date(r.ends_at ?? r.starts_at).getTime();
+  if (r.approval_status === 'rejected') return 'Not approved';
   if (r.status === 'no_show') return 'Did Not Attend';
   if (r.approval_status === 'pending_admin' && ['pending', 'confirmed'].includes(r.status) && now < start) return 'Awaiting approval';
-  if (r.status === 'completed') return r.review_status === 'approved' ? 'Verified' : 'Waiting for Admin';
+  // Admin approved the stage of this session already (the applicant is past it): nothing is left to verify.
+  if (r.status === 'completed') return r.review_status === 'approved' || pastSession(r) ? 'Verified' : 'Waiting for Admin';
   if (now < start) return 'Scheduled';
   if (now < end) return 'In session';
   if (r.review_status === 'returned') return 'Needs log'; // Admin returned it: Sales corrects the log
@@ -148,7 +154,7 @@ function sessionItem(row: Row | null, what: string): Item {
     case 'Verified': return { ...base, label: `${what} attended`, done: true, detail: `Attended · ${at} · verified by Admin`, brief: 'Attended · verified' };
     case 'Waiting for Admin': return { ...base, label: `${what} attended`, done: true, detail: `Attended · ${at} · waiting for Admin to verify`, brief: 'Attended · to verify' };
     case 'Did Not Attend': return { ...base, label: `${what}: Did Not Attend`, done: false, detail: `${at}${row.no_show_reason ? ` · ${row.no_show_reason}` : ''}. Book a new date.`, brief: 'Did Not Attend · book again' };
-    case 'Awaiting approval': return { ...base, label: `${what} booked`, done: false, detail: `Awaiting Admin approval · ${at}`, brief: `Awaiting approval · ${day}` };
+    case 'Awaiting approval': return { ...base, by: 'admin', label: `${what} booked`, done: false, detail: `Awaiting Admin approval · ${at}`, brief: `Awaiting approval · ${day}` };
     case 'Scheduled': return { ...base, label: `${what} booked`, done: false, detail: `Scheduled · ${at}`, brief: `Scheduled · ${day}` };
     case 'In session': return { ...base, label: `${what} attendance`, done: false, detail: `In session · ${at}`, brief: 'In session' };
     case 'Needs log': return { ...base, label: `${what} attendance`, done: false, detail: `Needs log · ${at}`, brief: `Needs log · ${day}` };
@@ -330,18 +336,25 @@ export async function reviewFiles(db: Db, a: Row, stage: Stage): Promise<{ docum
   return { documents: [], signed: [] };
 }
 
-export async function unopened(db: Db, a: Row, stage: Stage, userId: number): Promise<number> {
+type ReviewFile = { kind: 'document' | 'signed'; id: number; label: string; opened: boolean };
+/** The files of the stage under review, named as the page names them, and whether this user opened each. */
+export async function reviewList(db: Db, a: Row, stage: Stage, userId: number): Promise<ReviewFile[]> {
   const files = await reviewFiles(db, a, stage);
-  let count = 0;
+  const list: ReviewFile[] = [];
+  const photo = (id: number) => SITE_PHOTOS.find((p) => Number(a.site?.photos?.[p.key] ?? 0) === id)?.label;
   if (files.documents.length) {
     const seen = await db.query(`select document_id from activity_document_views where user_id = $1 and document_id = any($2::bigint[])`, [userId, `{${files.documents.join(',')}}`]);
-    count += files.documents.length - seen.length;
+    const opened = new Set(seen.map((s) => Number(s.document_id)));
+    for (const id of files.documents) list.push({ kind: 'document', id, opened: opened.has(id), label: photo(id) ?? (stage === 'application' ? 'ID photo' : 'Letter of Intent') });
   }
   if (files.signed.length) {
     const seen = await db.query(`select signed_document_id from signed_document_views where user_id = $1 and signed_document_id = any($2::bigint[])`, [userId, `{${files.signed.join(',')}}`]);
-    count += files.signed.length - seen.length;
+    const opened = new Set(seen.map((s) => Number(s.signed_document_id)));
+    const label = { loi_site: 'Letter of Intent', application: 'Application form', payment: 'Franchise agreement' } as Record<string, string>;
+    for (const id of files.signed) list.push({ kind: 'signed', id, opened: opened.has(id), label: label[stage] ?? 'Signed document' });
   }
-  return count;
+  // Documents first (the letter, the form), then the photos.
+  return list.sort((x, y) => Number(x.kind === 'document') - Number(y.kind === 'document'));
 }
 
 async function upsertSubmission(db: Db, applicantId: number, stage: Stage, fields: Row) {
@@ -382,8 +395,8 @@ export async function reviewStage(db: Db, a: Row, user: Row, decision: 'approve'
   if (decision !== 'approve' && text.length < REASON_MIN) fail('remarks', `Write the remarks (at least ${REASON_MIN} characters): Sales sees them.`);
   if (decision === 'approve') {
     await assertComplete(db, a, stage);
-    const left = await unopened(db, a, stage, Number(user.id));
-    if (left) fail('files', `Open every file before approving: ${left} not opened yet.`);
+    const left = (await reviewList(db, a, stage, Number(user.id))).filter((f) => !f.opened);
+    if (left.length) fail('files', `Open every file before approving. Not opened yet: ${left.map((f) => f.label).join(', ')}.`);
     if (stage === 'payment') {
       const agreement = await latestSigned(db, a.id, 'agreement');
       if (agreement?.method === 'esign' && !(await db.query(`select 1 from agreement_countersigns where signed_document_id = $1`, [agreement.id])).length) fail('countersign', 'Sign the franchise agreement for Franchise Titan before approving.');

@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { FaMagnifyingGlass } from 'react-icons/fa6';
 import { api, firstValidationMessage } from '../../lib/api';
-import { EmptyState, Field, LoadingState, Modal, Notice, Pagination } from '../ApiUi';
+import { EmptyState, Field, Modal, Notice, Pagination } from '../ApiUi';
+import { SkeletonShape } from '../SkeletonView';
+import { MATERIALS } from '../../lib/skeletonSamples';
 import { formatDate, formatNumber } from '../../lib/format';
 import useCosting from '../../lib/useCosting';
 import {
@@ -23,7 +25,7 @@ const HEADING = 'branch-panel-heading flex items-start justify-between gap-[14px
 /** Branch Inventory: raw materials with status against the levels Logistics set, receipts and physical counts. */
 export default function BranchRawMaterialsPanel({ branchQuery = {}, preview = false }) {
   const costing = useCosting();
-  const [materials, setMaterials] = useState([]);
+  const [loaded, setMaterials] = useState([]);
   const [units, setUnits] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -34,6 +36,8 @@ export default function BranchRawMaterialsPanel({ branchQuery = {}, preview = fa
   const [page, setPage] = useState(1);
   const [query, setQuery] = useState('');
   const [sortStatus, setSortStatus] = useState('');
+  const waiting = loading && !loaded.length;
+  const materials = waiting ? MATERIALS : loaded;
 
   const load = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
@@ -79,6 +83,7 @@ export default function BranchRawMaterialsPanel({ branchQuery = {}, preview = fa
       <Notice type="success">{notice}</Notice>
       <Notice type="error">{error}</Notice>
 
+      <SkeletonShape when={waiting} label="Loading the stock summary">
       {sorted.length > 0 && (
         <section className="grid grid-cols-[repeat(auto-fit,_minmax(170px,_1fr))] gap-3 mb-4" aria-label="Raw materials status">
           <article className={`${CARD} ${tally('critical', 'out') ? 'border-[color:color-mix(in_srgb,var(--threshold-critical)_45%,var(--border))]' : ''}`} title="Request supply now">
@@ -91,6 +96,7 @@ export default function BranchRawMaterialsPanel({ branchQuery = {}, preview = fa
           <article className={CARD} title="Count milk, cups and lids daily"><span>Last physical count</span><strong className={lastCountClass(lastCount)}>{lastCountLabel(lastCount).replace(/^Today, .*/, 'Today')}</strong></article>
         </section>
       )}
+      </SkeletonShape>
 
       {countOpen && !readOnly && (
         <PhysicalCountSheet
@@ -137,12 +143,13 @@ export default function BranchRawMaterialsPanel({ branchQuery = {}, preview = fa
               </select>
               <button type="button" className={GHOST} onClick={open(setReceiveOpen)}>Receive Stock</button>
               <button type="button" className={GHOST} onClick={open(setAddOpen)}>Add Material</button>
-              <button type="button" className={PRIMARY} disabled={!sorted.length || countOpen} onClick={open(setCountOpen)}>Physical count</button>
+              <button type="button" className={PRIMARY} disabled={waiting || !sorted.length || countOpen} onClick={open(setCountOpen)}>Physical count</button>
             </div>
           )}
         </div>
 
-        {loading && !materials.length ? <LoadingState label="Loading raw materials…" /> : materials.length === 0 ? (
+        <SkeletonShape when={waiting} label="Loading raw materials">
+        {materials.length === 0 ? (
           <EmptyState label="No raw materials yet." detail="Add a material or receive a delivered supply request." />
         ) : (
           <div className="table-wrap overflow-x-auto [&_table]:text-[15px] [&_th]:text-[13px] [&_th]:font-[800] [&_td]:font-[600] [&_td_strong]:text-[16px] [&_td_strong]:font-[800] [&_td_small]:text-[13px] [&_td_small]:font-[600]">
@@ -184,6 +191,7 @@ export default function BranchRawMaterialsPanel({ branchQuery = {}, preview = fa
           </div>
         )}
         {materials.length > 0 && <div className="[&_nav]:text-[15px] [&_nav]:font-[700] [&_nav_span]:text-[15px] [&_nav_span]:font-[700] [&_nav_button]:text-[15px] [&_nav_button]:font-[800] [&_nav_button]:min-h-[40px] [&_nav_button]:px-[16px]"><Pagination meta={pageMeta} onPage={setPage} /></div>}
+        </SkeletonShape>
       </section>
 
       {addOpen && (

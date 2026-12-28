@@ -6,16 +6,20 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useParams } from 'react-router-dom';
-import { jsPDF } from 'jspdf';
+import FormalDocument, { DownloadPdf } from '../components/redesign/FormalDocument';
 import { api, fetchBlob, firstValidationMessage } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
-import { LoadingState, Notice } from '../components/ApiUi';
+import { Notice } from '../components/ApiUi';
+import PaperSkeleton from '../components/redesign/PaperSkeleton';
+import { SkeletonShape } from '../components/SkeletonView';
+import { useSkeleton } from '../lib/skeletonContext';
+import { sampleRecord } from '../lib/skeletonSamples';
 import { Button, Card, FileRule, PsgcAddress, SectionTitle, SignaturePad, fmtDate, fmtDateTime } from '../components/redesign/ui';
 import ContactLog, { CHANNEL_LABEL, OUTCOME_LABEL } from '../components/redesign/ContactLog';
 import SectionTabs from '../components/redesign/SectionTabs';
 import PaymentClearance from '../components/redesign/PaymentClearance';
 import HistoryCard from '../components/redesign/HistoryCard';
-import { FaArrowRightArrowLeft, FaCameraRetro, FaCircleCheck, FaClipboardCheck, FaLock, FaRegCalendar, FaRegCalendarPlus, FaRegCircle, FaRegCircleDot, FaRegEye, FaRegImage, FaRegImages, FaRegPenToSquare } from 'react-icons/fa6';
+import { FaArrowRightArrowLeft, FaCameraRetro, FaCircleCheck, FaChevronLeft, FaClipboardCheck, FaLock, FaRegCalendar, FaRegCalendarPlus, FaRegCircle, FaRegCircleDot, FaRegEye, FaRegImage, FaRegImages, FaRegPenToSquare } from 'react-icons/fa6';
 
 const refCache = { ref: null, brgy: new Map() };
 const staffLocations = () => (refCache.ref ??= api.get('/ph-locations').then((r) => r.data));
@@ -43,7 +47,7 @@ function sessionLinks(data, stage) {
 export default function ApplicantRecord() {
   const { id } = useParams();
   const { role } = useAuth();
-  const [data, setData] = useState(null);
+  const [loaded, setData] = useState(null);
   const [error, setError] = useState('');
   const [view, setView] = useState(null);
   const [toast, setToast] = useState('');
@@ -53,8 +57,9 @@ export default function ApplicantRecord() {
   }, [id]);
   useEffect(() => { load(); }, [load]);
   useEffect(() => { if (!toast) return undefined; const t = setTimeout(() => setToast(''), 4000); return () => clearTimeout(t); }, [toast]);
-  if (error && !data) return <Notice type="error">{error}</Notice>;
-  if (!data) return <LoadingState label="Loading the record…" />;
+  if (error && !loaded) return <Notice type="error">{error}</Notice>;
+  const waiting = !loaded;
+  const data = loaded ?? sampleRecord(id, role); // the shape of the loading view
   const current = data.stages.find((s) => s.state === 'current');
   const shown = view === 'inquiry' ? null : data.stages.find((s) => s.key === view) ?? current ?? data.stages[data.stages.length - 1];
   const done = (msg) => { setToast(msg); load(); };
@@ -73,11 +78,11 @@ export default function ApplicantRecord() {
   const selected = view === 'inquiry' ? 'inquiry' : shown?.key;
 
   return (
-    <div className="page-container w-full max-w-[1680px] mx-auto box-border px-[14px] min-[861px]:pl-[34px] min-[861px]:pr-[20px] pt-[4px] pb-[24px] flex flex-col gap-[16px]">
+    <div className="page-container w-full max-w-[1680px] mx-auto box-border px-[14px] min-[861px]:pl-[34px] min-[861px]:pr-[20px] pt-[12px] pb-[24px] flex flex-col gap-[16px]">
       <SectionTabs set="applicants" />
-      <Link to="/applicants" className="text-[12.5px] font-semibold text-muted hover:text-text w-max no-underline">← Applicants</Link>
       {toast && <div role="status" className="fixed bottom-5 right-5 z-50 px-4 py-3 rounded-[8px] bg-[#16a34a] text-white text-[14px] font-semibold shadow-xl">{toast}</div>}
 
+      <SkeletonShape when={waiting} label="Loading the record" className="flex flex-col gap-[16px]">
       <header className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex gap-4 items-center min-w-0">
           <span aria-hidden="true" className="flex-none w-14 h-14 rounded-[8px] grid place-items-center border border-line bg-surface-subtle text-text text-[19px] font-extrabold">{data.name.split(' ').map((w) => w[0]).slice(0, 2).join('')}</span>
@@ -96,6 +101,7 @@ export default function ApplicantRecord() {
             <button type="button" aria-expanded={noteOpen} onClick={() => setNoteOpen(!noteOpen)} className={`${BTN_OUTLINE} ${noteOpen ? 'border-[#6366f1]' : ''}`}><FaRegPenToSquare aria-hidden="true" /> Log note</button>
           )}
           {headerAction}
+          <Link to="/applicants" aria-label="Back to Applicants" title="Back to Applicants" className={BTN_OUTLINE}><FaChevronLeft aria-hidden="true" /> Back</Link>
         </div>
       </header>
 
@@ -120,7 +126,7 @@ export default function ApplicantRecord() {
           {view === 'inquiry' ? <InquiryView data={data} />
             : shown && <StageView data={data} stage={shown} role={role} canEdit={canEdit && shown.state === 'current'} onChanged={done} reload={load} />}
           {shown?.state === 'current' && isSales && current.key !== 'activation' && <SubmitBar data={data} stage={current} onDone={done} />}
-          {shown?.state === 'current' && isAdmin && sub?.state === 'submitted' && <ReviewBox data={data} stage={current} onDone={done} />}
+          {shown?.state === 'current' && isAdmin && sub?.state === 'submitted' && <ReviewBox data={data} stage={current} onDone={done} reload={load} />}
           {shown?.state === 'current' && current.key === 'activation' && <Activation data={data} isAdmin={isAdmin} onDone={done} />}
         </main>
         <aside aria-label="Applicant details" className="min-w-0 flex flex-col gap-[14px]">
@@ -146,6 +152,7 @@ export default function ApplicantRecord() {
           <HistoryCard items={data.history} />
         </aside>
       </div>
+      </SkeletonShape>
       {error && <Notice type="error">{error}</Notice>}
     </div>
   );
@@ -156,7 +163,7 @@ function Profile({ data }) {
   const a = data.applicant;
   const groups = [
     [['Mobile', a.phone, true], ['Email', a.email]],
-    [['Current address', a.residence], ['Preferred location', a.preferred]],
+    [['Current residence', a.residence], ['Preferred location', a.preferred]],
     [['Inquiry source', sourceText(data.inquiry)], ['Inquired on', data.inquiry?.inquiry_date ? fmtDate(data.inquiry.inquiry_date) : null, true]],
   ].map((g) => g.filter(([, v]) => v)).filter((g) => g.length);
   return (
@@ -268,8 +275,8 @@ function StageView({ data, stage, role, canEdit, onChanged, reload }) {
       </section>
       {stage.key === 'orientation' && stage.state === 'current' && <SessionCard data={data} stage={stage} role={role} what="Orientation" />}
       {stage.key === 'loi_site' && !locked && <LoiSite data={data} canEdit={canEdit} role={role} onChanged={onChanged} reload={reload} />}
-      {stage.key === 'application' && !locked && <Application data={data} canEdit={canEdit} onChanged={onChanged} />}
-      {stage.key === 'payment' && !locked && <Agreement data={data} canEdit={canEdit} onChanged={onChanged} />}
+      {stage.key === 'application' && !locked && <Application data={data} canEdit={canEdit} onChanged={onChanged} reload={reload} />}
+      {stage.key === 'payment' && !locked && <Agreement data={data} canEdit={canEdit} onChanged={onChanged} reload={reload} />}
       {['payment', 'training', 'activation'].includes(stage.key) && !locked && <PaymentClearance data={data} role={role} onDone={onChanged} reload={reload} />}
       {stage.key === 'training' && stage.state === 'current' && <SessionCard data={data} stage={stage} role={role} what="Training" />}
     </>
@@ -286,7 +293,7 @@ function SessionCard({ data, stage, role, what }) {
   const note = {
     'Not booked': 'No session scheduled yet. Book a slot in Activities to track attendance.',
     'Did Not Attend': `Did Not Attend (${at}). Book a new date.`,
-    'Awaiting approval': `${at} · older booking, waiting for Admin to approve it.`,
+    'Awaiting approval': `${at} · waiting for Admin to approve it. The applicant is emailed once approved.`,
     Scheduled: `${at} · attendance opens when it starts.`,
     'In session': `In session now · ${at}.`,
     'Needs log': `Ended ${at} · complete the session in Activities, by the end of the next working day.`,
@@ -316,13 +323,15 @@ async function openDocument(applicantId, documentId) {
 /** A small preview of a site photo. Loaded as a thumbnail: it does not count as "opened" for Admin. */
 function SiteThumb({ applicantId, documentId, alt }) {
   const [url, setUrl] = useState('');
+  const waiting = useSkeleton();
   useEffect(() => {
+    if (waiting) return undefined;
     let gone = false; let made = '';
     fetchBlob(`/applicants/${applicantId}/documents/${documentId}/download?thumbnail=1`)
       .then((blob) => { if (!gone) { made = URL.createObjectURL(blob); setUrl(made); } }).catch(() => {});
     return () => { gone = true; if (made) URL.revokeObjectURL(made); };
-  }, [applicantId, documentId]);
-  return url ? <img src={url} alt={alt} className="absolute inset-0 w-full h-full object-cover" /> : <span className="absolute inset-0 grid place-items-center text-muted text-[12px]">Loading…</span>;
+  }, [applicantId, documentId, waiting]);
+  return url ? <img src={url} alt={alt} className="absolute inset-0 w-full h-full object-cover" /> : <span role="status" aria-label="Loading the photo" className="sk-fill absolute! inset-0 rounded-none!" />;
 }
 
 /** Full view of one site photo, centred on the window. Opening it counts as "opened" (Admin review). */
@@ -346,7 +355,7 @@ function PhotoViewer({ applicantId, slot, photo, onClose }) {
         </span>
         {error ? <span className="text-[#fca5a5] text-[13px]">{error}</span>
           : url ? <img src={url} alt={slot.label} className="max-h-[80vh] max-w-full rounded-[8px] object-contain" />
-            : <span className="text-white/70 text-[13px] p-10">Loading…</span>}
+            : <span role="status" aria-label="Loading the photo" className="sk-fill w-[min(900px,88vw)] h-[min(70vh,600px)] [--text:#fff]" />}
       </figure>
     </div>, document.body,
   );
@@ -395,7 +404,7 @@ function LoiSite({ data, canEdit, role, onChanged, reload }) {
       <Card>
         <SectionTitle right={loi ? <span className="text-[12px] font-bold text-[#16a34a]">{loi.method === 'esign' ? 'E-signed' : 'Paper copy'} · {fmtDateTime(loi.signed_at)}</span> : null}>1 · Letter of Intent</SectionTitle>
         {loi && data.loi_outdated && <Notice type="warning">The proposed site changed after this LOI was signed. The applicant must sign the LOI with the new address.</Notice>}
-        {loi && <SignedRow data={data} doc={loi} />}
+        {loi && <SignedRow data={data} doc={loi} onOpened={reload} />}
         {canSign ? (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-[10px]">
             <div className="flex flex-col gap-2 p-[14px] rounded-[8px] border-[1.5px] border-[#6366f1] bg-surface-subtle">
@@ -457,7 +466,6 @@ function LoiSite({ data, canEdit, role, onChanged, reload }) {
                 [`${data.brand ?? 'Same-brand'} branches nearby`, nearby ? `${nearby.barangay || 'None'} in ${nearby.barangay_name} · ${nearby.city} in ${nearby.city_name}` : '—']].map(([k, v]) => (
                 <span key={k} className="flex flex-col gap-[3px]"><span className="text-[12px] font-semibold text-muted">{k}</span><span className="text-[13.5px] text-text">{v}</span></span>
               ))}
-              {data.applicant.site_visited !== null && data.applicant.site_visited !== undefined && <span className="text-[12.5px] text-muted sm:col-span-2">Site visited by the franchisor: {data.applicant.site_visited ? `Yes${data.applicant.site_visited_on ? ` · ${fmtDate(data.applicant.site_visited_on)}` : ''}` : 'Not recorded as visited'}</span>}
             </div>
           )}
         </div>
@@ -515,7 +523,7 @@ function LoiSite({ data, canEdit, role, onChanged, reload }) {
   );
 }
 
-function Application({ data, canEdit, onChanged }) {
+function Application({ data, canEdit, onChanged, reload }) {
   const [busy, setBusy] = useState(false);
   const [link, setLink] = useState(null);
   const [msg, setMsg] = useState('');
@@ -546,7 +554,7 @@ function Application({ data, canEdit, onChanged }) {
                 <span className={`text-[10.5px] font-extrabold ${k === 'Address' ? 'text-muted' : id.source === 'qr' ? 'text-[#16a34a]' : 'text-[#d97706]'}`}>{k === 'Address' ? 'TYPED' : id.source === 'qr' ? 'FROM QR' : 'CHECK'}</span></span>
             ))}
             {id.name_matches === false && <span className="sm:col-span-2"><Notice type="warning">The name on the ID does not match the applicant record. Check it before approving.</Notice></span>}
-            {id.document_id && <button type="button" className="w-max bg-transparent border-0 p-0 text-[13px] font-bold text-accent cursor-pointer" onClick={() => openDocument(data.id, id.document_id)}>Open the ID photo</button>}
+            {id.document_id && <button type="button" className="w-max bg-transparent border-0 p-0 text-[13px] font-bold text-accent cursor-pointer" onClick={() => openDocument(data.id, id.document_id).then(reload)}>Open the ID photo</button>}
           </div>
         ) : <p className="m-0 text-[13px] text-muted">PhilSys card and ePhilID are read from the QR. Driver's license, passport and UMID are typed by the applicant and checked by Admin.</p>}
       </Card>
@@ -565,7 +573,7 @@ function Application({ data, canEdit, onChanged }) {
 }
 
 /** Stage 5: the franchise agreement, e-signed by the applicant on the Applicant link, then by Admin for Franchise Titan. */
-function Agreement({ data, canEdit, onChanged }) {
+function Agreement({ data, canEdit, onChanged, reload }) {
   const [busy, setBusy] = useState(false);
   const [link, setLink] = useState(null);
   const [msg, setMsg] = useState('');
@@ -580,7 +588,7 @@ function Agreement({ data, canEdit, onChanged }) {
   return (
     <Card>
       <SectionTitle right={<span className={`text-[12px] font-bold ${item?.done ? 'text-[#16a34a]' : 'text-[#d97706]'}`}>{item?.done ? (signed ? `E-signed · ${fmtDateTime(signed.signed_at)}` : 'Older record') : 'Not signed yet'}</span>}>Franchise agreement</SectionTitle>
-      {signed && <SignedRow data={data} doc={signed} />}
+      {signed && <SignedRow data={data} doc={signed} onOpened={reload} />}
       {signed && !(canEdit && returned) ? null
         : item?.done && !signed ? <p className="m-0 text-[13px] text-muted">{item.detail}.</p>
           : (
@@ -596,7 +604,8 @@ function Agreement({ data, canEdit, onChanged }) {
   );
 }
 
-export function SignedRow({ data, doc }) {
+/** `onOpened` reloads the record after the document was opened, so the review sees it at once. */
+export function SignedRow({ data, doc, onOpened }) {
   const [open, setOpen] = useState(false);
   return (
     <>
@@ -605,56 +614,37 @@ export function SignedRow({ data, doc }) {
           <span className="flex flex-col gap-[2px] min-w-0"><b className="text-[13px] text-text">{{ loi: 'Letter of Intent', application: 'Application form', agreement: 'Franchise agreement' }[doc.kind]} · v{doc.version}</b>
             <span className="text-[11.5px] text-muted">{doc.method === 'esign' ? `E-signed ${fmtDateTime(doc.signed_at)} · code sent to ${doc.otp_contact ?? 'email'}` : `Paper copy uploaded ${fmtDateTime(doc.signed_at)}`}</span>
             {doc.countersigned_at && <span className="text-[11.5px] text-muted">Signed for Franchise Titan {fmtDateTime(doc.countersigned_at)}</span>}</span></span>
-        <span className="flex items-center gap-[10px]">{doc.opened_by_me !== undefined && <span className={`text-[11.5px] font-bold ${doc.opened_by_me ? 'text-[#16a34a]' : 'text-muted'}`}>{doc.opened_by_me ? 'Opened by you' : 'Not opened by you'}</span>}
-          <Button variant="outline" className="min-h-[36px]" onClick={() => (doc.method === 'paper' && doc.document_id ? openDocument(data.id, doc.document_id) : setOpen(true))}>Open</Button></span>
+        <span className="flex items-center gap-[10px]">{doc.opened_by_me !== undefined && <span className={`text-[11.5px] font-bold ${doc.opened_by_me ? 'text-[#16a34a]' : 'text-muted'}`}>{doc.opened_by_me ? 'Opened' : 'Not opened'}</span>}
+          <Button variant="outline" className="min-h-[36px]" onClick={() => (doc.method === 'paper' && doc.document_id ? openDocument(data.id, doc.document_id).then(() => onOpened?.()) : setOpen(true))}>Open</Button></span>
       </div>
-      {open && <SignedViewer applicantId={data.id} doc={doc} onClose={() => setOpen(false)} />}
+      {open && <SignedViewer applicantId={data.id} doc={doc} onClose={() => { setOpen(false); onOpened?.(); }} />}
     </>
   );
 }
 
-function SignedList({ data }) {
+function SignedList({ data, onOpened }) {
   if (!data.signed.length) return null;
-  return <Card><SectionTitle>Signed documents</SectionTitle>{data.signed.map((d) => <SignedRow key={d.id} data={data} doc={d} />)}</Card>;
+  return <Card><SectionTitle>Signed documents</SectionTitle>{data.signed.map((d) => <SignedRow key={d.id} data={data} doc={d} onOpened={onOpened} />)}</Card>;
 }
 
 function SignedViewer({ applicantId, doc, onClose }) {
   const [full, setFull] = useState(null);
   useEffect(() => { api.get(`/pipeline/applicants/${applicantId}/signed/${doc.id}`).then((r) => setFull(r.data)).catch(() => {}); }, [applicantId, doc.id]);
-  const pdf = () => {
-    const p = new jsPDF({ unit: 'pt', format: 'a4' });
-    p.setFont('times', 'normal'); p.setFontSize(11);
-    const lines = p.splitTextToSize(full.body, 500);
-    let y = 60;
-    for (const line of lines) { if (y > 760) { p.addPage(); y = 60; } p.text(line, 48, y); y += 15; }
-    if (full.signature_png) { if (y > 660) { p.addPage(); y = 60; } p.addImage(full.signature_png, 'PNG', 48, y + 10, 180, 70); y += 90; }
-    if (full.countersign) {
-      if (y > 660) { p.addPage(); y = 60; }
-      p.text('For Franchise Titan:', 48, y + 16);
-      p.addImage(full.countersign.signature_png, 'PNG', 48, y + 22, 180, 70);
-      p.text(`${full.countersign.signer_name}, ${fmtDateTime(full.countersign.signed_at)}`, 48, y + 106); y += 116;
-    }
-    p.setFontSize(8.5);
-    p.text(`Signed electronically by ${full.signer_name} on ${new Date(full.signed_at).toISOString()} · code sent to ${full.otp_contact ?? '-'} · device: ${String(full.signer_device ?? '-').slice(0, 90)}`, 48, Math.min(y + 20, 800));
-    p.text(`Reference ${full.reference} · SHA-256 of the signed text: ${full.body_sha256}`, 48, Math.min(y + 34, 814));
-    p.save(`${full.reference}.pdf`);
-  };
   return (
     // On document.body (portal): centred on the whole window, above the side menu and header.
     createPortal(<div className="fixed inset-0 z-[200] bg-black/60 grid place-items-center p-4" role="dialog" aria-modal="true" aria-label={full?.title ?? 'Signed document'} onClick={onClose}>
-      <div className="w-full max-w-[760px] max-h-[90vh] overflow-y-auto bg-white text-[#161a2b] rounded-[8px] p-6 flex flex-col gap-3" onClick={(e) => e.stopPropagation()}>
-        <div className="flex justify-between items-center gap-2"><b className="text-[17px]">{full?.title ?? 'Loading…'} · v{doc.version}</b><button type="button" className="border-0 bg-transparent text-[22px] cursor-pointer" aria-label="Close" onClick={onClose}>×</button></div>
+      <div className="w-full max-w-[820px] max-h-[92vh] overflow-y-auto bg-[#eef0f6] text-[#161a2b] rounded-[8px] p-5 flex flex-col gap-4" onClick={(e) => e.stopPropagation()}>
+        <div className="flex justify-between items-center gap-2"><b className="text-[17px]">{full?.title ?? { loi: 'Letter of Intent', application: 'Application form', agreement: 'Franchise agreement' }[doc.kind]} · v{doc.version}</b><button type="button" className="border-0 bg-transparent text-[24px] leading-none text-[#161a2b]! cursor-pointer" aria-label="Close" onClick={onClose}>×</button></div>
+        {!full && <PaperSkeleton />}
         {full && (
           <>
-            <pre className="m-0 whitespace-pre-wrap font-[Georgia,serif] text-[14px] leading-[1.6] bg-[#fafbff] border border-[#e1e4ee] rounded-[6px] p-4">{full.body}</pre>
-            {full.signature_png && <img src={full.signature_png} alt={`Signature of ${full.signer_name}`} className="max-h-[90px] self-start" />}
-            {full.countersign && <div className="flex flex-col gap-1 text-[13px]"><span>For Franchise Titan:</span><img src={full.countersign.signature_png} alt={`Signature of ${full.countersign.signer_name}`} className="max-h-[90px] self-start" /><span>{full.countersign.signer_name} · {fmtDateTime(full.countersign.signed_at)}</span></div>}
+            <FormalDocument doc={full} />
             <div className="text-[12px] text-[#5b6278] flex flex-col gap-1 border-t border-[#e1e4ee] pt-3">
               <span><b>Signature record</b> · {full.signer_name} · {fmtDateTime(full.signed_at)}</span>
               <span>Code sent to {full.otp_contact ?? '—'} · IP {full.signer_ip ?? '—'} · {String(full.signer_device ?? '').slice(0, 80)}</span>
               <span>Reference {full.reference} · SHA-256 {String(full.body_sha256 ?? '').slice(0, 24)}… (locked: a change makes a new version)</span>
             </div>
-            <button type="button" onClick={pdf} className="self-start min-h-[40px] px-4 rounded-[6px] border border-[#cfd4e2] bg-white text-[#161a2b] text-[13px] font-bold cursor-pointer">Download PDF</button>
+            <DownloadPdf doc={full} className="self-start min-h-[40px] px-4 rounded-[6px] border border-[#cfd4e2] bg-white text-[#161a2b] text-[13px] font-bold cursor-pointer" />
           </>
         )}
       </div>
@@ -682,13 +672,64 @@ function SubmitBar({ data, stage, onDone }) {
   );
 }
 
-function ReviewBox({ data, stage, onDone }) {
+/** One file of the review, at full size. Loading it is what records it as opened by this Admin. */
+function ReviewFile({ applicantId, file, onLoaded }) {
+  const [state, setState] = useState({});
+  useEffect(() => {
+    let gone = false; let made = '';
+    const load = file.kind === 'signed'
+      ? api.get(`/pipeline/applicants/${applicantId}/signed/${file.id}`).then((r) => ({ doc: r.data }))
+      : fetchBlob(`/applicants/${applicantId}/documents/${file.id}/download`).then((blob) => { made = URL.createObjectURL(blob); return { url: made, pdf: blob.type === 'application/pdf' }; });
+    load.then((next) => { if (gone) { if (made) URL.revokeObjectURL(made); return; } setState(next); onLoaded(file); })
+      .catch((e) => { if (!gone) setState({ error: firstValidationMessage(e) }); });
+    return () => { gone = true; if (made) URL.revokeObjectURL(made); };
+  }, [applicantId, file.kind, file.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const wide = file.kind === 'signed' || state.pdf;
+  return (
+    <figure className={`m-0 min-w-0 flex flex-col gap-2 ${wide ? 'sm:col-span-2' : ''}`}>
+      <figcaption className="text-[13.5px] font-semibold text-text">{file.label}</figcaption>
+      {state.error ? <Notice type="error">{state.error}</Notice>
+        : state.doc ? <div className="rounded-[8px] bg-[#eef0f6] text-[#161a2b] p-3"><FormalDocument doc={state.doc} /></div>
+          : state.pdf ? <iframe src={state.url} title={file.label} className="w-full h-[70vh] rounded-[8px] border border-line bg-white" />
+            : state.url ? <a href={state.url} target="_blank" rel="noreferrer" title="Open at full size"><img src={state.url} alt={file.label} className="block w-full max-h-[440px] rounded-[8px] border border-line bg-[#0b0f19] object-contain" /></a>
+              : <span className={`ui-skeleton block w-full ${file.kind === 'signed' ? 'h-[420px]' : 'aspect-[16/10]'}`} role="status" aria-label={`Loading ${file.label}`} />}
+    </figure>
+  );
+}
+
+/** Every file of the stage in one window: seeing them here is enough to approve. */
+function ReviewFiles({ applicantId, title, files, error, busy, blocked, approveLabel, onApprove, onClose }) {
+  const [loaded, setLoaded] = useState({});
+  const key = (f) => `${f.kind}-${f.id}`;
+  const waiting = files.filter((f) => !loaded[key(f)]).length;
+  useEffect(() => { const onKey = (e) => { if (e.key === 'Escape') onClose(); }; window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey); }, [onClose]);
+  return createPortal(
+    <div className="fixed inset-0 z-[200] bg-black/70 grid place-items-center p-4" role="dialog" aria-modal="true" aria-label={`Files · ${title}`} onClick={onClose}>
+      <div className="w-full max-w-[940px] max-h-[92vh] flex flex-col border border-line rounded-[10px] bg-panel animate-[panel-in_.18s_ease-out]" onClick={(e) => e.stopPropagation()}>
+        <header className="flex items-center justify-between gap-3 p-[14px_20px] border-b border-line">
+          <span className="flex flex-col gap-[2px] min-w-0"><b className="text-[17px] text-text">{title}</b><span className="text-[12.5px] text-muted">{files.length} file{files.length === 1 ? '' : 's'} to review</span></span>
+          <button type="button" aria-label="Close" onClick={onClose} className="flex-none w-[34px] h-[34px] rounded-[6px] border-0 bg-transparent text-muted text-[22px] leading-none cursor-pointer hover:text-text hover:bg-hover">×</button>
+        </header>
+        <div className="min-h-0 overflow-y-auto p-[18px_20px] grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-5">
+          {files.map((f) => <ReviewFile key={key(f)} applicantId={applicantId} file={f} onLoaded={(x) => setLoaded((m) => ({ ...m, [key(x)]: true }))} />)}
+        </div>
+        <footer className="flex flex-wrap items-center justify-end gap-3 p-[14px_20px] border-t border-line">
+          {(error || blocked) && <span className={`mr-auto text-[12.5px] ${error ? 'text-[#ef4444]' : 'text-muted'}`}>{error || blocked}</span>}
+          <Button variant="outline" onClick={onClose}>Close</Button>
+          <Button variant="approve" busy={busy} disabled={waiting > 0 || Boolean(blocked)} title={waiting ? 'The files are still loading' : undefined} onClick={onApprove}>{approveLabel}</Button>
+        </footer>
+      </div>
+    </div>, document.body,
+  );
+}
+
+function ReviewBox({ data, stage, onDone, reload }) {
   const [remarks, setRemarks] = useState('');
-  const [visited, setVisited] = useState('');
-  const [visitedOn, setVisitedOn] = useState('');
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const left = data.review?.unopened ?? 0;
+  const files = data.review?.files ?? [];
+  const [showFiles, setShowFiles] = useState(false);
   // Stage 5: Admin signs the applicant's e-signed agreement for Franchise Titan before approving.
   const agreement = stage.key === 'payment' ? data.signed.find((d) => d.kind === 'agreement' && d.method === 'esign') : null;
   const unsigned = Boolean(agreement) && !agreement.countersigned_at;
@@ -700,7 +741,8 @@ function ReviewBox({ data, stage, onDone }) {
   const decide = async (decision) => {
     setBusy(decision); setError('');
     try {
-      const r = await api.post(`/pipeline/applicants/${data.id}/review`, { decision, remarks, site_visited: visited || undefined, site_visited_on: visitedOn || undefined });
+      const r = await api.post(`/pipeline/applicants/${data.id}/review`, { decision, remarks });
+      setShowFiles(false);
       onDone(r.message);
     } catch (e) { setError(firstValidationMessage(e)); } finally { setBusy(''); }
   };
@@ -708,19 +750,14 @@ function ReviewBox({ data, stage, onDone }) {
   return (
     <div className="border border-[#6366f1]/60 rounded-[8px] bg-panel p-[16px_18px] flex flex-col gap-3">
       <div className="flex justify-between items-center gap-2 flex-wrap"><b className="text-[15px] text-text">Admin review · {stage.label}</b>
-        <span className={`text-[12px] font-bold ${left ? 'text-[#d97706]' : 'text-[#16a34a]'}`}>{data.review.files ? (left ? `${left} file${left > 1 ? 's' : ''} not opened yet` : 'Every file opened') : 'No files to open'}</span></div>
-      {stage.key === 'loi_site' && (
-        <div className="flex flex-wrap gap-4 items-center text-[13px] text-text">
-          <span className="text-[12px] font-semibold text-muted">Site visited by the franchisor (optional)</span>
-          <label className="flex gap-[6px] items-center"><input type="radio" name="sv" checked={visited === 'yes'} onChange={() => setVisited('yes')} /> Yes</label>
-          <label className="flex gap-[6px] items-center"><input type="radio" name="sv" checked={visited === 'no'} onChange={() => setVisited('no')} /> Not yet</label>
-          {visited === 'yes' && <input type="date" value={visitedOn} onChange={(e) => setVisitedOn(e.target.value)} className="min-h-[36px] px-2 rounded-[6px] border border-input-line bg-input-bg text-text" />}
-        </div>
-      )}
+        <span className="flex items-center gap-[12px]">
+          {left > 0 && <span className="text-[12px] font-semibold text-[#d97706]">{left} not opened yet</span>}
+          {files.length > 0 ? <Button variant="outline" className="min-h-[36px]" onClick={() => setShowFiles(true)}><FaRegEye aria-hidden="true" /> Open files ({files.length})</Button> : <span className="text-[12px] text-muted">No files to open</span>}
+        </span></div>
       {unsigned && (
         <div className="flex flex-col gap-2 p-[14px] rounded-[8px] border border-line bg-surface-subtle">
           <b className="text-[14px] text-text">Sign for Franchise Titan</b>
-          <span className="text-[12.5px] text-muted">Your signature is added below the applicant's on the agreement. Needed before you approve.</span>
+          <span className="text-[12.5px] text-muted">Your signature goes beside the applicant's on the agreement. Needed before you approve.</span>
           <SignaturePad height={120} onChange={setSignature} />
           <Button variant="primary" className="w-max" busy={busy === 'sign'} disabled={!signature} onClick={countersign}>Sign the agreement</Button>
         </div>
@@ -728,9 +765,13 @@ function ReviewBox({ data, stage, onDone }) {
       <label className="flex flex-col gap-[6px] text-[12px] font-semibold text-muted">Remarks (required for Return or Reject)
         <textarea rows={2} value={remarks} onChange={(e) => setRemarks(e.target.value)} placeholder="e.g. The front photo is blurry; please retake it." className="border border-input-line rounded-[6px] bg-input-bg text-text text-[14px] p-[10px_12px] resize-y" />
       </label>
-      {error && <span className="text-[12.5px] text-[#ef4444]">{error}</span>}
+      {showFiles && (
+        <ReviewFiles applicantId={data.id} title={stage.label} files={files} error={error} busy={busy === 'approve'} approveLabel={`Approve ${label}`}
+          blocked={unsigned ? 'Close this and sign for Franchise Titan first.' : ''} onApprove={() => decide('approve')} onClose={() => { setShowFiles(false); reload(); }} />
+      )}
+      {error && !showFiles && <span className="text-[12.5px] text-[#ef4444]">{error}</span>}
       <div className="flex gap-2 flex-wrap">
-        <Button variant="approve" className="flex-1" busy={busy === 'approve'} disabled={left > 0 || unsigned} onClick={() => decide('approve')}>Approve {label}</Button>
+        <Button variant="approve" className="flex-1" busy={busy === 'approve'} disabled={unsigned} title={left > 0 ? 'Shows the files first' : undefined} onClick={() => (left > 0 ? setShowFiles(true) : decide('approve'))}>Approve {label}</Button>
         <Button variant="return" busy={busy === 'return'} onClick={() => decide('return')}>Return to Sales</Button>
         <Button variant="reject" busy={busy === 'reject'} onClick={() => decide('reject')}>Reject</Button>
       </div>

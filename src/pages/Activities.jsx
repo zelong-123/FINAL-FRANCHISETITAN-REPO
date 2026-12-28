@@ -1,6 +1,7 @@
-import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import AgreedVia from '../components/schedule/AgreedVia';
 import { createPortal } from 'react-dom';
-import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   FaArrowLeft,
   FaArrowRight,
@@ -26,7 +27,7 @@ import useRemote from '../lib/useRemote';
 import { fromManilaInput, manilaDateTimeLabel, toManilaInput, formatDate, titleCase as baseTitleCase } from '../lib/format';
 import RequirementFileDrop from '../components/RequirementFileDrop';
 import { completedCount, TABLE_FOOTER, tableRows } from '../lib/activityTable';
-import { EmptyState, Field, LoadingState, Modal, Notice, PageHeader, ProgressBar, StatusBadge } from '../components/ApiUi';
+import { EmptyState, Field, LoadingState, Modal, Notice, PageHeader, ProgressBar, StatusBadge, SCHEDULE_FORM_SIZE } from '../components/ApiUi';
 import ScheduleWindowFields from '../components/ScheduleActivityFields';
 import {
   blankScheduleFields,
@@ -34,8 +35,10 @@ import {
   resolvedHours,
   scheduleFieldsFromActivity,
 } from '../lib/scheduleRules';
-import { LiveScheduleCheck, SessionsPanel } from '../components/schedule/SmartSchedule';
-import useAvailability from '../lib/useAvailability';
+import { SkeletonShape } from '../components/SkeletonView';
+import useOpening from '../lib/useOpening';
+import { DaySessions, LiveScheduleCheck, SessionsPanel } from '../components/schedule/SmartSchedule';
+import useAvailability, { useJoinable } from '../lib/useAvailability';
 import { masterScheduleLink, monthOfDate } from '../lib/smartSchedule';
 import SlidingPagination from '../components/SlidingPagination';
 import { useAuth } from '../context/AuthContext';
@@ -82,6 +85,20 @@ const cancelScheduleRequest = (id) => api.delete(`/activities/${id}`);
 // Starts/Duration/Venue live in components/ScheduleActivityFields.jsx so the
 // Applicant modal (Phase 2) uses exactly the same whole-hour rules.
 
+/** The footer buttons of the Schedule Activity modal, a size up from the other modals. */
+const FOOTER_BUTTON = 'text-[14px]! min-h-[42px]! p-[0_18px]!';
+
+/** What the form still needs before it can be sent. */
+function missingFields(form, fixedApplicant) {
+  const missing = [];
+  if (!form.activity_type) missing.push('activity');
+  if (!(form.mode === 'multiple' && !fixedApplicant ? form.applicant_ids.length : form.applicant_id)) missing.push('applicant');
+  if (!form.start_date) missing.push('date and time');
+  else { try { buildScheduleWindow(form); } catch { missing.push('a valid time'); } }
+  if (!form.venue) missing.push('venue');
+  return missing;
+}
+
 const blankForm = () => ({
   mode: 'single', // 'single' | 'multiple'
   activity_type: '',
@@ -89,6 +106,7 @@ const blankForm = () => ({
   applicant_ids: [], // multiple mode
   attendee: '', // kept for participants; single mode fills it from the applicant
   join_session_id: '', // "Join existing": the session the applicant is added to
+  agreed_via: '', // Sales: how the schedule was agreed with the applicant
   separate_session: false, // "Create separate": a second session at the same date/time
   ...blankScheduleFields(),
 });
@@ -250,7 +268,7 @@ const startSlotOf = (activity) => {
  * chosen activity (already done, prerequisite not done, already scheduled), or
  * '' when they are available.
  */
-function ActivityFormFields({ form, setForm, applicants, highlightApplicant, blockReason, editing, onError, lockedApplicantId = null, isAdmin = false, onJoined, onOpenMaster, onReassign, onBookable }) {
+function ActivityFormFields({ form, setForm, applicants, highlightApplicant, blockReason, editing, onError, lockedApplicantId = null, isAdmin = false, onJoined, onOpenMaster, onReassign, onBookable, onOpening }) {
   const hasActivity = Boolean(form.activity_type);
   const byId = (id) => applicants?.find((item) => String(item.id) === String(id));
 
@@ -284,6 +302,18 @@ function ActivityFormFields({ form, setForm, applicants, highlightApplicant, blo
     editing ? { activityId: editing.id, sessionId: sessionIdOf(editing) } : null);
   const applicantName = byId(form.applicant_id)?.full_name || '';
   const typeLabel = titleCase(form.activity_type || '');
+  // Sessions to join instead of a new time (Crew training: one applicant per session, nothing to join).
+  const joinOn = liveOn && form.activity_type !== 'training';
+  const joinable = useJoinable(joinOn ? form.applicant_id : null, form.activity_type);
+  const joinRows = joinOn && !joinable.loading ? (joinable.data?.sessions ?? []).filter((row) => row.joinable) : [];
+  const [dayOf, setDayOf] = useState(null); // { date, sessionId }: the window with the sessions of one day
+  const closeDay = useCallback(() => setDayOf(null), []);
+  const [allOpen, setAllOpen] = useState(false);
+  const showAll = () => {
+    setDayOf(null);
+    setAllOpen(true);
+    window.setTimeout(() => document.getElementById('upcoming-sessions')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
+  };
   const useNext = (next) => {
     onError('');
     setPickerMonth(next.date.slice(0, 7));
@@ -318,14 +348,21 @@ function ActivityFormFields({ form, setForm, applicants, highlightApplicant, blo
   };
 
   const applicantHint = fixedPerson ? undefined
-    : !hasActivity ? 'Select an activity first.'
+    : !hasActivity ? undefined
       : bookable.error ? bookable.error
         : listReady && !eligible.length ? `No applicant is ready for ${typeLabel} now: each one is already scheduled, done, or at another stage.`
-          : 'Only applicants who are ready for this activity are listed.';
+          : undefined;
+
+  // The whole form loads as one when it opens; after that only the part that changes.
+  const opening = useOpening(listReady && !availability.loading && !joinable.loading);
+  useEffect(() => { onOpening?.(opening); }, [opening]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => onOpening?.(true), []); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
-    <>
-      <Field label="Activity" required full hint="Activities go in order: Orientation/Tasting, then Training (after Admin verifies Orientation/Tasting).">
+    <div className="col-span-full">
+      <SkeletonShape when={opening} label="Loading the form">
+      <div className="grid grid-cols-[repeat(2,_minmax(0,_1fr))] gap-[14px] max-[681px]:later:grid-cols-[1fr]">
+      <Field label="Activity" required>
         <select
           required
           disabled={fixedPerson}
@@ -337,7 +374,8 @@ function ActivityFormFields({ form, setForm, applicants, highlightApplicant, blo
         </select>
       </Field>
 
-      <Field label="Applicant" full hint={applicantHint}>
+      <Field label="Applicant" required hint={applicantHint}>
+        {hasActivity && !listReady && !bookable.error ? <span className="sk-fill h-[42px] w-full rounded-[11px]" role="status" aria-label="Loading applicants" /> : (
         <select
           required
           disabled={!hasActivity || fixedPerson}
@@ -351,10 +389,14 @@ function ActivityFormFields({ form, setForm, applicants, highlightApplicant, blo
           {fixedPerson && form.applicant_id && !eligible.some((item) => String(item.id) === String(form.applicant_id))
             && <option value={form.applicant_id}>{form.attendee || byId(form.applicant_id)?.full_name || 'Selected applicant'}</option>}
         </select>
+        )}
       </Field>
+      {smartOn && !availability.data && !availability.error && <span className="col-span-full -mt-[6px] h-[17px] flex items-center"><span className="sk-fill h-[9px] w-[380px] max-w-full" /></span>}
       {smartOn && availability.data?.handler && (
-        <small className="col-span-full -mt-[6px] text-muted text-[11.5px]">
-          Showing {availability.data.handler.full_name}&apos;s {typeLabel} sessions only (the applicant&apos;s assigned Sales user).
+        <small className="col-span-full -mt-[6px] text-muted text-[12.5px]">
+          Handler: <span className="text-text">{availability.data.handler.full_name}</span>
+          {/* Training is for the brand the applicant selected at Orientation/Tasting. */}
+          {form.activity_type === 'training' && <span className="ml-[22px]">Brand: <span className="text-text">{availability.data.applicant_brand?.name ?? 'None selected yet'}</span></span>}
         </small>
       )}
 
@@ -362,8 +404,10 @@ function ActivityFormFields({ form, setForm, applicants, highlightApplicant, blo
         form={form}
         setForm={setForm}
         onError={onError}
-        smart={{ locked: !form.applicant_id, availability, month: pickerMonth, setMonth: setPickerMonth, activityLabel: typeLabel, keepSlot: startSlotOf(editing) }}
+        smart={{ locked: !form.applicant_id, applicantId: form.applicant_id, availability, month: pickerMonth, setMonth: setPickerMonth, activityLabel: typeLabel, keepSlot: startSlotOf(editing),
+          joinable: joinOn ? { rows: joinRows, onDay: (date, sessionId) => setDayOf({ date, sessionId }), onAll: showAll } : null }}
       />
+      {!isAdmin && <AgreedVia value={form.agreed_via} onChange={(value) => setForm((current) => ({ ...current, agreed_via: value }))} moving={Boolean(editing)} />}
 
       {liveOn && (
         <LiveScheduleCheck
@@ -381,7 +425,7 @@ function ActivityFormFields({ form, setForm, applicants, highlightApplicant, blo
         />
       )}
 
-      {liveOn && form.activity_type !== 'training' && ( // Crew training: one applicant per session, nothing to join
+      {joinOn && (
         <SessionsPanel
           applicantId={form.applicant_id}
           applicantName={applicantName}
@@ -389,9 +433,28 @@ function ActivityFormFields({ form, setForm, applicants, highlightApplicant, blo
           activityLabel={typeLabel}
           onJoined={onJoined}
           onOpenMaster={onOpenMaster}
+          remote={joinable}
+          open={allOpen}
+          setOpen={setAllOpen}
         />
       )}
-    </>
+      {dayOf && (
+        <DaySessions
+          date={dayOf.date}
+          sessionId={dayOf.sessionId}
+          rows={joinRows}
+          applicantId={form.applicant_id}
+          applicantName={applicantName}
+          activityLabel={typeLabel}
+          onJoined={onJoined}
+          onOpenMaster={onOpenMaster}
+          onShowAll={showAll}
+          onClose={closeDay}
+        />
+      )}
+      </div>
+      </SkeletonShape>
+    </div>
   );
 }
 
@@ -499,6 +562,7 @@ export default function Activities() {
 
   const groups = useMemo(() => remote.data?.groups || [], [remote.data?.groups]);
   // The first 100 applicants, plus everybody the Schedule activity form can pick.
+  const [formOpening, setFormOpening] = useState(true);
   const [bookableRows, setBookableRows] = useState([]);
   const applicants = useMemo(() => {
     const list = remote.data?.applicants || [];
@@ -797,6 +861,7 @@ export default function Activities() {
     });
   };
 
+  const missing = missingFields(form, Boolean(editing || lockedApplicantId));
   const submitActivity = async (event) => {
     event.preventDefault();
     if (!form.activity_type) {
@@ -836,6 +901,7 @@ export default function Activities() {
       // Session choice: joining the existing session at this date/time, or a
       // separate one created beside it (same date/time, own capacity).
       session_id: form.join_session_id || null,
+      agreed_via: form.agreed_via || undefined,
       // Never for Training (H4 refuses an overlapping Training).
       separate_session: form.activity_type !== 'training' && Boolean(form.separate_session),
     });
@@ -843,8 +909,8 @@ export default function Activities() {
     try {
       if (editing) {
         const applicant = applicants.find((item) => String(item.id) === String(ids[0]));
-        await api.put(`/activities/${editing.id}`, buildPayload(applicant, ids[0], parseAttendees(form.attendee, applicant?.full_name)));
-        setSuccess('Schedule updated. The applicant is told by email.');
+        const updated = await api.put(`/activities/${editing.id}`, buildPayload(applicant, ids[0], parseAttendees(form.attendee, applicant?.full_name)));
+        setSuccess(role === 'sales' ? updated.message : 'Schedule updated. The applicant is told by email.');
         closeForm();
         await remote.reload();
         setMasterRefreshKey((key) => key + 1);
@@ -878,7 +944,7 @@ export default function Activities() {
         return;
       }
 
-      setSuccess(created === 1 ? 'Activity scheduled successfully.' : `${created} activities scheduled successfully.`);
+      setSuccess(role === 'sales' ? 'Schedule sent to Admin for approval.' : created === 1 ? 'Activity scheduled successfully.' : `${created} activities scheduled successfully.`);
       closeForm();
     } catch (error) {
       setActionError(firstValidationMessage(error));
@@ -913,24 +979,6 @@ export default function Activities() {
       setCompleting(null);
       setCompleteForm(null);
       setSuccess(result.message || 'Activity completed — waiting for Admin to review the proof.');
-      await remote.reload();
-    } catch (error) {
-      setActionError(firstValidationMessage(error));
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  /** Admin decides on a pending (Sales-created) schedule: approve or reject. */
-  const decideOnActivity = async (activity, decision) => {
-    setSaving(true);
-    setActionError('');
-    setSuccess('');
-    try {
-      await api.post(`/activities/${activity.id}/${decision}`);
-      setSuccess(decision === 'approve'
-        ? 'Activity approved — Sales can now record its result.'
-        : 'Activity rejected.');
       await remote.reload();
     } catch (error) {
       setActionError(firstValidationMessage(error));
@@ -1074,9 +1122,9 @@ export default function Activities() {
   const progressDone = progress.filter((item) => item.done).length;
 
   return (
-    <div className="page-container w-full m-[0_auto] p-[clamp(10px,_1.2vw,_16px)] max-[861px]:later:p-[22px_17px_30px] [--sr-accent:var(--accent,_#2f7de1)] [--sr-accent-soft:rgba(47,_125,_225,_0.18)] [--sr-text:var(--text,_#f4f4f5)] [--sr-muted:var(--text-muted,_#a1a1aa)] [--sr-border:var(--border,_#2e2e33)] [--sr-border-strong:var(--border-strong,_#3f3f46)] [--sr-surface-hover:var(--surface-hover,_rgba(255,_255,_255,_0.04))] [--sr-danger:var(--danger-text,_#f87171)] [--sr-success:var(--success-text,_#4ade80)] [--sr-todo:#3a3a40] activities-page [--act-radius-panel:10px] [--act-radius-control:8px] [--act-radius-cell:6px] [--act-pad:22px] [--act-line:var(--border,_#262f45)] [--act-cell:var(--surface-subtle,_rgba(255,_255,_255,_0.03))] [--act-accent:var(--accent,_#7b88ff)] [&_.data-panel]:rounded-[var(--act-radius-panel)] [&_.muted-note]:text-[color:var(--muted,_#8590a8)] [&_.muted-note]:text-[12px] later-4:[&.page-container]:flex! [&.page-container]:flex-col! [&.page-container]:justify-start! [&.page-container]:gap-3! [&.page-container]:pt-[14px]! later-5:[&>:empty]:hidden! [&_.data-panel]:m-0 [&_.duration-presets]:flex [&_.duration-presets]:flex-wrap [&_.duration-presets]:gap-2 [&_.duration-preset]:inline-flex [&_.duration-preset]:items-center [&_.duration-preset]:gap-[6px] [&_.duration-preset]:p-[7px_14px] [&_.duration-preset]:rounded-[var(--act-radius-cell)] [&_.duration-preset]:[border:1px_solid_var(--act-line)] [&_.duration-preset]:[background:transparent] [&_.duration-preset]:text-[color:inherit] [&_.duration-preset]:text-[13px] [&_.duration-preset]:font-[600] [&_.duration-preset]:cursor-pointer [&_.duration-preset]:[transition:background_0.15s_ease,_border-color_0.15s_ease] [&_.duration-preset:hover]:border-[color:var(--act-accent)] [&_.duration-preset.active]:[background:rgba(123,_136,_255,_0.16)] [&_.duration-preset.active]:border-[color:var(--act-accent)] [&_.duration-preset.active]:text-[color:var(--accent,_#aeb6ff)] max-[721px]:later:[--act-pad:16px] [&_tr.is-archived]:opacity-[0.88] [&_tr.is-archived:hover]:opacity-[1] [&_.drawer-archive-btn]:[background:rgba(59,_130,_246,_0.14)] [&_.drawer-archive-btn]:border-[rgba(59,_130,_246,_0.4)] [&_.drawer-archive-btn]:text-[#60a5fa] [&_.drawer-archive-btn:hover:not(:disabled)]:[background:rgba(59,_130,_246,_0.26)] [&_.drawer-archive-btn:hover:not(:disabled)]:text-[#93c5fd] motion-reduce:[&_*]:[transition:none]!">
+    <div className="page-container w-full mx-auto box-border px-[14px] min-[861px]:pl-[34px] min-[861px]:pr-[20px] pt-[12px]! pb-[24px] [--sr-accent:var(--accent,_#2f7de1)] [--sr-accent-soft:rgba(47,_125,_225,_0.18)] [--sr-text:var(--text,_#f4f4f5)] [--sr-muted:var(--text-muted,_#a1a1aa)] [--sr-border:var(--border,_#2e2e33)] [--sr-border-strong:var(--border-strong,_#3f3f46)] [--sr-surface-hover:var(--surface-hover,_rgba(255,_255,_255,_0.04))] [--sr-danger:var(--danger-text,_#f87171)] [--sr-success:var(--success-text,_#4ade80)] [--sr-todo:#3a3a40] activities-page [--act-radius-panel:10px] [--act-radius-control:8px] [--act-radius-cell:6px] [--act-pad:22px] [--act-line:var(--border,_#262f45)] [--act-cell:var(--surface-subtle,_rgba(255,_255,_255,_0.03))] [--act-accent:var(--accent,_#7b88ff)] [&_.data-panel]:rounded-[var(--act-radius-panel)] [&_.muted-note]:text-[color:var(--muted,_#8590a8)] [&_.muted-note]:text-[12px] later-4:[&.page-container]:flex! [&.page-container]:flex-col! [&.page-container]:justify-start! [&.page-container]:gap-3! later-5:[&>:empty]:hidden! [&_.data-panel]:m-0 [&_.duration-presets]:flex [&_.duration-presets]:flex-wrap [&_.duration-presets]:gap-2 [&_.duration-preset]:inline-flex [&_.duration-preset]:items-center [&_.duration-preset]:gap-[6px] [&_.duration-preset]:p-[7px_14px] [&_.duration-preset]:rounded-[var(--act-radius-cell)] [&_.duration-preset]:[border:1px_solid_var(--act-line)] [&_.duration-preset]:[background:transparent] [&_.duration-preset]:text-[color:inherit] [&_.duration-preset]:text-[13px] [&_.duration-preset]:font-[600] [&_.duration-preset]:cursor-pointer [&_.duration-preset]:[transition:background_0.15s_ease,_border-color_0.15s_ease] [&_.duration-preset:hover]:border-[color:var(--act-accent)] [&_.duration-preset.active]:[background:rgba(123,_136,_255,_0.16)] [&_.duration-preset.active]:border-[color:var(--act-accent)] [&_.duration-preset.active]:text-[color:var(--accent,_#aeb6ff)] max-[721px]:later:[--act-pad:16px] [&_tr.is-archived]:opacity-[0.88] [&_tr.is-archived:hover]:opacity-[1] [&_.drawer-archive-btn]:[background:rgba(59,_130,_246,_0.14)] [&_.drawer-archive-btn]:border-[rgba(59,_130,_246,_0.4)] [&_.drawer-archive-btn]:text-[#60a5fa] [&_.drawer-archive-btn:hover:not(:disabled)]:[background:rgba(59,_130,_246,_0.26)] [&_.drawer-archive-btn:hover:not(:disabled)]:text-[#93c5fd] motion-reduce:[&_*]:[transition:none]!">
       <PageHeader title="Activities & schedules" />
-      <div className="mb-3"><SectionTabs set="activities" /></div>
+      <div className="-mx-[12px] mb-[14px]"><div className="w-full max-w-[1680px] mx-auto box-border px-[14px] min-[861px]:pl-[34px] min-[861px]:pr-[20px]"><SectionTabs set="activities" /></div></div>
       <Notice type="success">{success}</Notice>
       <Notice type="error">{actionError || remote.error}</Notice>
 
@@ -1284,19 +1332,10 @@ export default function Activities() {
                             {activity && !isArchived && activity.approval_status && activity.approval_status !== 'immediate' && (
                               <div className="flex items-center gap-2 mt-2 flex-wrap">
                                 <span className={`p-[4px_10px] rounded-[999px] text-[10px] font-[800] tracking-[0.04em] uppercase border border-transparent whitespace-nowrap later-5:[&.is-pending]:text-[#ffc857] [&.is-pending]:[background:color-mix(in_srgb,_#ffc857_12%,_transparent)] [&.is-pending]:border-[color:color-mix(in_srgb,_#ffc857_45%,_transparent)] later-6:[&.is-rejected]:text-[#ff4d6d] later:[&.is-rejected]:[background:color-mix(in_srgb,_#ff4d6d_12%,_transparent)] later:[&.is-rejected]:border-[color:color-mix(in_srgb,_#ff4d6d_50%,_transparent)] ${activity.approval_status === 'pending_admin' ? 'is-pending' : 'is-rejected'}`}>
-                                  {activity.approval_status === 'pending_admin' ? 'Pending admin confirmation' : 'Rejected'}
+                                  {activity.approval_status === 'pending_admin' ? 'Waiting for Admin approval' : 'Not approved'}
                                 </span>
                                 {canApprove && activity.proposed_changes?.starts_at && <span>Requested: {formatDate(activity.proposed_changes.starts_at, true)}</span>}
-                                {canApprove && activity.approval_status === 'pending_admin' && (
-                                  <>
-                                    <button type="button" className="p-[6px_12px] border border-[color:color-mix(in_srgb,_#39ffb0_55%,_transparent)] rounded-[10px] text-[#39ffb0] [background:color-mix(in_srgb,_#39ffb0_8%,_transparent)] text-[12px] font-[750] cursor-pointer [&:hover:not(:disabled)]:[background:color-mix(in_srgb,_#39ffb0_16%,_transparent)] [&:hover:not(:disabled)]:[box-shadow:0_0_12px_color-mix(in_srgb,_#39ffb0_35%,_transparent)]" disabled={saving} onClick={() => void decideOnActivity(activity, 'approve')}>
-                                      Approve
-                                    </button>
-                                    <button type="button" className="p-[6px_12px] border border-[color:color-mix(in_srgb,_#ff4d6d_55%,_transparent)] rounded-[10px] text-[#ff4d6d] [background:color-mix(in_srgb,_#ff4d6d_8%,_transparent)] text-[12px] font-[750] cursor-pointer [&:hover:not(:disabled)]:[background:color-mix(in_srgb,_#ff4d6d_16%,_transparent)] [&:hover:not(:disabled)]:[box-shadow:0_0_12px_color-mix(in_srgb,_#ff4d6d_35%,_transparent)]" disabled={saving} onClick={() => void decideOnActivity(activity, 'reject')}>
-                                      Reject
-                                    </button>
-                                  </>
-                                )}
+                                {canApprove && activity.approval_status === 'pending_admin' && <Link to={`/activities?applicant=${activity.applicant_id}`} className="text-[12px] font-bold text-accent">Open to approve</Link>}
                               </div>
                             )}
 
@@ -1378,15 +1417,18 @@ export default function Activities() {
       {(showCreate || editing) && createPortal(
         <div className="activities-page [--act-radius-panel:10px] [--act-radius-control:8px] [--act-radius-cell:6px] [--act-pad:22px] [--act-line:var(--border,_#262f45)] [--act-cell:var(--surface-subtle,_rgba(255,_255,_255,_0.03))] [--act-accent:var(--accent,_#7b88ff)] [&_.data-panel]:rounded-[var(--act-radius-panel)] [&_.muted-note]:text-[color:var(--muted,_#8590a8)] [&_.muted-note]:text-[12px] later-4:[&.page-container]:flex! [&.page-container]:flex-col! [&.page-container]:justify-start! [&.page-container]:gap-3! [&.page-container]:pt-[14px]! later-5:[&>:empty]:hidden! [&_.data-panel]:m-0 [&_.duration-presets]:flex [&_.duration-presets]:flex-wrap [&_.duration-presets]:gap-2 [&_.duration-preset]:inline-flex [&_.duration-preset]:items-center [&_.duration-preset]:gap-[6px] [&_.duration-preset]:p-[7px_14px] [&_.duration-preset]:rounded-[var(--act-radius-cell)] [&_.duration-preset]:[border:1px_solid_var(--act-line)] [&_.duration-preset]:[background:transparent] [&_.duration-preset]:text-[color:inherit] [&_.duration-preset]:text-[13px] [&_.duration-preset]:font-[600] [&_.duration-preset]:cursor-pointer [&_.duration-preset]:[transition:background_0.15s_ease,_border-color_0.15s_ease] [&_.duration-preset:hover]:border-[color:var(--act-accent)] [&_.duration-preset.active]:[background:rgba(123,_136,_255,_0.16)] [&_.duration-preset.active]:border-[color:var(--act-accent)] [&_.duration-preset.active]:text-[color:var(--accent,_#aeb6ff)] max-[721px]:later:[--act-pad:16px] [&_tr.is-archived]:opacity-[0.88] [&_tr.is-archived:hover]:opacity-[1] [&_.drawer-archive-btn]:[background:rgba(59,_130,_246,_0.14)] [&_.drawer-archive-btn]:border-[rgba(59,_130,_246,_0.4)] [&_.drawer-archive-btn]:text-[#60a5fa] [&_.drawer-archive-btn:hover:not(:disabled)]:[background:rgba(59,_130,_246,_0.26)] [&_.drawer-archive-btn:hover:not(:disabled)]:text-[#93c5fd] motion-reduce:[&_*]:[transition:none]! activities-modal-root contents [&_.danger-button]:[background:#dc2626] [&_.danger-button]:border-[#b91c1c] [&_.danger-button]:text-[#fff] [&_.danger-button:hover:not(:disabled)]:[filter:brightness(1.08)]">
         <Modal
-          title={editing ? `Edit ${activityLabel(editing)}` : 'Schedule activity'}
+          title={editing ? `Edit ${activityLabel(editing)}` : 'Schedule Activity'}
+          icon={FaCalendarCheck}
+          scheduleHead
+          className={SCHEDULE_FORM_SIZE}
           onClose={closeForm}
           footer={(
-            <>
-              <button onClick={closeForm}>Cancel</button>
-              <button className="primary-button [-webkit-tap-highlight-color:transparent] min-h-[42px] inline-flex items-center justify-center gap-2 p-[0_16px] border border-transparent rounded-[12px] text-[#fff] [background:linear-gradient(135deg,_var(--accent),_var(--accent-2))] [box-shadow:0_12px_28px_color-mix(in_srgb,_var(--accent)_20%,_transparent)] text-[12px] font-[760] tracking-[.01em] [transition:transform_.18s_ease,_box-shadow_.18s_ease,_filter_.18s_ease] [&:hover:not(:disabled)]:[transform:translateY(-2px)] [&:hover:not(:disabled)]:[box-shadow:0_17px_34px_color-mix(in_srgb,_var(--accent)_27%,_transparent)] [&:hover:not(:disabled)]:[filter:saturate(1.08)] later:[&:active:not(:disabled)]:[transform:translateY(0)]" form="activity-form" disabled={saving || (!applicants.length && !lockedApplicantId && !editing)}>
-                {saving ? 'Saving…' : editing ? (role === 'sales' ? 'Request adjustment' : 'Save activity') : 'Schedule activity'}
+            <div className="w-full"><SkeletonShape when={formOpening} label="Loading"><div className="flex flex-wrap justify-end gap-3 w-full">
+              <button type="button" className={FOOTER_BUTTON} onClick={closeForm}>Cancel</button>
+              <button className={`${FOOTER_BUTTON} disabled:opacity-45! disabled:cursor-not-allowed! primary-button [-webkit-tap-highlight-color:transparent] min-h-[42px] inline-flex items-center justify-center gap-2 p-[0_16px] border border-transparent rounded-[12px] text-[#fff] [background:linear-gradient(135deg,_var(--accent),_var(--accent-2))] [box-shadow:0_12px_28px_color-mix(in_srgb,_var(--accent)_20%,_transparent)] text-[12px] font-[760] tracking-[.01em] [transition:transform_.18s_ease,_box-shadow_.18s_ease,_filter_.18s_ease] [&:hover:not(:disabled)]:[transform:translateY(-2px)] [&:hover:not(:disabled)]:[box-shadow:0_17px_34px_color-mix(in_srgb,_var(--accent)_27%,_transparent)] [&:hover:not(:disabled)]:[filter:saturate(1.08)] later:[&:active:not(:disabled)]:[transform:translateY(0)]`} form="activity-form" disabled={saving || missing.length > 0} title={missing.length ? `Still needed: ${missing.join(', ')}` : undefined}>
+                {saving ? 'Saving…' : editing ? (role === 'sales' ? 'Send to Admin' : 'Save activity') : role === 'sales' ? 'Send to Admin' : 'Schedule Activity'}
               </button>
-            </>
+            </div></SkeletonShape></div>
           )}
         >
           <Notice type="error">{actionError}</Notice>
@@ -1405,6 +1447,7 @@ export default function Activities() {
               onOpenMaster={openInMasterSchedule}
               onReassign={reassignSales}
               onBookable={setBookableRows}
+              onOpening={setFormOpening}
             />
           </form>
         </Modal>

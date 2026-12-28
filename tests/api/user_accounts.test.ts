@@ -270,6 +270,16 @@ test('an expired or invalid link: a friendly message; Admin sees Expired and can
   assert.match(firstError(await call('POST', `/users/${active.id}/resend-invite`, { token: admin })), /not accepted yet/);
 });
 
+test('account problem: Admin sends a password reset to the active account itself; never to one that is not active', async () => {
+  const [logistics] = await q(`select id, email from users where email = 'logistics@franchisetitan.local'`);
+  const sent = await call('POST', `/users/${logistics.id}/send-password-reset`, { token: admin });
+  assert.equal(sent.status, 200, JSON.stringify(sent.json));
+  assert.equal(auth.resets.at(-1)!.email, logistics.email);
+  assert.equal((await call('POST', `/users/${logistics.id}/send-password-reset`, { token: await login('sales@franchisetitan.local') })).status, 403);
+  const [invited] = await q(`select id from users where account_status = 'invited' limit 1`);
+  assert.equal((await call('POST', `/users/${invited.id}/send-password-reset`, { token: admin })).status, 422);
+});
+
 test('account creation is audited with who and which role', async () => {
   const [log] = await q(`select a.user_id, a.new_values from audit_logs a join users u on u.id = a.auditable_id where a.action = 'user.created' and u.email = 'maria.staff@example.test'`);
   const [adminRow] = await q(`select id from users where email = $1`, [ADMIN]);

@@ -20,7 +20,7 @@ async function branchAccount() {
   const [user] = await q(`insert into users (role_id, full_name, email, account_status, auth_user_id) values ($1, 'Branch Owner', $2, 'active', $3::uuid) returning id`, [roleRow.id, email, uid]);
   const [applicant] = await q(`insert into applicants (full_name, status, user_id, preferred_brand_id, application_date) values ('Branch Owner', 'active_franchisee', $1, $2, '2026-01-01') returning id`, [user.id, brand.id]);
   const [franchisee] = await q(`insert into franchisees (applicant_id, user_id, business_name, franchise_status, approval_date) values ($1, $2, 'Owner Co', 'active', '2026-01-01') returning id`, [applicant.id, user.id]);
-  const [location] = await q(`insert into franchise_locations (franchisee_id, brand_id, name, type, address, is_active) values ($1, $2, 'Test Branch', 'franchise', 'Addr', true) returning id`, [franchisee.id, brand.id]);
+  const [location] = await q(`insert into franchise_locations (franchisee_id, brand_id, name, type, address, province, contact_number, is_active) values ($1, $2, 'Test Branch', 'franchise', '12 Main Road, Las Piñas', 'Metro Manila (NCR)', '09170000000', true) returning id`, [franchisee.id, brand.id]);
   const res = await call('POST', '/auth/login', { body: { email, password: PASSWORD, portal: 'branch' } });
   assert.equal(res.status, 200, JSON.stringify(res.json));
   return { token: res.json.data.token as string, locationId: location.id as number, userId: user.id as number };
@@ -210,20 +210,20 @@ test('supply: role scoping, reservation at endorsement, deduction at dispatch an
 const settingsOf = (data: any) => ({ lead_days: data.lead_days, bulk_percent: data.bulk_percent });
 test('supply settings: defaults until Admin saves them, Admin only, within limits', async () => {
   const current = (await call('GET', '/supply-settings', { token: branch.token })).json.data;
-  assert.deepEqual(settingsOf(current), { lead_days: 2, bulk_percent: 50 });
+  assert.deepEqual(settingsOf(current), { lead_days: 1, bulk_percent: 50 });
   const today = manilaDate();
-  assert.equal(current.earliest_normal, earliestTargetDate(today, 2), 'the form shows the earliest date');
-  assert.equal(current.earliest_urgent, earliestTargetDate(today, 2, true));
+  assert.equal(current.earliest_normal, earliestTargetDate(today, 1, 2), 'the form shows the earliest date');
+  assert.equal(current.earliest_urgent, earliestTargetDate(today, 1, 2, true));
   assert.equal((await call('PUT', '/supply-settings', { token: logistics, body: { supply_lead_time_working_days: 3, bulk_threshold_percent: 40 } })).status, 403);
   assert.equal((await call('PUT', '/supply-settings', { token: admin, body: { supply_lead_time_working_days: 11, bulk_threshold_percent: 40 } })).status, 422);
   assert.equal((await call('PUT', '/supply-settings', { token: admin, body: { supply_lead_time_working_days: 3, bulk_threshold_percent: 40 } })).json.data.lead_days, 3);
-  assert.equal((await call('PUT', '/supply-settings', { token: admin, body: { supply_lead_time_working_days: 2, bulk_threshold_percent: 50 } })).json.data.bulk_percent, 50);
+  assert.equal((await call('PUT', '/supply-settings', { token: admin, body: { supply_lead_time_working_days: 1, bulk_threshold_percent: 50 } })).json.data.bulk_percent, 50);
   assert.equal((await q(`select count(*)::int as n from supply_settings`))[0].n, 1);
 });
 
 test('supply: short stock needs a Fulfillment Decision; backorders, hold, resume, shortage and cancel', async () => {
   const create = async (quantity: number) => {
-    const res = await call('POST', '/supply-requests', { token: branch.token, body: { location_id: branch.locationId, delivery_address: 'x', items: [{ product_id: productId, quantity_requested: quantity }] } });
+    const res = await call('POST', '/supply-requests', { token: branch.token, body: { location_id: branch.locationId, delivery_address: 'Branch street 12', items: [{ product_id: productId, quantity_requested: quantity }] } });
     assert.equal(res.status, 201, JSON.stringify(res.json));
     await call('POST', `/supply-requests/${res.json.data.id}/start-review`, { token: admin });
     return { id: res.json.data.id as number, number: res.json.data.request_number as string, path: `/supply-requests/${res.json.data.id}`, warnings: res.json.data.warnings, item: res.json.data.items[0].id as number };
@@ -269,20 +269,21 @@ test('supply: short stock needs a Fulfillment Decision; backorders, hold, resume
   assert.match((await call('POST', `${small.path}/shortage`, { token: logistics, body: { reason: 'Broken seals', items: [{ item_id: small.item, actual_count: 10 }] } })).json.errors.items[0], /No item is short/);
   const reported = await call('POST', `${small.path}/shortage`, { token: logistics, body: { reason: 'Broken seals', items: [{ item_id: small.item, actual_count: 4 }] } });
   assert.equal(reported.status, 200, JSON.stringify(reported.json));
-  assert.equal(await stockOf(), 90, 'a shortage report changes no inventory');
+  assert.equal(await stockOf(), 90, 'only the decision of Admin corrects the stock');
   assert.match((await call('POST', `${small.path}/prepare`, { token: logistics })).json.errors.status[0], /shortage report/);
   assert.match((await decide(small.path, { type: 'partial_ship_now', items: [{ item_id: small.item, available: 5, restock_date: later(5) }] })).json.errors['items.0.available'][0], /at most 4/, 'capped by the reported count');
   const after = await decide(small.path, { type: 'partial_ship_now', items: [{ item_id: small.item, restock_date: later(5) }] });
   assert.equal(after.json.data.status, 'waiting_logistics');
   assert.equal(after.json.data.result.child.request_number, `${small.number}-B`);
   assert.equal(await reservedOf(small.id), 4);
+  assert.equal(await stockOf(), 4, 'the count is now the warehouse stock');
   await call('POST', `${small.path}/accept-schedule`, { token: logistics });
   await call('POST', `${small.path}/prepare`, { token: logistics });
   const whileOpen = await call('DELETE', '/inventories/items', { token: logistics, body: { inventory_ids: [inventoryId] } });
   assert.match(whileOpen.json.errors.inventory_ids[0], /still on an open supply request/, 'blocked while the request is open');
   const shipped = await call('POST', `${small.path}/dispatch`, { token: logistics, body: { ...driver, departed_at: ago(3 * 24 * 60), eta_at: ago(-30) } });
   assert.equal(shipped.json.data.status, 'dispatched', JSON.stringify(shipped.json));
-  assert.equal(await stockOf(), 86, 'only the endorsed 4 leave the warehouse');
+  assert.equal(await stockOf(), 0, 'the endorsed 4 leave the warehouse');
 
   // Close everything still open, then the product can be archived.
   await q(`update supply_requests set status = 'completed' where id = $1`, [small.id]);

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { api, ApiError, firstValidationMessage } from '../../lib/api';
 import { Modal } from '../ApiUi';
 import { activityLabel, formatSessionRange } from '../../lib/scheduleSessions';
+import AgreedVia from './AgreedVia';
 
 /*
  * What happens after a drag is dropped (Phase 3). The backend has already
@@ -19,6 +20,7 @@ export default function DropDialog({ drop, isAdmin, onClose, onDone, onPickSugge
   const [error, setError] = useState('');
   const [reasons, setReasons] = useState([]);
   const [remarks, setRemarks] = useState('');
+  const [agreedVia, setAgreedVia] = useState('');
 
   const cancel = () => {
     drop.revert?.();
@@ -30,8 +32,8 @@ export default function DropDialog({ drop, isAdmin, onClose, onDone, onPickSugge
     setError('');
     setReasons([]);
     try {
-      await request();
-      onDone(message);
+      const response = await request();
+      onDone(message ?? response.message);
     } catch (requestError) {
       setError(firstValidationMessage(requestError));
       if (requestError instanceof ApiError) {
@@ -53,11 +55,12 @@ export default function DropDialog({ drop, isAdmin, onClose, onDone, onPickSugge
     () => api.post(`/schedule-sessions/${session.id}/move`, {
       start_at: drop.start.toISOString(),
       end_at: drop.end.toISOString(),
+      agreed_via: agreedVia || undefined,
       override_remarks: remarks.trim() || undefined,
       from_suggestion: drop.fromSuggestion || undefined,
       ...decision,
     }),
-    'Session rescheduled. The applicants are told by email.',
+    isAdmin ? 'Session rescheduled. The applicants are told by email.' : null,
   );
 
   let title;
@@ -65,7 +68,7 @@ export default function DropDialog({ drop, isAdmin, onClose, onDone, onPickSugge
   let actions;
 
   if (drop.kind === 'blocked') {
-    title = 'Hindi puwedeng ilipat dito';
+    title = 'This session cannot be moved here';
     body = (
       <>
         <ul className="m-[0_0_8px] pl-[18px] text-danger-text text-[12px]">{(drop.reasons || []).map((reason) => <li key={reason}>{reason}</li>)}</ul>
@@ -107,12 +110,13 @@ export default function DropDialog({ drop, isAdmin, onClose, onDone, onPickSugge
         <p>{activityLabel(session.activity_type)} → <strong>{formatSessionRange(drop.start.toISOString(), drop.end.toISOString())}</strong></p>
         {targets.length > 0 && (
           <div className="m-0 p-[9px_12px] border border-line rounded-[9px] text-[12px] [&_ul]:m-[4px_0_0] [&_ul]:pl-[18px] later:[&_p]:m-[4px_0_0] [&_a]:text-accent-text [&.is-ok]:border-[color:color-mix(in_srgb,_var(--success)_45%,_transparent)] [&.is-ok]:text-success-text later:[&.is-blocked]:border-[color:color-mix(in_srgb,_var(--danger)_45%,_transparent)] later:[&.is-blocked]:text-danger-text later-2:[&.is-merge]:border-[color:color-mix(in_srgb,_var(--accent-2)_50%,_transparent)] later-2:[&.is-merge]:text-text-secondary later-3:[&.is-warning]:border-[color:color-mix(in_srgb,_var(--warning)_50%,_transparent)] later-3:[&.is-warning]:text-[color:var(--warning-text)] is-merge">
-            <strong>May overlapping session na puwedeng pagsamahin:</strong>
+            <strong>An overlapping session can be merged with this one:</strong>
             <ul>{targets.map((target) => <li key={target.session_id}>{formatSessionRange(target.start_at, target.end_at)} · {target.brand || 'Any brand'} · {target.handler || 'No handler'} · {target.occupancy} — {target.why}</li>)}</ul>
-            {!isAdmin && <p className="text-muted text-[12px]">Admin lang ang puwedeng mag-merge.</p>}
+            {!isAdmin && <p className="text-muted text-[12px]">Only Admin can merge sessions.</p>}
             {!evaluation.separate_allowed && (evaluation.separate_blockers || []).map((reason) => <p key={reason} className="text-muted text-[12px]">Separate session: {reason}</p>)}
           </div>
         )}
+        {!isAdmin && <AgreedVia value={agreedVia} onChange={setAgreedVia} moving />}
         {needsRemarks && (
           <div className="m-0 p-[9px_12px] border border-line rounded-[9px] text-[12px] [&_ul]:m-[4px_0_0] [&_ul]:pl-[18px] later:[&_p]:m-[4px_0_0] [&_a]:text-accent-text [&.is-ok]:border-[color:color-mix(in_srgb,_var(--success)_45%,_transparent)] [&.is-ok]:text-success-text later:[&.is-blocked]:border-[color:color-mix(in_srgb,_var(--danger)_45%,_transparent)] later:[&.is-blocked]:text-danger-text later-2:[&.is-merge]:border-[color:color-mix(in_srgb,_var(--accent-2)_50%,_transparent)] later-2:[&.is-merge]:text-text-secondary later-3:[&.is-warning]:border-[color:color-mix(in_srgb,_var(--warning)_50%,_transparent)] later-3:[&.is-warning]:text-[color:var(--warning-text)] is-warning">
             <ul>{warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul>
@@ -150,6 +154,7 @@ export default function DropDialog({ drop, isAdmin, onClose, onDone, onPickSugge
   return (
     <Modal
       title={title}
+      scheduleHead
       size="small"
       onClose={drop.kind === 'blocked' ? onClose : cancel}
       footer={<div className="flex flex-wrap gap-2 justify-end w-full">{actions}</div>}

@@ -2,7 +2,8 @@ import React, { useState } from 'react';
 import { api, firstValidationMessage } from '../../lib/api';
 import useRemote from '../../lib/useRemote';
 import { manilaDateTimeLabel } from '../../lib/format';
-import { LoadingState, Notice } from '../ApiUi';
+import { Notice } from '../ApiUi';
+import { SkeletonShape } from '../SkeletonView';
 
 const INPUT = 'w-[120px] [box-sizing:border-box] min-h-[40px] p-[8px_12px] border border-input-line rounded-[10px] [background:var(--input-bg)] text-text text-[14px] focus:[outline:2px_solid_color-mix(in_srgb,_var(--accent)_55%,_transparent)] focus:[outline-offset:1px]';
 
@@ -14,8 +15,9 @@ export default function FollowUpRules() {
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   // The saved values until Admin types.
-  const form = edited ?? (remote.data ? { overdue_days: String(remote.data.overdue_days), stalled_days: String(remote.data.stalled_days) } : null);
-  if (remote.loading || !form) return remote.error ? <Notice type="error" inline>{remote.error}</Notice> : <LoadingState label="Loading…" />;
+  const waiting = !remote.data && !remote.error;
+  const form = edited ?? (waiting ? { overdue_days: '7', stalled_days: '14' } : remote.data ? { overdue_days: String(remote.data.overdue_days), stalled_days: String(remote.data.stalled_days) } : null);
+  if (!form) return <Notice type="error" inline>{remote.error}</Notice>;
   const overdue = Number(form.overdue_days);
   const stalled = Number(form.stalled_days);
   let problem = '';
@@ -39,6 +41,7 @@ export default function FollowUpRules() {
     }
   };
   return (
+    <SkeletonShape when={waiting} label="Loading the rules">
     <form onSubmit={save} className="grid gap-[14px] max-w-[640px]" noValidate>
       <Notice type="success">{success}</Notice>
       <div>
@@ -67,5 +70,6 @@ export default function FollowUpRules() {
         {remote.data?.updated_at && <small className="text-muted">Last saved {manilaDateTimeLabel(remote.data.updated_at)}{remote.data.updated_by ? ` by ${remote.data.updated_by}` : ''}</small>}
       </div>
     </form>
+    </SkeletonShape>
   );
 }

@@ -1,19 +1,18 @@
 // The schedule emails: every booking of an applicant (Orientation & Tasting, Crew training) is told by
-// email when it is set, moved or cancelled. A booking is official from the moment it is set, read or not.
+// email when it is approved, moved or cancelled. An approved booking is official, read or not.
 // The email's button opens a private page where the applicant may ask, once per booking, for another
 // schedule. The page shows times that are free at that moment; the chosen one is held until the end of
-// the next working day while the assigned Sales user approves or declines.
+// the next working day while the assigned Sales user, then Admin, decides.
 import type { Db, Row } from '../../lib/db.ts';
 import { fail } from '../../lib/http.ts';
 import { activityLabel } from '../pipeline.ts';
 import { logEvent } from '../applicantStage.ts';
 import { newToken, sendEmail, sha256 } from '../redesign/mailer.ts';
 import { attendedUntil } from '../redesign/stages.ts';
-import { saveActivity } from './activities.ts';
 import { slotReason } from './availability.ts';
 import { heldSeats, liveSessions } from './conflict.ts';
 import { acquireDayLocks, addMinutes, atLocal, capacityOf, formatRange, iso8601, isoDay, localDay, localMinutes, MAIN_OFFICE, MINUTE, scheduleWindow } from './rules.ts';
-import { moveSeat } from './sessions.ts';
+import { askChange, dropChange } from './approval.ts';
 import { loadScheduleLimits } from './settings.ts';
 
 export const REQUEST_CUTOFF_MS = 24 * 3600_000;
@@ -70,7 +69,7 @@ export async function syncScheduleNotices(db: Db, origin: string): Promise<numbe
       const cancelled = r.status === 'cancelled';
       const kind = cancelled ? 'cancelled' : (r.last_id && r.last_kind !== 'cancelled') || r.replaces ? 'moved' : 'scheduled';
       const { token, hash } = await newToken();
-      await tx.query(`update schedule_notices set request_state = 'superseded' where activity_schedule_id = $1 and request_state = 'requested'`, [r.id]);
+      await tx.query(`update schedule_notices set request_state = 'superseded' where activity_schedule_id = $1 and request_state in ('requested', 'endorsed')`, [r.id]);
       const [n] = await tx.query(
         `insert into schedule_notices (activity_schedule_id, applicant_id, kind, starts_at, ends_at, link_hash) values ($1, $2, $3, $4, $5, $6) returning id`,
         [r.id, r.applicant_id, kind, cancelled ? r.told_start : r.starts_at, cancelled ? r.told_end : r.ends_at, hash],
@@ -123,8 +122,8 @@ export async function requestOptions(db: Db, n: Row): Promise<Option[]> {
   if (!n.assigned_sales_user_id) return [];
   const handler = Number(n.assigned_sales_user_id);
   const duration = Math.round((new Date(n.ends_at).getTime() - new Date(n.starts_at).getTime()) / MINUTE);
-  const earliest = new Date(Date.now() + REQUEST_CUTOFF_MS);
   const today = atLocal(localDay(new Date()), 0);
+  const earliest = new Date(Math.max(Date.now() + REQUEST_CUTOFF_MS, addMinutes(today, 1440).getTime())); // never today
   const sessions = await liveSessions(db, today, addMinutes(today, (LOOK_AHEAD_DAYS + 1) * 1440));
   const own = sessions.find((s) => (s.active_participants ?? []).some((p: Row) => Number(p.activity_schedule_id) === Number(n.activity_schedule_id)));
   const out: Option[] = [];
@@ -176,36 +175,35 @@ export async function requestSchedule(db: Db, token: string, input: Row): Promis
   });
 }
 
-/** The assigned Sales user approves (the booking moves) or declines (the booking stays). */
+/** The applicant asked, and the answer is no: the official schedule stays. */
+export async function sendDeclined(db: Db, n: Row, reason: string): Promise<void> {
+  if (!n.email) return;
+  await sendEmail(db, {
+    to: n.email, kind: 'schedule_declined', related_type: 'applicant', related_id: n.applicant_id, subject: `Your ${sessionTitle(n.activity_type)} Schedule Remains the Same – Franchise Titan`,
+    ...letter({ name: n.full_name, intro: 'Thank you for your request. We regret that we are unable to move your schedule. Your official schedule remains as follows:', rows: [...whenRows(n), ...contact(n)], after: [`Reason: ${reason}`, 'If you are still unable to attend, please call your Sales contact.'] }),
+  });
+}
+export const noticeById = async (db: Db, id: number): Promise<Row | null> => (await db.query(`${DETAILS} where n.id = $1`, [id]))[0] ?? null;
+
+/** The assigned Sales user agrees (it goes to Admin, who approves the move) or declines (the booking stays). */
 export async function decideRequest(db: Db, activityId: number, user: Row, approve: boolean, reason: string): Promise<Row> {
   const n = await db.tx(async (tx) => {
     const [row] = await tx.query(`${DETAILS} where n.activity_schedule_id = $1 and n.request_state = 'requested' order by n.id desc limit 1 for update of n`, [activityId]);
     if (!row) fail('request', 'There is no open request for this schedule.');
     if (!approve && reason.length < 5) fail('reason', 'Write the reason (at least 5 characters): the applicant receives it by email.');
     await acquireDayLocks(tx, [row.starts_at, row.requested_start_at]);
-    // First: the applicant's own hold must not block the move.
-    await tx.query(`update schedule_notices set request_state = $2, decided_by_user_id = $3, decided_at = now(), decline_reason = $4 where id = $1`, [row.id, approve ? 'approved' : 'declined', user.id, approve ? null : reason]);
+    await tx.query(`update schedule_notices set request_state = $2, decided_by_user_id = $3, decided_at = now(), decline_reason = $4 where id = $1`, [row.id, approve ? 'endorsed' : 'declined', user.id, approve ? null : reason]);
     const [activity] = await tx.query(`select * from activity_schedules where id = $1 for update`, [activityId]);
-    if (!['pending', 'confirmed'].includes(activity.status)) fail('request', 'This schedule is no longer open.');
+    if (!['pending', 'confirmed'].includes(activity.status) || activity.approval_status !== 'immediate') fail('request', 'This schedule is no longer open.');
     if (approve) {
       if (new Date(row.requested_start_at).getTime() <= Date.now()) fail('request', 'The requested time has already passed. Decline it, or set another schedule.');
-      if (row.requested_session_id) await moveSeat(tx, activityId, Number(row.requested_session_id), user);
-      else {
-        await saveActivity(tx, activity, {
-          starts_at: new Date(row.requested_start_at), ends_at: new Date(row.requested_end_at), proposed_changes: null, approval_status: 'immediate',
-          duration_minutes: Math.round((new Date(row.requested_end_at).getTime() - new Date(row.requested_start_at).getTime()) / MINUTE),
-        }, user);
-      }
+      await dropChange(tx, activityId);
+      await askChange(tx, activity, { start: new Date(row.requested_start_at), end: new Date(row.requested_end_at), session_id: row.requested_session_id }, { source: 'applicant', actor: user, message: row.request_message, notice_id: row.id });
     }
     const [a] = await tx.query(`select * from applicants where id = $1`, [row.applicant_id]);
-    await logEvent(tx, a, approve ? 'schedule_change_approved' : 'schedule_change_declined', user.id, { activity_id: activityId }, approve ? null : reason);
+    await logEvent(tx, a, approve ? 'schedule_change_endorsed' : 'schedule_change_declined', user.id, { activity_id: activityId }, approve ? null : reason);
     return row;
   });
-  if (!approve && n.email) {
-    await sendEmail(db, {
-      to: n.email, kind: 'schedule_declined', related_type: 'applicant', related_id: n.applicant_id, subject: `Your ${sessionTitle(n.activity_type)} Schedule Remains the Same – Franchise Titan`,
-      ...letter({ name: n.full_name, intro: 'Thank you for your request. We regret that we are unable to move your schedule. Your official schedule remains as follows:', rows: [...whenRows(n), ...contact(n)], after: [`Reason: ${reason}`, 'If you are still unable to attend, please call your Sales contact.'] }),
-    });
-  }
+  if (!approve) await sendDeclined(db, n, reason);
   return n;
 }

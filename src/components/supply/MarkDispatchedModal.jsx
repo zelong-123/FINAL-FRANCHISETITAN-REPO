@@ -3,7 +3,9 @@ import { FaCircleInfo } from 'react-icons/fa6';
 import { api, ApiError, firstValidationMessage } from '../../lib/api';
 import { printDeliveryReceipt } from '../../lib/deliveryReceipt';
 import useRemote from '../../lib/useRemote';
-import { EmptyState, Modal, Notice } from '../ApiUi';
+import { Modal, Notice } from '../ApiUi';
+import { SkeletonShape } from '../SkeletonView';
+import { SUPPLY_REQUEST } from '../../lib/skeletonSamples';
 import { Callout, Section } from './supplyUi';
 import { BTN_GHOST, BTN_PRIMARY, BTN_SMALL, INPUT, LABEL, qty } from './supplyStyles';
 import SchedulePicker from './SchedulePicker';
@@ -16,12 +18,13 @@ const addDays = (day, days) => {
   const next = new Date(year, month - 1, date + days);
   return `${next.getFullYear()}-${pad2(next.getMonth() + 1)}-${pad2(next.getDate())}`;
 };
+const dayLabel = (day) => new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric' }).format(new Date(`${day}T00:00:00Z`));
 const FIELDS = [
   { key: 'driver_name', label: 'Driver name', type: 'text', placeholder: 'Juan Dela Cruz', hint: 'Letters, spaces and . - \' only', group: 'driver' },
   { key: 'driver_contact', label: 'Driver contact', type: 'tel', placeholder: '09171234567', hint: '11 digits', max: 11, group: 'driver' },
   { key: 'plate_number', label: 'Plate number', type: 'text', placeholder: 'ABC 1234', group: 'driver' },
-  { key: 'departed_at', label: 'Departure', hint: 'Not in the future', group: 'schedule' },
-  { key: 'eta_at', label: 'ETA (arrival date)', hint: 'At least 2 days after departure · weekends allowed', group: 'schedule' },
+  { key: 'departed_at', label: 'Departure', hint: 'Not in the future, at most 3 days ago', group: 'schedule' },
+  { key: 'eta_at', label: 'ETA (arrival date)', hint: 'Weekends allowed', group: 'schedule' },
 ];
 /** Saturday or Sunday in Manila for a datetime-local value (entered in the browser's zone). */
 function weekendInManila(value) {
@@ -54,21 +57,23 @@ export default function MarkDispatchedModal({ requestId, onClose, onDispatched }
   const [done, setDone] = useState(null); // the dispatched request
   const [showItems, setShowItems] = useState(true);
   // ETA is a date only: an arrival hour is guesswork, so the payload uses 09:00 local.
-  const [form, setForm] = useState(() => ({
-    driver_name: '', driver_contact: '', plate_number: '', departed_at: nowLocal(), eta_at: addDays(nowLocal().slice(0, 10), 2),
-  }));
+  const [form, setForm] = useState(() => ({ driver_name: '', driver_contact: '', plate_number: '', departed_at: nowLocal(), eta_at: '', late_reason: '' }));
   const todayDay = nowLocal().slice(0, 10);
   const departureDay = form.departed_at.slice(0, 10);
-  // ETA: two days after the dispatch day at the earliest, and never today or a past day.
-  const twoDaysOut = departureDay ? addDays(departureDay, 2) : todayDay;
-  const etaMinDay = twoDaysOut > todayDay ? twoDaysOut : addDays(todayDay, 1);
-  const etaTooEarly = Boolean(form.eta_at) && Boolean(etaMinDay) && form.eta_at < etaMinDay;
-  const complete = FIELDS.every((field) => String(form[field.key] || '').trim()) && !etaTooEarly;
   const remote = useRemote(async () => (await api.get(`/supply-requests/${requestId}`)).data, [requestId]);
-  const request = remote.data;
+  const waiting = !remote.data && !remote.error;
+  const request = remote.data ?? (waiting ? SUPPLY_REQUEST : null);
+  // ETA: the travel days of the branch's zone after the departure. Until one is picked, the confirmed date when it can be met.
+  const travelDays = Number(request?.travel_days ?? 2);
+  const etaMinDay = addDays(departureDay || todayDay, travelDays);
+  const confirmedDay = String(request?.confirmed_delivery_date || request?.target_delivery_date || '').slice(0, 10);
+  const eta = form.eta_at || (confirmedDay > etaMinDay ? confirmedDay : etaMinDay);
+  const etaTooEarly = eta < etaMinDay;
+  const late = Boolean(confirmedDay) && eta > confirmedDay;
+  const complete = FIELDS.every((field) => field.key === 'eta_at' || String(form[field.key] || '').trim()) && !etaTooEarly && (!late || form.late_reason.trim().length >= 5);
   const items = (request?.items || []).filter((i) => Number(i.quantity_endorsed ?? i.quantity_requested) > 0);
   const itemLabel = (item) => `${item.product?.name || item.product_name_snapshot} ${qty(item.quantity_endorsed ?? item.quantity_requested)} ${item.product?.unit || item.unit_snapshot}`;
-  const weekend = weekendInManila(form.eta_at ? `${form.eta_at}T12:00` : '');
+  const weekend = weekendInManila(`${eta}T12:00`);
   const setField = (key, raw) => setForm((current) => ({ ...current, [key]: key === 'plate_number' ? raw.toUpperCase() : raw }));
 
   const confirm = async () => {
@@ -76,7 +81,7 @@ export default function MarkDispatchedModal({ requestId, onClose, onDispatched }
     try {
       const res = await api.post(`/supply-requests/${requestId}/dispatch`, {
         ...form, plate_number: form.plate_number.toUpperCase(),
-        departed_at: new Date(form.departed_at).toISOString(), eta_at: new Date(`${form.eta_at}T09:00`).toISOString(),
+        departed_at: new Date(form.departed_at).toISOString(), eta_at: new Date(`${eta}T09:00`).toISOString(), late_reason: late ? form.late_reason.trim() : undefined,
       });
       setDone(res.data);
     } catch (caught) {
@@ -106,13 +111,13 @@ export default function MarkDispatchedModal({ requestId, onClose, onDispatched }
   ) : request ? (
     <>
       <button type="button" className={`${BTN_GHOST} ${footerButton}`} onClick={onClose} disabled={saving}>Back</button>
-      <button type="button" className={`${BTN_PRIMARY} ${footerButton}`} onClick={confirm} disabled={saving || !complete}>{saving ? 'Dispatching…' : 'Confirm dispatch'}</button>
+      <button type="button" className={`${BTN_PRIMARY} ${footerButton}`} onClick={confirm} disabled={saving || waiting || !complete}>{saving ? 'Dispatching…' : 'Confirm dispatch'}</button>
     </>
   ) : null;
   const title = (
     <span className="flex flex-wrap items-baseline gap-x-[10px] gap-y-[2px]">
-      <span className="text-text text-[19px] font-[750] tracking-[-.01em]">{request ? 'Dispatch' : 'Dispatch request'}</span>
-      {request && <span className="text-muted text-[12px] font-[500] [font-family:ui-monospace,monospace]">{request.request_number}</span>}
+      <span className="text-text text-[19px] font-[750] tracking-[-.01em]">{request && !waiting ? 'Dispatch' : 'Dispatch request'}</span>
+      {request && !waiting && <span className="text-muted text-[12px] font-[500] [font-family:ui-monospace,monospace]">{request.request_number}</span>}
     </span>
   );
 
@@ -120,7 +125,6 @@ export default function MarkDispatchedModal({ requestId, onClose, onDispatched }
     <Modal title={title} onClose={done ? () => onDispatched(done) : onClose} footer={footer} size="dispatch">
       {remote.error && <Notice type="error">{remote.error}</Notice>}
       <Notice type="error">{error}</Notice>
-      {!request && !remote.error && <EmptyState label="Loading request…" />}
       {done && (
         <>
           <Notice type="success">{done.request_number} is on the way. The warehouse stock was deducted and the branch was notified.</Notice>
@@ -129,7 +133,7 @@ export default function MarkDispatchedModal({ requestId, onClose, onDispatched }
         </>
       )}
       {request && !done && (
-        <>
+        <SkeletonShape when={waiting} label="Loading the request">
           <Section title="Driver and vehicle">
             <div className="grid grid-cols-[1.2fr_1fr_1fr] gap-[12px] max-[680px]:grid-cols-1">
               {FIELDS.filter((f) => f.group === 'driver').map((field) => (
@@ -152,10 +156,18 @@ export default function MarkDispatchedModal({ requestId, onClose, onDispatched }
                   maxDay={nowLocal().slice(0, 10)} maxDateTime={nowLocal()}
                 />
               </Field>
-              <Field field={FIELDS[4]} error={fieldErrors.eta_at || (etaTooEarly ? 'Move this 2 days after the departure' : '')}>
-                <SchedulePicker id="dispatch-eta_at" mode="date" value={form.eta_at} onChange={(value) => setField('eta_at', value)} minDay={etaMinDay} />
+              <Field field={{ ...FIELDS[4], hint: `At least ${travelDays} days on the road to this branch${confirmedDay ? ` · confirmed ${dayLabel(confirmedDay)}` : ''}` }} error={fieldErrors.eta_at || (etaTooEarly ? `The road to this branch takes ${travelDays} days: choose ${dayLabel(etaMinDay)} or later` : '')}>
+                <SchedulePicker id="dispatch-eta_at" mode="date" value={eta} onChange={(value) => setField('eta_at', value)} minDay={etaMinDay} />
               </Field>
             </div>
+            {late && !etaTooEarly && (
+              <div className="mt-[12px]">
+                <label className={LABEL} htmlFor="dispatch-late">Why later than the confirmed {dayLabel(confirmedDay)}? (required)</label>
+                <input id="dispatch-late" className={INPUT} maxLength={500} value={form.late_reason} onChange={(e) => setField('late_reason', e.target.value)} placeholder="For example: road closed by the typhoon" />
+                {fieldErrors.late_reason ? <small role="alert" className="block mt-[4px] text-danger-text text-[11.5px]">{fieldErrors.late_reason}</small>
+                  : <small className="block mt-[4px] text-muted text-[11px]">Admin and the branch are told.</small>}
+              </div>
+            )}
             {weekend && (
               <Callout tone="info">
                 The ETA is on a weekend. Branches receive deliveries on weekends, so this is fine — Admin
@@ -203,7 +215,7 @@ export default function MarkDispatchedModal({ requestId, onClose, onDispatched }
               <span>The prepared quantity must equal the endorsed one. If something is short, close this and use Report shortage.</span>
             </p>
           </Section>
-        </>
+        </SkeletonShape>
       )}
     </Modal>
   );

@@ -87,7 +87,7 @@ export function Combo({ label, value, options, onPick, placeholder, disabled, in
           if (e.key === 'ArrowDown') { e.preventDefault(); setActive((i) => Math.min(i + 1, shown.length - 1)); }
           else if (e.key === 'ArrowUp') { e.preventDefault(); setActive((i) => Math.max(i - 1, 0)); }
           else if (e.key === 'Enter' && open && shown[active]) { e.preventDefault(); pick(shown[active]); }
-          else if (e.key === 'Escape') setOpen(false);
+          else if (e.key === 'Escape' && open) { e.stopPropagation(); setOpen(false); }
         }} />
       {open && !disabled && (
         <ul id={listId} role="listbox" aria-label={label}
@@ -104,25 +104,26 @@ export function Combo({ label, value, options, onPick, placeholder, disabled, in
 
 /**
  * Province -> City/Municipality -> Barangay (all from PSGC) + Street (typed). All four required.
+ * `cityOnly`: Province and City/Municipality only (where somebody lives). `name`: the field its errors are under.
  * `load(path)` fetches the reference: staff '/ph-locations', public '/public/locations'.
  */
-export function PsgcAddress({ value, onChange, loadReference, loadBarangays, errors = {}, light = false, disabled = false, streetLabel = 'Street, building or landmark' }) {
+export function PsgcAddress({ value, onChange, loadReference, loadBarangays, errors = {}, light = false, disabled = false, streetLabel = 'Street, building or landmark', cityOnly = false, name = 'location' }) {
   const [ref, setRef] = useState(null);
   const [barangays, setBarangays] = useState([]);
   useEffect(() => { let live = true; loadReference().then((r) => live && setRef(r)).catch(() => {}); return () => { live = false; }; }, [loadReference]);
   useEffect(() => {
     let live = true;
-    if (!value?.city_code) { setBarangays([]); return undefined; }
+    if (cityOnly || !value?.city_code) { setBarangays([]); return undefined; }
     loadBarangays(value.city_code).then((rows) => live && setBarangays(rows ?? [])).catch(() => live && setBarangays([]));
     return () => { live = false; };
-  }, [value?.city_code, loadBarangays]);
+  }, [value?.city_code, loadBarangays, cityOnly]);
   const provinces = ref?.provinces ?? [];
   const cities = useMemo(() => (ref?.cities ?? []).filter((c) => !value?.province_code || c.province_code === value.province_code), [ref, value?.province_code]);
   const v = value ?? {};
   const label = light ? 'text-[13px] font-semibold text-[#161a2b]' : 'text-[12px] font-semibold text-muted';
-  const err = (k) => errors[`location.${k}`]?.[0] ?? errors[k]?.[0];
+  const err = (k) => errors[`${name}.${k}`]?.[0] ?? (cityOnly ? undefined : errors[k]?.[0]);
   return (
-    <div className="grid gap-3 grid-cols-1 sm:grid-cols-3">
+    <div className={`grid gap-3 grid-cols-1 ${cityOnly ? 'sm:grid-cols-2' : 'sm:grid-cols-3'}`}>
       <label className={`flex flex-col gap-[6px] ${label}`}>Province
         <Combo light={light} label="Province" disabled={disabled} options={provinces} value={provinces.find((p) => p.code === v.province_code)} placeholder={ref ? 'Search province' : 'Loading…'}
           invalid={Boolean(err('province_code'))} onPick={(p) => onChange({ province_code: p?.code ?? null, city_code: null, barangay_code: null, barangay: null, street: v.street ?? '' })} />
@@ -134,7 +135,7 @@ export function PsgcAddress({ value, onChange, loadReference, loadBarangays, err
           onPick={(c) => onChange({ ...v, city_code: c?.code ?? null, barangay_code: null, barangay: null })} />
         {err('city_code') && <span className="text-[12px] text-[#dc2626]">{err('city_code')}</span>}
       </label>
-      <label className={`flex flex-col gap-[6px] ${label}`}>Barangay
+      {!cityOnly && <><label className={`flex flex-col gap-[6px] ${label}`}>Barangay
         <Combo light={light} label="Barangay" disabled={disabled || !v.city_code} options={barangays} value={barangays.find((b) => b.code === v.barangay_code)}
           placeholder={v.city_code ? (barangays.length ? 'Type to search' : 'Loading…') : 'Choose a city first'} invalid={Boolean(err('barangay_code'))}
           onPick={(b) => onChange({ ...v, barangay_code: b?.code ?? null, barangay: b?.name ?? null })} />
@@ -144,7 +145,7 @@ export function PsgcAddress({ value, onChange, loadReference, loadBarangays, err
         <input className={`min-h-[44px] px-3 rounded-[6px] border text-[15px] ${light ? 'border-[#cfd4e2] bg-white text-[#161a2b]' : 'border-input-line bg-input-bg text-text'}`}
           value={v.street ?? ''} disabled={disabled} maxLength={120} placeholder="e.g. Ground floor near the main entrance" onChange={(e) => onChange({ ...v, street: e.target.value })} />
         {err('street') && <span className="text-[12px] text-[#dc2626]">{err('street')}</span>}
-      </label>
+      </label></>}
     </div>
   );
 }
@@ -179,15 +180,16 @@ export function SignaturePad({ onChange, height = 150 }) {
 /** A compact metric card, the size of Warehouse inventory's: icon, label, count in the card's color.
  * The hint shows on hover. Clicking filters the table; clicking again clears it.
  * `quiet`: plain colours (number and icon) and a smaller icon without a background.
+ * `fill`: the cards share one row in equal widths; on a narrow screen the icon gives its place to the label.
  * The corners of every card: --metric-radius in tailwind.css. */
-export function MetricCard({ icon: Icon, label, count, color, hint, on = false, onClick, quiet = false }) {
+export function MetricCard({ icon: Icon, label, count, color, hint, on = false, onClick, quiet = false, fill = false }) {
   return (
-    <button type="button" onClick={onClick} aria-pressed={on} title={hint ? `${hint}${on ? ' — click to clear the filter' : ''}` : undefined}
-      className={`ui-focus relative isolate overflow-hidden flex items-center gap-3 min-w-[190px] p-[9px_14px] border rounded-metric bg-panel text-left cursor-pointer transition-[border-color,box-shadow,background-color] duration-150 hover:border-primary after:content-[''] after:absolute after:-top-[34px] after:-right-[34px] after:w-[84px] after:h-[84px] after:rounded-full after:[background:radial-gradient(circle_at_30%_30%,_color-mix(in_srgb,_var(--tile-tone)_12%,_transparent),_color-mix(in_srgb,_var(--tile-tone)_3%,_transparent)_70%)] after:-z-10 ${on ? 'border-primary shadow-[0_0_0_3px_var(--primary-soft)]' : 'border-line'}`}
+    <button type="button" data-sk-open="" onClick={onClick} aria-pressed={on} title={hint ? `${hint}${on ? ' — click to clear the filter' : ''}` : undefined}
+      className={`ui-focus relative isolate overflow-hidden flex items-center ${fill ? '@container flex-[1_1_0] gap-[9px] min-w-[116px] p-[9px_8px]' : 'gap-3 min-w-[190px] p-[9px_14px]'} border rounded-metric bg-panel text-left cursor-pointer transition-[border-color,box-shadow,background-color] duration-150 hover:border-primary after:content-[''] after:absolute after:-top-[34px] after:-right-[34px] after:w-[84px] after:h-[84px] after:rounded-full after:[background:radial-gradient(circle_at_30%_30%,_color-mix(in_srgb,_var(--tile-tone)_12%,_transparent),_color-mix(in_srgb,_var(--tile-tone)_3%,_transparent)_70%)] after:-z-10 ${on ? 'border-primary shadow-[0_0_0_3px_var(--primary-soft)]' : 'border-line'}`}
       style={{ '--tile-tone': color }}>
-      <span aria-hidden="true" className={`flex-none grid place-items-center ${quiet ? 'rounded-[6px] w-[22px] h-[22px] text-[14px] text-text-secondary' : 'rounded-[6px] w-[34px] h-[34px] text-[15px]'}`} style={quiet ? undefined : { color }}>{Icon && <Icon />}</span>
+      <span aria-hidden="true" className={`flex-none place-items-center ${fill ? 'hidden @min-[142px]:grid' : 'grid'} ${quiet ? 'rounded-[6px] w-[22px] h-[22px] text-[14px] text-text-secondary' : 'rounded-[6px] w-[34px] h-[34px] text-[15px]'}`} style={quiet ? undefined : { color }}>{Icon && <Icon />}</span>
       <span className="flex flex-col min-w-0">
-        <span className="text-text-secondary text-[12px] font-semibold whitespace-nowrap">{label}</span>
+        <span className={`text-text-secondary font-semibold whitespace-nowrap ${fill ? 'text-[11px] @min-[112px]:text-[12px]' : 'text-[12px]'}`}>{label}</span>
         <strong className={`text-[20px] font-extrabold leading-[1.1] tabular-nums ${quiet ? 'text-text' : ''}`} style={quiet ? undefined : { color }}>{count}</strong>
       </span>
     </button>

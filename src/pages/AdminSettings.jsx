@@ -5,7 +5,9 @@ import { api, firstValidationMessage } from '../lib/api';
 import useRemote from '../lib/useRemote';
 import { formatDate } from '../lib/format';
 import { useAuth } from '../context/AuthContext';
-import { EmptyState, LoadingState, Modal, Notice, PageHeader } from '../components/ApiUi';
+import { EmptyState, Modal, Notice, PageHeader } from '../components/ApiUi';
+import { SkeletonShape } from '../components/SkeletonView';
+import { ARCHIVE } from '../lib/skeletonSamples';
 import FollowUpRules from '../components/applicants/FollowUpRules';
 import SchedulingLimits from '../components/schedule/SchedulingLimits';
 import FranchisingSettings from '../components/redesign/FranchisingSettings';
@@ -37,7 +39,8 @@ export default function AdminSettings() {
 
   const remote = useRemote(async () => (await api.get('/archive')).data, []);
 
-  const data = remote.data || {};
+  const first = remote.loading && !remote.data;
+  const data = first ? ARCHIVE : remote.data || {};
   const section = data[tab] || { items: [] };
   const items = section.items || [];
   const selectable = tab === 'inquiries';
@@ -180,7 +183,6 @@ export default function AdminSettings() {
     );
   };
 
-  if (remote.loading) return <div className="page-container w-[min(100%,_1640px)] m-[0_auto] p-[clamp(22px,_3vw,_38px)] max-[861px]:later:p-[22px_17px_30px] [--sr-accent:var(--accent,_#2f7de1)] [--sr-accent-soft:rgba(47,_125,_225,_0.18)] [--sr-text:var(--text,_#f4f4f5)] [--sr-muted:var(--text-muted,_#a1a1aa)] [--sr-border:var(--border,_#2e2e33)] [--sr-border-strong:var(--border-strong,_#3f3f46)] [--sr-surface-hover:var(--surface-hover,_rgba(255,_255,_255,_0.04))] [--sr-danger:var(--danger-text,_#f87171)] [--sr-success:var(--success-text,_#4ade80)] [--sr-todo:#3a3a40]"><LoadingState label="Loading admin settings…" /></div>;
   if (remote.error) return <div className="page-container w-[min(100%,_1640px)] m-[0_auto] p-[clamp(22px,_3vw,_38px)] max-[861px]:later:p-[22px_17px_30px] [--sr-accent:var(--accent,_#2f7de1)] [--sr-accent-soft:rgba(47,_125,_225,_0.18)] [--sr-text:var(--text,_#f4f4f5)] [--sr-muted:var(--text-muted,_#a1a1aa)] [--sr-border:var(--border,_#2e2e33)] [--sr-border-strong:var(--border-strong,_#3f3f46)] [--sr-surface-hover:var(--surface-hover,_rgba(255,_255,_255,_0.04))] [--sr-danger:var(--danger-text,_#f87171)] [--sr-success:var(--success-text,_#4ade80)] [--sr-todo:#3a3a40]"><Notice type="error">{remote.error}</Notice></div>;
 
   return (
@@ -197,6 +199,7 @@ export default function AdminSettings() {
       <Notice type="success">{success}</Notice>
       <Notice type="error">{actionError}</Notice>
 
+      <SkeletonShape when={first} label="Loading the settings">
       <div className="flex flex-wrap items-center gap-[34px] px-[clamp(22px,_3vw,_38px)] mb-[16px] border-b-2 border-b-[#2a3550]" role="tablist" aria-label="Admin sections">
         <button type="button" role="tab" aria-selected={tab === 'information'} className={`admin-tab py-[14px] border-0 border-b-2 bg-transparent text-[16px] font-[600] cursor-pointer -mb-[2px] ${tab === 'information' ? 'text-[#fff] border-b-[#7b88ff]' : 'text-[#8fa0c0] border-b-transparent'}`} onClick={() => setTab('information')}>
           Information
@@ -224,6 +227,7 @@ export default function AdminSettings() {
           </button>
         ))}
       </div>
+      </SkeletonShape>
 
       {tab === 'information' && (
         <section key="information" className="admin-tab-panel data-panel mb-[18px] p-[22px] border border-line rounded-[10px] [background:var(--panel)]">

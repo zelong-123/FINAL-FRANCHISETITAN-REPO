@@ -38,11 +38,15 @@ export async function seedRedesignDemo(db: Db, api: Api, { tokenFor, origin = 'h
     return m?.body as string;
   };
 
+  // Where they live now: another city for each person, all over the country.
+  const homes = await q(`select code, province_code from psgc_cities where selectable and name in ('Lipa City', 'Baguio City', 'Cebu City', 'Bacoor City', 'Davao City', 'Iloilo City', 'Dagupan City', 'Antipolo City', 'Marikina City', 'Legazpi City') order by name`);
+  let person = 0;
+  const home = () => { const c = homes[person % homes.length]; person += 1; return { province_code: c.province_code, city_code: c.code }; };
   // Form inquiries (Marketing's queue).
   const form = async (first: string, last: string, brandName: string | null, city: string | null, barangay: string, tag: string, mobile: string) => {
     const email = `${first}.${last}@example.com`.toLowerCase();
     await call('POST', '/public/inquiries', undefined, {
-      first_name: first, last_name: last, email, mobile, viber: true, brand_id: brandName ? await brand(brandName) : null,
+      first_name: first, last_name: last, email, mobile, viber: true, brand_id: brandName ? await brand(brandName) : null, residence: home(),
       no_location: !city, location: city ? await place(city, barangay, 'Near the public market') : null, budget_range: '₱500k – ₱1M',
       orientation_preference: 'office', message: 'Interested in a franchise near my home.', consent: true, source_tag: tag, origin,
     });
@@ -60,7 +64,7 @@ export async function seedRedesignDemo(db: Db, api: Api, { tokenFor, origin = 'h
 
   await q(`update franchise_inquiries set email_confirmed_at = created_at where id = $1`, [ana]);
 
-  // Applicants, each walked to its stage through the API.
+  // Applicants (names not used in demo/people.ts, so nobody appears twice), each walked to its stage through the API.
   const channels = ['Facebook', 'Viber', 'Referral', 'Walk-in', 'Email'];
   let next = 0;
   const applicant = async (first: string, last: string, brandName: string, city: string, barangay: string, mobile: string) => {
@@ -104,15 +108,15 @@ export async function seedRedesignDemo(db: Db, api: Api, { tokenFor, origin = 'h
   };
 
   // Orientation: booked for tomorrow; another logged and waiting for Admin.
-  const carlo = await applicant('Carlo', 'Mendoza', 'Daily Dash', 'Biñan City', 'Canlalay', '09171230011');
+  const marco = await applicant('Marco', 'Medina', 'Daily Dash', 'Biñan City', 'Canlalay', '09171230011');
   await q(`insert into activity_schedules (applicant_id, activity_type, title, starts_at, ends_at, status, scheduled_by_user_id, assigned_to_user_id, venue)
-    values ($1, 'orientation', 'Orientation/Tasting', date_trunc('day', now() + interval '1 day') + interval '2 hours', date_trunc('day', now() + interval '1 day') + interval '4 hours', 'confirmed', $2, $2, 'Main Office (In-person)')`, [carlo.id, salesUser.id]);
-  const pamela = await applicant('Pamela', 'Cruz', 'Daily Dash', 'Cabuyao City', 'Pulo', '09171230012');
-  const pAct = await session(pamela, 'orientation', 2.5);
-  await call('POST', `/activities/${pAct}/log`, sales, { attended: 'yes', selected_brand_id: pamela.brandId });
-  await call('POST', `/pipeline/applicants/${pamela.id}/submit`, sales);
-  const wendy = await applicant('Wendy', 'Chua', 'GoDo', 'Calamba City', 'Real', '09171230013');
-  await session(wendy, 'orientation', 200); // past the next working day: the Log overdue example
+    values ($1, 'orientation', 'Orientation/Tasting', date_trunc('day', now() + interval '1 day') + interval '2 hours', date_trunc('day', now() + interval '1 day') + interval '4 hours', 'confirmed', $2, $2, 'Main Office (In-person)')`, [marco.id, salesUser.id]);
+  const paula = await applicant('Paula', 'Cortez', 'Daily Dash', 'Cabuyao City', 'Pulo', '09171230012');
+  const pAct = await session(paula, 'orientation', 2.5);
+  await call('POST', `/activities/${pAct}/log`, sales, { attended: 'yes', selected_brand_id: paula.brandId });
+  await call('POST', `/pipeline/applicants/${paula.id}/submit`, sales);
+  const wilma = await applicant('Wilma', 'Chan', 'GoDo', 'Calamba City', 'Real', '09171230013');
+  await session(wilma, 'orientation', 200); // past the next working day: the Log overdue example
 
   // Admin opens every file of the stage under review (ID photo, site photos, paper LOI, signed documents).
   const openAll = async (a: { id: number }) => {
@@ -163,16 +167,16 @@ export async function seedRedesignDemo(db: Db, api: Api, { tokenFor, origin = 'h
   const nina = await applicant('Nina', 'Valdez', 'La Pasta', 'Santa Rosa City', 'Balibago', '09171230023');
   await orientationDone(nina);
   await call('POST', `/pipeline/applicants/${nina.id}/links`, sales, { origin });
-  const irene = await applicant('Irene', 'Bernardo', 'La Pasta', 'Santa Rosa City', 'Tagapo', '09171230031');
-  await orientationDone(irene);
-  await fillApplication(irene, '09171230031', 'Brgy. Tagapo, Santa Rosa City, Laguna', {
-    qr: { bd: '1990-06-02', iss: 'national-id.gov.ph', n_f: 'IRENE', n_l: 'BERNARDO', n_m: 'CRUZ', pcn: '4567890123456789', s: 'Female' },
+  const iris = await applicant('Iris', 'Bernabe', 'La Pasta', 'Santa Rosa City', 'Tagapo', '09171230031');
+  await orientationDone(iris);
+  await fillApplication(iris, '09171230031', 'Brgy. Tagapo, Santa Rosa City, Laguna', {
+    qr: { bd: '1990-06-02', iss: 'national-id.gov.ph', n_f: 'IRIS', n_l: 'BERNABE', n_m: 'CRUZ', pcn: '4567890123456789', s: 'Female' },
     keys: ['personal', 'contact', 'valid_id', 'site', 'experience', 'funds'],
   });
-  const xavier = await applicant('Xavier', 'Jimenez', 'Kkopi', 'Cabuyao City', 'Pulo', '09171230021');
-  await orientationDone(xavier);
-  await fillApplication(xavier, '09171230021', 'Brgy. Pulo, Cabuyao City, Laguna');
-  await call('POST', `/pipeline/applicants/${xavier.id}/submit`, sales);
+  const xander = await applicant('Xander', 'Javier', 'Kkopi', 'Cabuyao City', 'Pulo', '09171230021');
+  await orientationDone(xander);
+  await fillApplication(xander, '09171230021', 'Brgy. Pulo, Cabuyao City, Laguna');
+  await call('POST', `/pipeline/applicants/${xander.id}/submit`, sales);
 
   // 4. LOI & Site: one with the LOI link sent and 2 of 4 photos; one complete and waiting for Admin.
   const ramon = await applicant('Ramon', 'Aquino', 'Kkopi', 'Cabuyao City', 'Pulo', '09171230024');
@@ -180,12 +184,12 @@ export async function seedRedesignDemo(db: Db, api: Api, { tokenFor, origin = 'h
   await applicationDone(ramon, '09171230024', 'Brgy. Pulo, Cabuyao City, Laguna');
   await site(ramon, 2);
   await call('POST', `/pipeline/applicants/${ramon.id}/links`, sales, { origin });
-  const zaldy = await applicant('Zaldy', 'Ferrer', 'GoDo', 'Biñan City', 'Canlalay', '09171230022');
-  await orientationDone(zaldy);
-  await applicationDone(zaldy, '09171230022', 'Brgy. Canlalay, Biñan City, Laguna');
-  await site(zaldy);
-  await signLoi(zaldy);
-  await call('POST', `/pipeline/applicants/${zaldy.id}/submit`, sales);
+  const zandro = await applicant('Zandro', 'Fermin', 'GoDo', 'Biñan City', 'Canlalay', '09171230022');
+  await orientationDone(zandro);
+  await applicationDone(zandro, '09171230022', 'Brgy. Canlalay, Biñan City, Laguna');
+  await site(zandro);
+  await signLoi(zandro);
+  await call('POST', `/pipeline/applicants/${zandro.id}/submit`, sales);
 
   // 5. Agreement & Payment: the site approved, the agreement link sent (not signed yet).
   const liza = await applicant('Liza', 'Ramos', 'Daily Dash', 'Santa Rosa City', 'Tagapo', '09171230032');

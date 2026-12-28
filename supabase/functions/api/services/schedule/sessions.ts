@@ -7,8 +7,8 @@ import { logEvent } from '../applicantStage.ts';
 import { notifyUser } from '../notifications.ts';
 import { activityDone, activityLabel } from '../pipeline.ts';
 import { defaultHandlerId, evaluate, heldSeats, isAdmin, isLive, mergeReasons, SESSION_RELATIONS } from './conflict.ts';
-import { acquireDayLocks, addMinutes, iso8601, longDateTime, MINUTE, parseLocal, sessionCapacity } from './rules.ts';
-import { mirror, updateActivity } from './sync.ts';
+import { acquireDayLocks, addMinutes, isToday, iso8601, longDateTime, MINUTE, ONE_DAY_AHEAD, parseLocal, sessionCapacity } from './rules.ts';
+import { mirror, recomputeStatus, updateActivity } from './sync.ts';
 
 /** ScheduleRuleViolation: a validation-shaped refusal that also carries the evaluation. */
 export function violation(message: string, reasons: string[] = [], evaluation: Row | null = null, status = 422): never {
@@ -111,7 +111,7 @@ const ATTENDANCE_RESET = { sales_completed_by: null, sales_completed_at: null, a
  */
 export async function addApplicantToSession(
   tx: Db, session: Row, applicantId: number, actor: Row,
-  options: { activityId?: number | null; fields?: Row; event?: string | null; context?: Row } = {},
+  options: { activityId?: number | null; fields?: Row; event?: string | null; context?: Row; agreed_via?: string | null } = {},
 ): Promise<{ participant: Row; activity: Row; created: boolean }> {
   const [existing] = await tx.query(`select * from schedule_session_participants where session_id = $1 and applicant_id = $2`, [session.id, applicantId]);
   let linkId: number | null = options.activityId ?? null;
@@ -124,7 +124,8 @@ export async function addApplicantToSession(
   const participant = existing
     ? (await updateRow(tx, 'schedule_session_participants', existing.id, seatFields))!
     : await insertRow(tx, 'schedule_session_participants', { session_id: session.id, applicant_id: applicantId, ...seatFields });
-  const activity = await mirror(tx, participant, session, actor.id);
+  // Sales: this booking waits for Admin. Admin: it is official at once.
+  const activity = await mirror(tx, participant, session, actor.id, {}, { approval_status: isAdmin(actor) ? 'immediate' : 'pending_admin', agreed_via: options.agreed_via ?? null });
   const created = linkId === null;
   // The invariant every caller relies on; a breach aborts the whole transaction.
   if (!isLiveActivity(activity) || Number(participant.activity_schedule_id) !== Number(activity.id)) {
@@ -137,7 +138,7 @@ export async function addApplicantToSession(
       `insert into audit_logs (user_id, action, auditable_type, auditable_id, old_values, new_values, created_at) values ($1, 'activity.created', $2, $3, null, $4, now())`,
       [actor.id, ACTIVITY_MODEL, activity.id, JSON.stringify({ ...activity, via_session_id: session.id })],
     );
-    if (applicant?.user_id) {
+    if (applicant?.user_id && activity.approval_status === 'immediate') {
       await notifyUser(tx, applicant.user_id, 'schedule_created', 'Activity scheduled', `${activity.title} is scheduled for ${longDateTime(new Date(activity.starts_at))}.`, { activity_id: activity.id }, actor);
     }
   }
@@ -146,7 +147,7 @@ export async function addApplicantToSession(
   return { participant, activity, created };
 }
 
-async function addApplicants(tx: Db, session: Row, ids: number[], actor: Row) {
+async function addApplicants(tx: Db, session: Row, ids: number[], actor: Row, agreed: string | null = null) {
   const active = await activeParticipants(tx, session.id);
   // A session without a handler takes the assigned Sales user of everyone in it.
   if (!session.handler_id) {
@@ -161,13 +162,15 @@ async function addApplicants(tx: Db, session: Row, ids: number[], actor: Row) {
   }, actor, false);
   const reasons = [...evaluation.reasons];
   if (new Date(session.start_at).getTime() <= Date.now()) reasons.unshift('This session has already started.');
+  else if (isToday(new Date(session.start_at))) reasons.unshift(ONE_DAY_AHEAD);
   for (const p of active.filter((r) => ids.includes(r.applicant_id))) reasons.push(`Applicant #${p.applicant_id} is already in this session.`);
   if (reasons.length) violation('This applicant cannot be added to the session.', reasons, evaluation);
   for (const id of ids) {
     // Joining is scheduling: the stage history records it as 'scheduled', like a new session.
-    await addApplicantToSession(tx, session, Number(id), actor, { context: { via: 'join' } });
+    await addApplicantToSession(tx, session, Number(id), actor, { context: { via: 'join' }, agreed_via: agreed });
     await history(tx, session.id, 'participant_added', null, { applicant_id: Number(id) }, actor);
   }
+  await recomputeStatus(tx, session.id, actor.id);
 }
 
 async function createSessionRow(tx: Db, fields: Row): Promise<Row> {
@@ -197,7 +200,8 @@ export function createSession(db: Db, data: Row, actor: Row) {
       merge_suggested: choice.merge_suggested, max_capacity: proposal.max_capacity, remarks: data.remarks ?? null, created_by: actor.id,
     });
     await history(tx, session.id, 'created', null, snapshot(session), actor, data.remarks ?? null);
-    for (const id of data.applicant_ids) await addApplicantToSession(tx, session, Number(id), actor);
+    for (const id of data.applicant_ids) await addApplicantToSession(tx, session, Number(id), actor, { agreed_via: data.agreed_via ?? null });
+    await recomputeStatus(tx, session.id, actor.id);
     await writeDecisions(tx, session, choice, actor, data);
     return { session: await withRelations(tx, session.id), joined: false };
   });
@@ -238,9 +242,11 @@ export function updateSession(db: Db, current: Row, data: Row, actor: Row, actio
     }
     await writeDecisions(tx, saved, choice, actor, data);
     for (const p of active) {
-      await mirror(tx, p, saved, actor.id);
+      // Admin sets the new time: it is approved with it.
+      await mirror(tx, p, saved, actor.id, timeChanged && isAdmin(actor) ? { approval_status: 'immediate', proposed_changes: null } : {});
       if (timeChanged) await logEvent(tx, await applicantOf(tx, p.applicant_id), 'rescheduled', actor.id, { session_id: session.id, from: before.start_at, to: iso8601(saved.start_at) });
     }
+    await recomputeStatus(tx, session.id, actor.id);
     return withRelations(tx, session.id);
   });
 }
@@ -254,10 +260,11 @@ export function confirmSession(db: Db, current: Row, actor: Row) {
   return locked(db, [current.start_at], async (tx) => {
     const session = await lockRow(tx, current.id);
     if (session.status !== 'pending') violation('Only a Pending session can be confirmed.');
+    if (new Date(session.start_at).getTime() <= Date.now()) violation('This session has already started. Sales can set another schedule.');
     const saved = (await updateRow(tx, 'schedule_sessions', session.id, { status: 'confirmed' }))!;
     await history(tx, session.id, 'confirmed', { status: 'pending' }, { status: 'confirmed' }, actor);
     for (const p of await activeParticipants(tx, session.id)) {
-      await mirror(tx, p, saved, actor.id, { approved_by_user_id: actor.id, approved_at: new Date(), proposed_changes: null });
+      await mirror(tx, p, saved, actor.id, { approval_status: 'immediate', approved_by_user_id: actor.id, approved_at: new Date(), proposed_changes: null });
     }
     return withRelations(tx, session.id);
   });
@@ -314,6 +321,7 @@ export async function moveSeat(tx: Db, activityId: number, targetId: number, act
   }, actor, false);
   if (evaluation.reasons.length) violation('That session can no longer take this applicant.', evaluation.reasons, evaluation);
   await placeInto(tx, seat, target, actor);
+  await recomputeStatus(tx, target.id, actor.id);
   await history(tx, target.id, 'participant_added', null, { applicant_id: Number(seat.applicant_id), via: 'request' }, actor);
   if (!(await activeParticipants(tx, seat.session_id)).length) await updateRow(tx, 'schedule_sessions', seat.session_id, { status: 'cancelled' });
 }
@@ -328,15 +336,17 @@ export function mergeSessions(db: Db, sourceId: number, targetId: number, actor:
     await lockRow(tx, targetId);
     const source = await withRelations(tx, sourceId);
     const target = await withRelations(tx, targetId);
-    const reasons = await mergeReasons(tx, source, target);
-    if (reasons.length) violation('These sessions cannot be merged.', reasons);
     const active = await activeParticipants(tx, sourceId);
-    const moving = applicantIds ? active.filter((p) => applicantIds.includes(p.applicant_id)) : active;
+    const moving = applicantIds ? active.filter((p) => applicantIds.includes(Number(p.applicant_id))) : active;
     if (!moving.length) violation('Choose at least one applicant to merge.');
+    // Only the chosen applicants have to fit: the others stay in their session.
+    const reasons = await mergeReasons(tx, source, target, undefined, moving.map((p) => Number(p.applicant_id)));
+    if (reasons.length) violation('These sessions cannot be merged.', reasons);
     for (const p of moving) {
       await placeInto(tx, p, target, actor);
       await logEvent(tx, await applicantOf(tx, p.applicant_id), 'merged', actor.id, { from_session_id: sourceId, to_session_id: targetId });
     }
+    await recomputeStatus(tx, targetId, actor.id);
     // Only the whole session becomes 'merged'; a partial merge leaves the remaining applicants in the source.
     if (moving.length === active.length) await updateRow(tx, 'schedule_sessions', sourceId, { status: 'merged', merged_into_session_id: targetId, merge_suggested: false });
     const ids = moving.map((p) => p.applicant_id);
@@ -347,11 +357,11 @@ export function mergeSessions(db: Db, sourceId: number, targetId: number, actor:
   });
 }
 
-export function addParticipant(db: Db, current: Row, applicantId: number, actor: Row) {
+export function addParticipant(db: Db, current: Row, applicantId: number, actor: Row, agreed: string | null = null) {
   return locked(db, [current.start_at], async (tx) => {
     const session = await lockRow(tx, current.id);
     assertLive(session);
-    await addApplicants(tx, session, [applicantId], actor);
+    await addApplicants(tx, session, [applicantId], actor, agreed);
     return withRelations(tx, session.id);
   });
 }
@@ -407,6 +417,8 @@ export async function setAgain(db: Db, current: Row, applicantId: number, data: 
     });
     await history(tx, fresh.id, 'created', null, { ...snapshot(fresh), split_from_session_id: session.id }, actor, 'Set Again');
     await placeInto(tx, seated, fresh, actor);
+    if (isAdmin(actor)) await tx.query(`update activity_schedules set approval_status = 'immediate' where id = $1 and approval_status = 'pending_admin'`, [seated.activity_schedule_id]);
+    for (const id of [fresh.id, session.id]) await recomputeStatus(tx, id, actor.id);
     await history(tx, session.id, 'participant_removed', { applicant_id: applicantId }, { moved_to_session_id: fresh.id }, actor, 'Set Again');
     await writeDecisions(tx, fresh, choice, actor, data);
     await logEvent(tx, await applicantOf(tx, applicantId), 'set_again', actor.id, { from_session_id: session.id, to_session_id: fresh.id });

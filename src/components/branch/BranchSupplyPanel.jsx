@@ -2,20 +2,23 @@
 // covered, urgency, target date with the earliest-date hint, bulk reason only when needed, the
 // duplicate warning, address and contact, remarks; save as draft or submit). Right: My requests
 // with the 4-step tracker, Edit and resubmit, Cancel while editable, and Confirm Receipt.
+import { isWholeUnit } from '../../lib/supplyUnits';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { FaChevronRight, FaPlus, FaTriangleExclamation } from 'react-icons/fa6';
 import { api, firstValidationMessage } from '../../lib/api';
 import {
   BRANCH_EDITABLE, BRANCH_STEPS, branchStep, combineLine, findDuplicate, putLine, removeLine, toRequestItems,
 } from '../../lib/branchWorkspace';
-import { EmptyState, LoadingState, Notice } from '../ApiUi';
+import { EmptyState, Notice } from '../ApiUi';
+import { SkeletonShape } from '../SkeletonView';
+import { SUPPLY_REQUESTS } from '../../lib/skeletonSamples';
 import { formatDate, formatNumber } from '../../lib/format';
 import { estimateNotice } from '../../lib/supplyEstimate';
 import useRemote from '../../lib/useRemote';
 import EstimateHint from '../supply/EstimateHint';
 import BranchReceiptModal from './BranchReceiptModal';
 import { ReasonModal } from '../supply/SupplyModals';
-import { Callout, Chip, UrgencyChip } from '../supply/supplyUi';
+import { Callout, Chip, UrgencyText } from '../supply/supplyUi';
 import { BTN_GHOST, BTN_SMALL, qty } from '../supply/supplyStyles';
 
 const NO_PICK = { product_id: '', quantity: '' };
@@ -110,7 +113,7 @@ function RequestCard({ request, preview, onEdit, onCancel, onReceive }) {
           <small className="block mt-[6px] text-[13px] text-[#98a2b8]">Requested {formatDate(request.submitted_at || request.created_at) || '—'} · Delivery {formatDate(date) || '—'}{request.confirmed_delivery_date ? ' (confirmed)' : ''}</small>
           {(request.urgency !== 'normal' || request.parent_request_number) && (
             <div className="mt-[9px] flex flex-wrap gap-[6px]">
-              {request.urgency !== 'normal' && <UrgencyChip urgency={request.urgency} />}
+              {request.urgency !== 'normal' && <UrgencyText urgency={request.urgency} />}
               {request.parent_request_number && <Chip>Backorder of {request.parent_request_number}</Chip>}
             </div>
           )}
@@ -268,7 +271,8 @@ export default function BranchSupplyPanel({ branchQuery = {}, location = null, p
     async () => (await api.get('/supply-requests', { tab: 'all', sort: 'newest', per_page: 50, ...(preview && locationId ? { location_id: locationId } : {}), ...(FILTER_QUERY[filter] || {}) })).data || [],
     [filter, preview, locationId],
   );
-  const requests = remote.data || [];
+  const waiting = remote.loading && !remote.data;
+  const requests = waiting ? SUPPLY_REQUESTS : remote.data || [];
   const updates = useRemote(async () => (preview ? [] : (await api.get('/notifications', { unread_only: 1, per_page: 20 })).data || []), [preview]);
   const reloadUpdates = updates.reload;
   const { reload } = remote;
@@ -312,6 +316,7 @@ export default function BranchSupplyPanel({ branchQuery = {}, location = null, p
     const quantity = Number(pick.quantity);
     if (!product) { setError('Choose a warehouse item to add.'); return; }
     if (!Number.isFinite(quantity) || quantity <= 0) { setError('Quantity must be greater than zero.'); return; }
+    if (isWholeUnit(product.unit) && !Number.isInteger(quantity)) { setError(`${product.name} is counted by the ${product.unit}: enter a whole number.`); return; }
     const line = { product_id: product.id, name: product.name, unit: product.unit, quantity };
     const existing = findDuplicate(lines, product.id, editingLine);
     if (existing) { setDuplicate({ line, existing }); return; }
@@ -361,6 +366,8 @@ export default function BranchSupplyPanel({ branchQuery = {}, location = null, p
   const targetShown = form.target_delivery_date || earliest;
   const lineInfo = new Map((liveCheck?.items || []).map((i) => [Number(i.product_id), i]));
   const issues = liveCheck?.issues || {};
+  // A missing detail opens its section by itself.
+  const extraShown = extraOpen || Boolean(issues.delivery_address || issues.contact_number);
   const set = (key, value) => setForm((f) => ({ ...f, [key]: value }));
 
   return (
@@ -379,7 +386,8 @@ export default function BranchSupplyPanel({ branchQuery = {}, location = null, p
           </header>
           <div className="p-[14px_16px_16px] max-[761px]:p-[12px]">
             {editing?.status === 'returned' && <Callout><b>Admin returned it:</b> {editing.returned_reason}</Callout>}
-            {loadingProducts ? <LoadingState label="Loading warehouse items…" /> : products.length === 0 ? (
+            <SkeletonShape when={loadingProducts} label="Loading warehouse items">
+            {!loadingProducts && products.length === 0 ? (
               <EmptyState label="No warehouse items are available for this brand yet." detail="Admin adds warehouse products per brand." />
             ) : (
               <div className="grid gap-[16px] mt-[2px]">
@@ -472,7 +480,7 @@ export default function BranchSupplyPanel({ branchQuery = {}, location = null, p
                   <div>
                     <label className={FORM_LABEL} htmlFor="branch-target">Target delivery date</label>
                     <input id="branch-target" className={FIELD} type="date" min={earliest || undefined} value={form.target_delivery_date} disabled={preview} onChange={(e) => set('target_delivery_date', e.target.value)} />
-                    {earliest && <small className="block mt-[6px] text-muted text-[11.5px] leading-[1.5]">Earliest: {new Intl.DateTimeFormat('en-PH', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(`${earliest}T00:00:00Z`))}.{form.target_delivery_date ? '' : ' Used when left blank.'}</small>}
+                    {earliest && <small className="block mt-[6px] text-muted text-[11.5px] leading-[1.5]">Earliest: {new Intl.DateTimeFormat('en-PH', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(`${earliest}T00:00:00Z`))}. {settings?.travel_days ? `${urgent ? 'Prepared the same day' : `${settings.lead_days} working day${settings.lead_days === 1 ? '' : 's'} to prepare`}, then ${settings.travel_days} days on the road.` : ''}{form.target_delivery_date ? '' : ' Used when left blank.'}</small>}
                     {isWeekend(targetShown) && <small className="block mt-[3px] text-[color:var(--warning-text)] text-[11.5px]">Target date is a weekend. Make sure the branch can receive.</small>}
                     {issues.target_delivery_date && <small role="alert" className="block mt-[3px] text-danger-text text-[11.5px]">{issues.target_delivery_date}</small>}
                   </div>
@@ -496,17 +504,17 @@ export default function BranchSupplyPanel({ branchQuery = {}, location = null, p
                     type="button"
                     className="flex w-full items-center gap-[9px] border-0 [background:none] p-0 text-text text-[13px] font-[650] cursor-pointer"
                     onClick={() => setExtraOpen((value) => !value)}
-                    aria-expanded={extraOpen}
+                    aria-expanded={extraShown}
                     aria-controls="branch-extra-fields"
                   >
-                    <FaChevronRight aria-hidden="true" className={`flex-none text-muted text-[11px] [transition:transform_.16s_ease] ${extraOpen ? 'rotate-90' : ''}`} />
+                    <FaChevronRight aria-hidden="true" className={`flex-none text-muted text-[11px] [transition:transform_.16s_ease] ${extraShown ? 'rotate-90' : ''}`} />
                     Delivery address, contact and remarks
                   </button>
-                  <div className={`grid [transition:grid-template-rows_.28s_ease] ${extraOpen ? '[grid-template-rows:1fr]' : '[grid-template-rows:0fr]'}`}>
-                    <div id="branch-extra-fields" className={`min-h-0 overflow-hidden [transition:opacity_.22s_ease] ${extraOpen ? 'opacity-100' : 'opacity-0'}`}>
+                  <div className={`grid [transition:grid-template-rows_.28s_ease] ${extraShown ? '[grid-template-rows:1fr]' : '[grid-template-rows:0fr]'}`}>
+                    <div id="branch-extra-fields" className={`min-h-0 overflow-hidden [transition:opacity_.22s_ease] ${extraShown ? 'opacity-100' : 'opacity-0'}`}>
                       <div className="grid gap-[12px] pt-[12px]">
-                    <div><label className={FORM_LABEL} htmlFor="branch-address">Delivery address</label><input id="branch-address" className={FIELD} value={form.delivery_address} onChange={(e) => set('delivery_address', e.target.value)} /></div>
-                    <div><label className={FORM_LABEL} htmlFor="branch-contact">Contact number</label><input id="branch-contact" className={FIELD} value={form.contact_number} onChange={(e) => set('contact_number', e.target.value)} /></div>
+                    <div><label className={FORM_LABEL} htmlFor="branch-address">Delivery address</label><input id="branch-address" className={FIELD} value={form.delivery_address} aria-invalid={Boolean(issues.delivery_address)} onChange={(e) => set('delivery_address', e.target.value)} />{issues.delivery_address && <small role="alert" className="block mt-[3px] text-danger-text text-[11.5px]">{issues.delivery_address}</small>}</div>
+                    <div><label className={FORM_LABEL} htmlFor="branch-contact">Contact number</label><input id="branch-contact" className={FIELD} type="tel" value={form.contact_number} aria-invalid={Boolean(issues.contact_number)} placeholder="09171234567" onChange={(e) => set('contact_number', e.target.value)} />{issues.contact_number ? <small role="alert" className="block mt-[3px] text-danger-text text-[11.5px]">{issues.contact_number}</small> : <small className="block mt-[3px] text-muted text-[11.5px]">The driver calls this number.</small>}</div>
                     <div><label className={FORM_LABEL} htmlFor="branch-remarks">Remarks</label><textarea id="branch-remarks" className={`${FIELD} min-h-[70px]`} maxLength={2000} value={form.remarks} onChange={(e) => set('remarks', e.target.value)} placeholder="Optional note for the warehouse" /></div>
                       </div>
                     </div>
@@ -523,6 +531,7 @@ export default function BranchSupplyPanel({ branchQuery = {}, location = null, p
                 )}
               </div>
             )}
+            </SkeletonShape>
           </div>
         </section>
 
@@ -539,8 +548,9 @@ export default function BranchSupplyPanel({ branchQuery = {}, location = null, p
               <button type="button" className={`${BTN_GHOST} ${BTN_SMALL}`} onClick={() => void reload()}>Retry</button>
             </div>
           )}
-          {!preview && <SupplyUpdates updates={updates} requests={requests} onShow={showRequest} />}
-          {remote.loading && !remote.data ? <LoadingState label="Loading requests…" /> : requests.length === 0 ? (
+          {!preview && <SupplyUpdates updates={updates} requests={waiting ? [] : requests} onShow={showRequest} />}
+          <SkeletonShape when={waiting} label="Loading requests">
+          {requests.length === 0 ? (
             <div className="py-[48px] flex flex-col items-center justify-center gap-[6px] text-center text-[#98a2b8]">
               <p className="m-0 text-[15px] font-[500]">{filter ? 'No requests in this view.' : 'No requests yet.'}</p>
               <p className="m-0 text-[13px]">{filter ? 'Choose another view.' : 'Submitted requests will appear here.'}</p>
@@ -552,6 +562,7 @@ export default function BranchSupplyPanel({ branchQuery = {}, location = null, p
               ))}
             </div>
           )}
+          </SkeletonShape>
         </section>
       </div>
 

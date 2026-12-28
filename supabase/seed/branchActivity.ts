@@ -123,7 +123,7 @@ async function run(root: Db, options: { now?: Date; log?: (line: string) => void
   }
 
   const branches = await root.query(
-    `select l.id, l.name, l.brand_id, l.address, b.name as brand, u.auth_user_id as owner_auth, u.account_status as owner_status,
+    `select l.id, l.name, l.brand_id, l.address, l.contact_number, u.id as owner_id, b.name as brand, u.auth_user_id as owner_auth, u.account_status as owner_status,
        (select count(*)::int from supply_requests s where s.location_id = l.id) + (select count(*)::int from profittrack_materials m where m.location_id = l.id) as existing
      from franchise_locations l join brands b on b.id = l.brand_id
      left join franchisees f on f.id = l.franchisee_id left join users u on u.id = f.user_id
@@ -283,19 +283,23 @@ async function run(root: Db, options: { now?: Date; log?: (line: string) => void
     const app = createApp({ db, auth: trustedAuth(), files: noFiles, costingEnabled: false, paymentAdvanced: false });
     const ADMIN = `seed:${admin.auth_user_id}`;
     const LOGISTICS = `seed:${logistics.auth_user_id}`;
-    const OWNER = plan.kind === 'full' ? `seed:${branch.owner_auth}` : ADMIN;
+    const OWNER = `seed:${branch.owner_auth}`;
     const call = (who: string, method: string, path: string, body?: unknown) => request(app, who, method, path, body, branch.name);
     let marks = await maxIds(db);
     const step = async (when: Date, read = true) => { await stamp(db, marks, when, read); marks = await maxIds(db); };
     // Supply history rows written from here on in this transaction carry this time (never later than now).
     const asOf = (when: Date) => db.query(`select set_config('franchisetitan.history_at', $1, true)`, [(when > now ? new Date(now.getTime() - 60_000) : when).toISOString()]);
-    const address = branch.address || branch.name;
+    const address = String(branch.address ?? '').length >= 10 ? branch.address : `${branch.name}, Main Road`;
+    const contact_number = branch.contact_number || '09170000000';
     const report: BranchReport = { branch: branch.name, brand: branch.brand, status: 'done', delivered: 0, open: [], production_days: 0, pieces: 0, materials: 0 };
 
     if (plan.kind === 'awaiting') {
-      if (plan.open.length) {
+      if (plan.open.length && branch.owner_auth) {
         await asOf(at(4, 10, now));
-        const sr = await call(ADMIN, 'POST', '/supply-requests', { location_id: branch.id, delivery_address: address, items: plan.open, bulk_reason: BULK_REASON });
+        // Only a branch can ask for supplies: its account is active for this one step.
+        await db.query(`update users set account_status = 'active' where id = $1`, [branch.owner_id]);
+        const sr = await call(OWNER, 'POST', '/supply-requests', { location_id: branch.id, delivery_address: address, contact_number, items: plan.open, bulk_reason: BULK_REASON });
+        await db.query(`update users set account_status = $2 where id = $1`, [branch.owner_id, branch.owner_status]);
         await step(at(4, 10, now));
         await asOf(at(4, 14, now));
         await call(ADMIN, 'POST', `/supply-requests/${sr.id}/start-review`);
@@ -322,7 +326,7 @@ async function run(root: Db, options: { now?: Date; log?: (line: string) => void
     // (deducted), POD encoded, receipt confirmed with every item good: completed.
     const deliver = async (items: Row[], day: number) => {
       await asOf(at(day + 4, 9, now));
-      const sr = await call(OWNER, 'POST', '/supply-requests', { location_id: branch.id, delivery_address: address, items, bulk_reason: BULK_REASON });
+      const sr = await call(OWNER, 'POST', '/supply-requests', { location_id: branch.id, delivery_address: address, contact_number, items, bulk_reason: BULK_REASON });
       await step(at(day + 4, 9, now));
       await asOf(at(day + 4, 14, now));
       await call(ADMIN, 'POST', `/supply-requests/${sr.id}/start-review`);
@@ -394,7 +398,7 @@ async function run(root: Db, options: { now?: Date; log?: (line: string) => void
 
     // One open request, at a different stage per branch; it covers the Low item, not the Critical one.
     await asOf(at(0, 9, now));
-    const sr = await call(OWNER, 'POST', '/supply-requests', { location_id: branch.id, delivery_address: address, items: plan.open, bulk_reason: BULK_REASON });
+    const sr = await call(OWNER, 'POST', '/supply-requests', { location_id: branch.id, delivery_address: address, contact_number, items: plan.open, bulk_reason: BULK_REASON });
     await step(at(0, 9, now), false);
     await asOf(at(0, 11, now));
     const reached = (stage: string) => OPEN_STATUSES.indexOf(plan.stage) >= OPEN_STATUSES.indexOf(stage);

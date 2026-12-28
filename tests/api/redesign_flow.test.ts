@@ -41,10 +41,13 @@ test('public form: validated, duplicate-safe, confirmation emailed', async () =>
   assert.equal(bad.status, 422);
   const body = {
     first_name: 'Zaldy', last_name: 'Ferrer', email: 'zaldy.ferrer@example.com', mobile: '09175550161', viber: true, brand_id: brand.id,
-    location, budget_range: '₱500k – ₱1M', orientation_preference: 'office', message: 'Is 6 sqm enough?', consent: true, source_tag: 'Facebook', origin: 'http://localhost:5173',
+    location, residence: { province_code: city.province_code, city_code: city.code }, budget_range: '₱500k – ₱1M', orientation_preference: 'office', message: 'Is 6 sqm enough?', consent: true, source_tag: 'Facebook', origin: 'http://localhost:5173',
   };
   const noConsent = await pub('POST', '/public/inquiries', { ...body, consent: false });
   assert.equal(noConsent.status, 422);
+  const noHome = await pub('POST', '/public/inquiries', { ...body, residence: null });
+  assert.equal(noHome.status, 422);
+  assert.ok(noHome.json.errors['residence.province_code'], 'where the person lives now is required');
   const made = await pub('POST', '/public/inquiries', body);
   assert.equal(made.status, 201, JSON.stringify(made.json));
   const [row] = await q(`select * from franchise_inquiries where email = $1`, [body.email]);
@@ -52,6 +55,8 @@ test('public form: validated, duplicate-safe, confirmation emailed', async () =>
   assert.equal(row.submitted_via, 'form');
   assert.equal(row.source, 'facebook', 'a Facebook form link counts as Facebook');
   assert.equal(row.preferred_location.barangay, 'Canlalay');
+  assert.equal(row.residence_location.city_code, city.code);
+  assert.equal(row.current_city, row.residence_location.city);
   const mail = await lastEmail(body.email);
   const token = /inquire\/confirm\/([A-Za-z0-9_-]+)/.exec(mail.body)![1];
   const confirmed = await pub('POST', '/public/inquiries/confirm', { token });
@@ -202,7 +207,11 @@ test('LOI & Site review: Admin must open every file first', async () => {
   assert.equal(blocked.status, 422, JSON.stringify(blocked.json));
   const record = await call('GET', `/pipeline/applicants/${applicantId}`, { token: admin });
   assert.equal(record.status, 200, JSON.stringify(record.json));
+  const names = ['Letter of Intent', 'Front view', 'Foot traffic', 'Inside the space', 'Nearby stores'];
+  assert.deepEqual(record.json.data.review.files.map((f: any) => [f.label, f.opened]), names.map((n) => [n, false]), 'every file of the stage, for the Open files window');
+  assert.match(blocked.json.errors.files[0], /Not opened yet: .*Letter of Intent/);
   for (const p of record.json.data.site.photos) await call('GET', `/applicants/${applicantId}/documents/${p.id}/download`, { token: admin });
+  assert.deepEqual((await call('GET', `/pipeline/applicants/${applicantId}`, { token: admin })).json.data.review.files.filter((f: any) => !f.opened).map((f: any) => f.label), ['Letter of Intent']);
   for (const s of record.json.data.signed) await call('GET', `/pipeline/applicants/${applicantId}/signed/${s.id}`, { token: admin });
   const approved = await call('POST', `/pipeline/applicants/${applicantId}/review`, { token: admin, body: { decision: 'approve', site_visited: 'no' } });
   assert.equal(approved.status, 200, JSON.stringify(approved.json));
@@ -298,7 +307,7 @@ test('settings: Admin publishes a new LOI version; documents already signed keep
   assert.equal(bySales.status, 403);
   const made = await call('POST', '/pipeline/settings/templates/loi', { token: admin, body: { body: 'To: Franchise Titan\n\nI, {applicant_name}, intend to apply for {brand} at {site_address}. Signed: {signature}' } });
   assert.equal(made.status, 200, JSON.stringify(made.json));
-  assert.equal(made.json.data.version, 2);
+  assert.equal(made.json.data.version, 3);
   const after = await q(`select template_id from signed_documents where applicant_id = $1 and kind = 'loi'`, [applicantId]);
   assert.deepEqual(after, before);
   const rules = await call('PUT', '/pipeline/settings/rules', { token: admin, body: { link_expiry_days: 5, otp_minutes: 10, otp_max_tries: 5, brands: [{ id: brand.id, min_floor_area_sqm: 4 }] } });
