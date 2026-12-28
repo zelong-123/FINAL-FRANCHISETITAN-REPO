@@ -163,7 +163,7 @@ function Profile({ data }) {
   const a = data.applicant;
   const groups = [
     [['Mobile', a.phone, true], ['Email', a.email]],
-    [['Current address', a.residence], ['Preferred location', a.preferred]],
+    [['Current residence', a.residence], ['Preferred location', a.preferred]],
     [['Inquiry source', sourceText(data.inquiry)], ['Inquired on', data.inquiry?.inquiry_date ? fmtDate(data.inquiry.inquiry_date) : null, true]],
   ].map((g) => g.filter(([, v]) => v)).filter((g) => g.length);
   return (

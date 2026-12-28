@@ -65,7 +65,7 @@ publicRoutes.post('/public/inquiries', async (c) => {
   if (brandId && !(await db.query(`select 1 from brands where id = $1 and is_active`, [brandId])).length) fail('brand_id', 'Choose a brand from the list.');
   const noLocation = ['1', 'true', 'yes'].includes(String(input.no_location));
   const preferred = noLocation ? null : await readLocation(db, input.location, 'location', { full: true });
-  const residence = input.residence?.city_code ? await readLocation(db, input.residence, 'residence', { required: true }) : null;
+  const residence = await readLocation(db, input.residence, 'residence', { required: true });
   const budget = clean(input.budget_range, 40);
   if (!BUDGETS.includes(budget)) fail('budget_range', 'Choose your budget range.');
   const orientation = 'office'; // Orientation & Tasting is held at the Main Office only.

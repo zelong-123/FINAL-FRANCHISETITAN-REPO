@@ -81,6 +81,8 @@ if (!process.argv.includes('--empty')) {
   proof.set('file', new File([Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64')], 'official-receipt.png', { type: 'image/png' }));
   const sentProof = await api.request(`/api/v1/pipeline/applicants/${paid.id}/clearance`, { method: 'POST', headers: { authorization: `Bearer ${await token('sales@franchisetitan.local')}` }, body: proof });
   if (sentProof.status !== 200) console.error('Local payment clearance sample:', await sentProof.text());
+  const { fillResidences } = await import('../supabase/seed/demo/residences.ts');
+  console.log(`Current residence filled for ${(await fillResidences(db)).length} sample record(s).`);
 }
 
 const root = new Hono();

@@ -1,5 +1,5 @@
 // Marketing · Lead History: what this user entered, endorsed and archived. Three lists, one search and one concept filter.
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { FaMagnifyingGlass } from 'react-icons/fa6';
 import { Pager, useDebounced } from '../components/redesign/ui';
 import { api } from '../lib/api';
@@ -7,6 +7,7 @@ import useRemote from '../lib/useRemote';
 import { titleCase } from '../lib/format';
 import { SkeletonShape } from '../components/SkeletonView';
 import { HISTORY } from '../lib/skeletonSamples';
+import { FILTER_BOX, FILTER_INPUT } from '../components/inquiries/constants';
 
 const PER_PAGE = 10;
 // The server stores Manila times: shown in Manila whatever the viewer's machine says.
@@ -66,7 +67,22 @@ export default function InquiryHistory() {
   const list = lists[tab];
   const rows = list.loading ? HISTORY : list.data?.rows ?? [];
   const filtered = Boolean(search || brand);
-  const control = 'h-[42px] rounded-full border border-line-strong bg-surface-subtle text-text text-[13.5px]';
+  // The highlight slides to the picked tab, and the list comes in from the side it is on.
+  const tabs = useRef(null);
+  const [pill, setPill] = useState(null);
+  const [side, setSide] = useState(0);
+  useLayoutEffect(() => {
+    const place = () => { const on = tabs.current?.querySelector('[aria-selected="true"]'); if (on) setPill({ left: on.offsetLeft, top: on.offsetTop, width: on.offsetWidth }); };
+    place();
+    const seen = new ResizeObserver(place);
+    tabs.current?.querySelectorAll('button').forEach((b) => seen.observe(b));
+    return () => seen.disconnect();
+  }, [tab]);
+  const open = (key) => {
+    const at = (k) => TABS.findIndex((t) => t.key === k);
+    setSide(Math.sign(at(key) - at(tab)));
+    setTab(key);
+  };
 
   return (
     <div className="page-container w-full max-w-[1680px] mx-auto box-border px-[14px] min-[861px]:pl-[34px] min-[861px]:pr-[20px] pt-[24px] pb-[24px] flex flex-col gap-[22px]">
@@ -76,27 +92,29 @@ export default function InquiryHistory() {
       </header>
 
       <div className="flex flex-wrap items-center gap-[12px]">
-        <div role="tablist" aria-label="Lead history" className="flex flex-wrap gap-[4px] p-[4px] rounded-[24px] border border-line-strong bg-surface-subtle">
+        <div ref={tabs} role="tablist" aria-label="Lead history" className="relative flex flex-wrap gap-[4px] p-[4px] rounded-[24px] border border-line-strong bg-surface-subtle">
+          {pill && <span aria-hidden="true" className="absolute h-[34px] rounded-full bg-primary transition-[left,top,width] duration-300 ease-[cubic-bezier(.2,.8,.2,1)] motion-reduce:transition-none" style={pill} />}
           {TABS.map((t) => (
-            <button key={t.key} type="button" role="tab" aria-selected={tab === t.key} onClick={() => setTab(t.key)}
-              className={`h-[34px] px-[16px] rounded-full border-0 text-[13.5px] font-[600] whitespace-nowrap cursor-pointer transition-colors ${tab === t.key ? 'bg-primary text-white' : 'bg-transparent text-text-secondary hover:text-text'}`}>
+            <button key={t.key} type="button" role="tab" aria-selected={tab === t.key} onClick={() => open(t.key)}
+              className={`relative h-[34px] px-[16px] rounded-full border-0 bg-transparent text-[13.5px] font-[600] whitespace-nowrap cursor-pointer transition-colors duration-300 ${tab === t.key ? 'text-white' : 'text-text-secondary hover:text-text'}`}>
               {t.label}{lists[t.key].data ? ` (${lists[t.key].total})` : ''}
             </button>
           ))}
         </div>
         <div className="ml-auto max-[760px]:ml-0 max-[760px]:w-full flex items-center gap-[10px] min-w-0">
-          <label className="relative flex-1 min-w-0 min-[761px]:w-[340px]">
-            <FaMagnifyingGlass aria-hidden="true" className="absolute left-[16px] top-1/2 -translate-y-1/2 text-muted text-[13px]" />
-            <input type="search" value={text} onChange={(event) => setText(event.target.value)} aria-label="Search the history" placeholder="Search name, ID, source, concept…" className={`${control} w-full pl-[42px]! pr-[16px]!`} />
+          <label className={`flex-1 min-w-0 min-[761px]:w-[340px] ${FILTER_BOX}`}><FaMagnifyingGlass aria-hidden="true" />
+            <input value={text} onChange={(event) => setText(event.target.value)} aria-label="Search the history" placeholder="Search name, ID, source, concept" className="flex-1 min-w-0 border-0 bg-transparent text-text text-[14px] outline-none placeholder:text-placeholder" />
           </label>
-          <select value={brand} onChange={(event) => setBrand(event.target.value)} aria-label="Filter by concept" className={`${control} flex-none w-auto pl-[16px]! pr-[34px]! font-[600] cursor-pointer`}>
-            <option value="">All concepts</option>
-            {brands.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-          </select>
+          <label className={FILTER_BOX}>Concept
+            <select value={brand} onChange={(event) => setBrand(event.target.value)} className={FILTER_INPUT}>
+              <option value="">All concepts</option>
+              {brands.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+            </select>
+          </label>
         </div>
       </div>
 
-      <section role="tabpanel" aria-label={view.label} className="border border-line-strong rounded-[14px] bg-panel overflow-hidden">
+      <section key={tab} role="tabpanel" aria-label={view.label} style={{ '--from': `${side * 28}px` }} className="[animation:tab-in_.32s_cubic-bezier(.2,.8,.2,1)_backwards] motion-reduce:[animation:none] border border-line-strong rounded-[14px] bg-panel overflow-hidden">
         <SkeletonShape when={list.loading} label="Loading the list">
           {list.error && !list.loading ? <p role="alert" className="m-0 p-[28px_18px] text-[#f87171] text-[14px]">{list.error}</p>
             : !rows.length ? <p className="m-0 p-[44px_18px] text-center text-muted text-[14px]">{filtered ? 'No lead matches your search.' : view.empty}</p> : (

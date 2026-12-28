@@ -395,6 +395,20 @@ inquiryRoutes.put('/inquiries/:inquiry/email', marketingAdmin, async (c) => {
   return ok(c, await withRelations(db, inquiry.id), `Saved. A confirmation link was sent to ${saved.email}.`);
 });
 
+/** Add or correct where the person lives; the linked applicant follows. */
+inquiryRoutes.put('/inquiries/:inquiry/residence', marketingAdmin, async (c) => {
+  const { db } = c.get('deps');
+  const inquiry = await loadInquiry(db, routeId(c, 'inquiry'));
+  await ensureVisible(c, db, inquiry);
+  if (inquiry.archived_at) fail('residence', 'This inquiry is archived.');
+  const residence = await readLocation(db, (await readInput(c)).residence, 'residence', { required: true });
+  const changes = { residence_location: residence }; // the older free-text city stays as it was typed
+  const saved = await updateInquiry(db, inquiry, changes);
+  await syncLinkedApplicant(db, saved, changes);
+  await audit(c, db, 'inquiry.updated', { type: INQUIRY_MODEL, id: inquiry.id }, { residence_location: inquiry.residence_location }, { residence_location: residence });
+  return ok(c, await withRelations(db, inquiry.id), 'Current residence saved.');
+});
+
 inquiryRoutes.post('/inquiries/:inquiry/resend-confirmation', marketingAdmin, async (c) => {
   const { db } = c.get('deps');
   const inquiry = await loadInquiry(db, routeId(c, 'inquiry'));

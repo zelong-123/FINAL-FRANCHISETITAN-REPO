@@ -27,7 +27,7 @@ export default function InquireForm() {
   const [params] = useSearchParams();
   const source = params.get('src') || params.get('source') || '';
   const [config, setConfig] = useState(null);
-  const [form, setForm] = useState({ first_name: '', last_name: '', email: '', mobile: '', viber: true, brand_id: null, no_location: false, location: null, budget_range: '', orientation_preference: 'office', message: '', consent: false, website: '' });
+  const [form, setForm] = useState({ first_name: '', last_name: '', email: '', mobile: '', viber: true, brand_id: null, residence: null, no_location: false, location: null, budget_range: '', orientation_preference: 'office', message: '', consent: false, website: '' });
   const [errors, setErrors] = useState({});
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -84,6 +84,8 @@ export default function InquireForm() {
             <label className="flex flex-col gap-[6px] text-[13px] font-semibold">Mobile number<input className={input} inputMode="numeric" autoComplete="tel" placeholder="09XX XXX XXXX" value={form.mobile} onChange={(ev) => set('mobile', ev.target.value.replace(/[^\d ]/g, ''))} /><span className="text-[11.5px] text-[#7a8199] font-medium">11 digits, starts with 09</span><Err e={e('mobile')} /></label>
           </div>
           <label className="flex items-center gap-2 text-[13.5px] text-[#3b4157]"><input type="checkbox" className="w-[18px] h-[18px]" checked={form.viber} onChange={(ev) => set('viber', ev.target.checked)} /> This number is also on Viber</label>
+          <span className="mt-1 text-[14px] font-bold">Where you live now</span>
+          <PsgcAddress light cityOnly name="residence" value={form.residence} onChange={(loc) => set('residence', loc)} loadReference={publicLocations} loadBarangays={publicBarangays} errors={errors} />
         </fieldset>
 
         <fieldset className="border-0 m-0 p-0 flex flex-col gap-3">

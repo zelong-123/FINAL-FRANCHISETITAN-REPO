@@ -38,11 +38,15 @@ export async function seedRedesignDemo(db: Db, api: Api, { tokenFor, origin = 'h
     return m?.body as string;
   };
 
+  // Where they live now: another city for each person, all over the country.
+  const homes = await q(`select code, province_code from psgc_cities where selectable and name in ('Lipa City', 'Baguio City', 'Cebu City', 'Bacoor City', 'Davao City', 'Iloilo City', 'Dagupan City', 'Antipolo City', 'Marikina City', 'Legazpi City') order by name`);
+  let person = 0;
+  const home = () => { const c = homes[person % homes.length]; person += 1; return { province_code: c.province_code, city_code: c.code }; };
   // Form inquiries (Marketing's queue).
   const form = async (first: string, last: string, brandName: string | null, city: string | null, barangay: string, tag: string, mobile: string) => {
     const email = `${first}.${last}@example.com`.toLowerCase();
     await call('POST', '/public/inquiries', undefined, {
-      first_name: first, last_name: last, email, mobile, viber: true, brand_id: brandName ? await brand(brandName) : null,
+      first_name: first, last_name: last, email, mobile, viber: true, brand_id: brandName ? await brand(brandName) : null, residence: home(),
       no_location: !city, location: city ? await place(city, barangay, 'Near the public market') : null, budget_range: '₱500k – ₱1M',
       orientation_preference: 'office', message: 'Interested in a franchise near my home.', consent: true, source_tag: tag, origin,
     });

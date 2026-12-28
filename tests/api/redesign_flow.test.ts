@@ -41,10 +41,13 @@ test('public form: validated, duplicate-safe, confirmation emailed', async () =>
   assert.equal(bad.status, 422);
   const body = {
     first_name: 'Zaldy', last_name: 'Ferrer', email: 'zaldy.ferrer@example.com', mobile: '09175550161', viber: true, brand_id: brand.id,
-    location, budget_range: '₱500k – ₱1M', orientation_preference: 'office', message: 'Is 6 sqm enough?', consent: true, source_tag: 'Facebook', origin: 'http://localhost:5173',
+    location, residence: { province_code: city.province_code, city_code: city.code }, budget_range: '₱500k – ₱1M', orientation_preference: 'office', message: 'Is 6 sqm enough?', consent: true, source_tag: 'Facebook', origin: 'http://localhost:5173',
   };
   const noConsent = await pub('POST', '/public/inquiries', { ...body, consent: false });
   assert.equal(noConsent.status, 422);
+  const noHome = await pub('POST', '/public/inquiries', { ...body, residence: null });
+  assert.equal(noHome.status, 422);
+  assert.ok(noHome.json.errors['residence.province_code'], 'where the person lives now is required');
   const made = await pub('POST', '/public/inquiries', body);
   assert.equal(made.status, 201, JSON.stringify(made.json));
   const [row] = await q(`select * from franchise_inquiries where email = $1`, [body.email]);
@@ -52,6 +55,8 @@ test('public form: validated, duplicate-safe, confirmation emailed', async () =>
   assert.equal(row.submitted_via, 'form');
   assert.equal(row.source, 'facebook', 'a Facebook form link counts as Facebook');
   assert.equal(row.preferred_location.barangay, 'Canlalay');
+  assert.equal(row.residence_location.city_code, city.code);
+  assert.equal(row.current_city, row.residence_location.city);
   const mail = await lastEmail(body.email);
   const token = /inquire\/confirm\/([A-Za-z0-9_-]+)/.exec(mail.body)![1];
   const confirmed = await pub('POST', '/public/inquiries/confirm', { token });

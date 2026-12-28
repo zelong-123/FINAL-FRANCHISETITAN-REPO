@@ -5,6 +5,8 @@ import React, { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { FaChevronDown, FaCircleInfo, FaEnvelope, FaMobileScreen, FaNoteSticky, FaPaperPlane, FaPersonWalking, FaPhone, FaRegUser, FaStore, FaUserPlus, FaXmark } from 'react-icons/fa6';
 import { api, firstValidationMessage } from '../../lib/api';
+import { publicBarangays, publicLocations } from '../../lib/publicApi';
+import { PsgcAddress } from '../redesign/ui';
 
 const EMPTY = { first_name: '', last_name: '', phone: '', email: '', source: 'walk_in', preferred_brand_id: '', remarks: '' };
 const TYPES = [['walk_in', 'Walk-in', FaPersonWalking], ['call', 'Call', FaPhone]];
@@ -25,6 +27,7 @@ export default function WalkInForm({ onClose, onSaved }) {
   const titleId = useId();
   const card = useRef(null);
   const [f, setF] = useState(EMPTY);
+  const [residence, setResidence] = useState(null); // where the person lives now: province and city
   const [brands, setBrands] = useState([]);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState('');
@@ -50,10 +53,10 @@ export default function WalkInForm({ onClose, onSaved }) {
   };
 
   const walkIn = f.source === 'walk_in';
-  const filled = Boolean(f.first_name.trim() && f.last_name.trim() && f.phone.trim() && f.preferred_brand_id);
+  const filled = Boolean(f.first_name.trim() && f.last_name.trim() && f.phone.trim() && residence?.city_code && f.preferred_brand_id);
   const ready = filled && (!matches || reason.trim().length >= 5) && !busy;
   const create = async () => (await api.post('/inquiries', {
-    ...f, lead_name: `${f.first_name} ${f.last_name}`.trim(), preferred_brand_id: Number(f.preferred_brand_id), email: f.email.trim() || null, origin: window.location.origin,
+    ...f, lead_name: `${f.first_name} ${f.last_name}`.trim(), preferred_brand_id: Number(f.preferred_brand_id), email: f.email.trim() || null, residence_location: residence, origin: window.location.origin,
     ...(matches ? { duplicate_reason: reason.trim() } : {}),
   })).data;
   const failed = (e) => {
@@ -122,6 +125,11 @@ export default function WalkInForm({ onClose, onSaved }) {
               <Field label="Mobile" required icon={FaMobileScreen}><input required type="tel" inputMode="tel" autoComplete="off" maxLength={50} className={field} placeholder="09171234567" value={f.phone} onChange={set('phone')} /></Field>
               <Field label="Email" icon={FaEnvelope}><input type="email" autoComplete="off" maxLength={255} className={field} placeholder="name@company.com" title="A confirmation link is sent here. Admin needs a confirmed email to create the applicant." value={f.email} onChange={set('email')} /></Field>
             </div>
+          </section>
+
+          <section className="flex flex-col gap-[12px]" aria-label="Current residence">
+            <h3 className="m-0 text-[13.5px] font-bold text-text">Current residence <span className="tone-rose tone-text" aria-hidden="true">*</span></h3>
+            <PsgcAddress cityOnly name="residence_location" value={residence} onChange={setResidence} loadReference={publicLocations} loadBarangays={publicBarangays} />
           </section>
 
           <section className="flex flex-col gap-[12px]" aria-label="Interest">
