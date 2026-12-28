@@ -105,3 +105,21 @@ test('migration: Contacted becomes New, old outcomes go to the archive with a re
   assert.equal((await row(unanswered)).archived_at, null, 'a restored lead is not archived again');
   assert.equal((await q(`select count(*)::int as n from inquiry_archive_logs where franchise_inquiry_id = $1`, [later]))[0].n, 1);
 });
+
+test('Lead History: newest first, found by source or concept, and the endorsements follow the concept filter', async () => {
+  const older = await lead('Hana Historyone');
+  await q(`update franchise_inquiries set source = 'walk_in', created_at = now() + interval '1 minute' where id = $1`, [older]);
+  const newer = await lead('Hugo Historytwo');
+  await q(`update franchise_inquiries set created_at = now() + interval '2 minutes' where id = $1`, [newer]);
+  const history = async (query: string) => (await call('GET', `/inquiries?encoded_by_me=1&per_page=100${query}`, { token: marketing })).json.data.map((r: any) => Number(r.id));
+  assert.deepEqual((await history('')).slice(0, 2), [newer, older]);
+  const walkIn = await history('&search=walk%20in');
+  assert.equal(walkIn.includes(older) && !walkIn.includes(newer), true);
+  const [{ name }] = await q(`select name from brands where id = $1`, [brand.id]);
+  assert.equal((await history(`&search=${encodeURIComponent(name)}`)).includes(newer), true);
+  await log(newer, 'reached');
+  assert.equal((await endorse(newer)).status, 200);
+  const endorsed = async (brandId: number) => (await call('GET', `/inquiries/endorsement-history?brand_id=${brandId}`, { token: marketing })).json.data as any[];
+  assert.deepEqual((await endorsed(brand.id)).filter((r) => r.lead_name === 'Hugo Historytwo').map((r) => r.source), ['facebook']);
+  assert.equal((await endorsed(999999)).length, 0);
+});

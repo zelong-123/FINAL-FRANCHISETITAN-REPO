@@ -17,19 +17,19 @@ const SETS = {
   ],
 };
 
-export default function SectionTabs({ set, extra }) {
+export default function SectionTabs({ set }) {
   const { pathname, search } = useLocation();
   const { role } = useAuth();
   if (!['admin', 'sales'].includes(role)) return null;
   const params = new URLSearchParams(search);
   return (
-    <nav aria-label={set === 'applicants' ? 'Applicant views' : 'Activity views'} className="flex flex-wrap items-center gap-1 border-b border-line">
+    <nav data-section-tabs="" aria-label={set === 'applicants' ? 'Applicant views' : 'Activity views'} className="flex flex-wrap items-center gap-1 border-b border-line">
       {SETS[set].filter((t) => !t.admin || role === 'admin').map((t) => {
         const on = t.match(pathname, params);
         return (
           <NavLink key={t.to} to={t.to} end aria-current={on ? 'page' : undefined}
             className={`px-[14px] py-[10px] -mb-px border-b-2 text-[14px] font-semibold no-underline ${on ? 'border-[#6366f1] text-text' : 'border-transparent text-muted hover:text-text'}`}>
-            {t.label}{extra?.[t.label] ? <span className="ml-2 min-w-[20px] h-[20px] px-[6px] rounded-full leading-none tabular-nums bg-[#ef4444] text-white text-[11px] font-extrabold inline-grid place-items-center">{extra[t.label]}</span> : null}
+            {t.label}
           </NavLink>
         );
       })}

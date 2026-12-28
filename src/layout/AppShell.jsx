@@ -89,6 +89,13 @@ export default function AppShell() {
     };
   }, [location.pathname, role]);
 
+  // Pages that share the same tabs (Pipeline / Master schedule, the Applicant views) are one place: switching
+  // between them fades the content in, and the tabs stay still.
+  const place = /^\/(applicants|activities)(\/older)?$/.exec(location.pathname)?.[1] ?? location.pathname;
+  const [visit, setVisit] = useState({ place, path: location.pathname, switched: false });
+  if (visit.place !== place) setVisit({ place, path: location.pathname, switched: false });
+  else if (visit.path !== location.pathname) setVisit({ place, path: location.pathname, switched: true });
+
   const updateCollapsed = (value) => {
     setMakeRoom(false);
     setCollapsed(value);
@@ -145,8 +152,8 @@ export default function AppShell() {
         <Header onMenu={() => setMobileOpen((value) => !value)} mobileOpen={mobileOpen} />
         <ApiVersionBanner role={role} />
         <main id="main-content" className="min-h-[calc(100vh_-_var(--header-height))]" tabIndex="-1">
-          <div key={location.pathname} onAnimationEnd={(event) => { if (event.target === event.currentTarget) setArrivedAt(location.pathname); }}
-            className={`min-h-[inherit] ${arrivedAt === location.pathname ? '' : '[animation:routeIn_.38s_cubic-bezier(.2,_.8,_.2,_1)_both]'}`}><Outlet /></div>
+          <div key={place} onAnimationEnd={(event) => { if (event.target === event.currentTarget) setArrivedAt(place); }}
+            className={`min-h-[inherit] ${arrivedAt === place ? '' : '[animation:routeIn_.38s_cubic-bezier(.2,_.8,_.2,_1)_both]'} ${visit.switched ? '[&_.page-container>*:not([data-section-tabs]):not(:has([data-section-tabs]))]:[animation:routeIn_.38s_cubic-bezier(.2,_.8,_.2,_1)_backwards]' : ''}`}><Outlet /></div>
         </main>
       </div>
       <MessengerWidget />

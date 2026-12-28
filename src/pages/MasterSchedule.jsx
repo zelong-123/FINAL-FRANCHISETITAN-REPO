@@ -4,7 +4,7 @@ import FullCalendar from '@fullcalendar/react';
 import dayGridPlugin from '@fullcalendar/daygrid';
 import timeGridPlugin from '@fullcalendar/timegrid';
 import interactionPlugin from '@fullcalendar/interaction';
-import { FaChevronLeft, FaChevronRight, FaCompress, FaExpand, FaRegCalendar, FaRotateLeft, FaThumbtack } from 'react-icons/fa6';
+import { FaChevronLeft, FaChevronRight, FaClock, FaCompress, FaExpand, FaRegCalendar, FaRotateLeft, FaThumbtack } from 'react-icons/fa6';
 import { api, firstValidationMessage } from '../lib/api';
 import { Notice } from '../components/ApiUi';
 import useRemote from '../lib/useRemote';
@@ -16,7 +16,7 @@ import { addDays, feedRange, isOutsideHours, isWeekend, manilaToday, mondayOf, m
 import SessionDetail from '../components/schedule/SessionDetail';
 import { SkeletonShape } from '../components/SkeletonView';
 import DropDialog from '../components/schedule/DropDialog';
-import { ACTIVITY_TYPES, SESSION_STATUSES, STATUS_COLORS, activityLabel, formatSessionRange, sessionDidNotAttend, statusLabel } from '../lib/scheduleSessions';
+import { ACTIVITY_TYPES, SESSION_STATUSES, STATUS_COLORS, activityLabel, formatSessionRange, sessionDidNotAttend, sessionPhase, statusLabel } from '../lib/scheduleSessions';
 
 /*
  * Master Schedule — every Orientation/Tasting and Training session on
@@ -259,10 +259,15 @@ export default function MasterSchedule({ embedded = false, refreshKey = 0, sessi
     const at = (h) => `${base}T${String(h).padStart(2, '0')}:00:00+08:00`;
     return { id: `ghost-${i}`, start: at(hour), end: at(hour + hours), editable: false, classNames: ['ms-ghost'], extendedProps: { ghost: true } };
   }) : null;
+  // The clock of the cards: in session, waiting for its log, or not logged in time.
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => { const timer = window.setInterval(() => setNow(Date.now()), 15_000); return () => window.clearInterval(timer); }, []);
+  const moment = chartSessions.map((s) => `${sessionPhase(s, now) ?? ''}${sessionDidNotAttend(s, now) ? '!' : ''}`).join();
   const events = useMemo(() => chartSessions.map((session) => {
     const color = STATUS_COLORS[session.status] || '#6b7488';
     // Red card while a seated applicant did not attend (No Show, or the schedule passed unmarked).
-    const didNotAttend = sessionDidNotAttend(session);
+    const didNotAttend = sessionDidNotAttend(session, now);
+    const live = ['pending', 'confirmed'].includes(session.status) && !didNotAttend;
     return {
       id: String(session.id),
       start: session.start_at,
@@ -270,12 +275,13 @@ export default function MasterSchedule({ embedded = false, refreshKey = 0, sessi
       // One stroke only: red replaces the status colour completely while an applicant did not attend.
       backgroundColor: 'transparent',
       borderColor: didNotAttend ? DID_NOT_ATTEND_RED : color,
-      classNames: ['ms-event', `is-${session.status}`, ...(didNotAttend ? ['is-did-not-attend'] : [])],
+      classNames: ['ms-event', `is-${session.status}`, ...(didNotAttend ? ['is-did-not-attend'] : []), ...(live ? [session.activity_type === 'training' ? TRAINING_CARD : ORIENTATION_CARD] : []), ...(live && session.status === 'pending' ? ['border-l-[#f4b84a]!'] : [])].flatMap((c) => c.split(' ')),
       // Only live sessions can be dragged (reschedule; Admin may also merge).
       editable: permissions.schedule && ['pending', 'confirmed'].includes(session.status),
-      extendedProps: { session, didNotAttend },
+      extendedProps: { session, didNotAttend, phase: sessionPhase(session, now) },
     };
-  }), [chartSessions, permissions.schedule]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- `moment` is what the clock changes
+  }), [chartSessions, permissions.schedule, moment]);
 
   // ---------------- Phase 3: drag-and-merge ----------------
   // Event elements by session id, so a drag can colour them without
@@ -599,7 +605,7 @@ export default function MasterSchedule({ embedded = false, refreshKey = 0, sessi
           eventDragStart={(info) => void onDragStart(info)}
           eventDragStop={onDragStop}
           eventDrop={onDrop}
-          eventContent={(info) => (info.event.extendedProps.ghost ? <span className="sk-fill w-full h-full min-h-[56px]" /> : <EventBody session={info.event.extendedProps.session} isAdmin={isAdmin} menu={cardMenu} view={maxed ? 'max' : mode} />)}
+          eventContent={(info) => (info.event.extendedProps.ghost ? <span className="sk-fill w-full h-full min-h-[56px]" /> : <EventBody session={info.event.extendedProps.session} phase={info.event.extendedProps.phase} isAdmin={isAdmin} menu={cardMenu} view={maxed ? 'max' : mode} />)}
         />
         </div>
         </div>
@@ -700,6 +706,9 @@ function eventTooltip(session, didNotAttend = false) {
 
 /** Red outline for a pinned session that has an applicant who did not attend (`sessionDidNotAttend`). */
 const DID_NOT_ATTEND_RED = '#ef4444';
+/** The colours of a live card by activity: green Orientation/Tasting, gold Training. Completed, cancelled and did not attend keep their status colour. */
+const ORIENTATION_CARD = '[--c1:#5f8058]! [--c2:rgba(19,52,27,.74)]! [--seat:radial-gradient(circle,#3f8a47_0%,#2c6b34_100%)]! [--seat-line:rgba(145,255,71,.45)]! [--ring:#91ff47]!';
+const TRAINING_CARD = '[--c1:#aa934d]! [--c2:rgba(114,114,68,.74)]! [--seat:radial-gradient(circle,#a08430_0%,#7c6621_100%)]! [--seat-line:rgba(255,226,140,.55)]! [--ring:#ffe28c]!';
 
 const initialsOf = (name) => String(name ?? '').trim().split(/\s+/).map((part) => part[0]).slice(0, 2).join('').toUpperCase();
 
@@ -727,10 +736,18 @@ function When({ session }) {
   return <span className="ms-card-when"><b>{cardDay(session.start_at, { month: 'short', day: 'numeric' })}/{cardDay(session.start_at, { weekday: 'short' })} -</b> {cardTime(session.start_at)}{session.end_at ? ` - ${cardTime(session.end_at)}` : ''}</span>;
 }
 
+/** Upper right of a card: a turning green ring while the session runs, a yellow dot while it waits for its log. */
+function Moment({ phase, pending, small = false, className = '' }) {
+  if (phase === 'ongoing') return <span role="img" aria-label="In session now" title="In session now" className={`flex-none w-[15px] h-[15px] rounded-full animate-[spin_1.4s_linear_infinite] motion-reduce:animate-none [background:conic-gradient(#4fdc4a_0_62%,#f2ffe9_84%,#4fdc4a_100%)] [mask:radial-gradient(farthest-side,transparent_calc(100%_-_3px),#000_calc(100%_-_2.5px))] ${className}`} />;
+  if (phase === 'needs_log') return <span role="img" aria-label="Needs log" title="The session has ended: log the attendance" className={`flex-none w-[11px] h-[11px] m-[2px] rounded-full bg-[#d9ea3d] shadow-[0_0_6px_rgba(217,234,61,.55)] ${className}`} />;
+  if (pending && small) return <span role="img" aria-label="Pending" title="Pending: waits for Admin" className={`flex-none grid place-items-center w-[15px] h-[15px] text-[12px] text-[#ffd066] ${className}`}><FaClock aria-hidden="true" /></span>;
+  return pending ? <span className={`flex-none text-[11px] font-[600] text-[#ffd066] ${className}`}>Pending</span> : null;
+}
+
 /** The pinned session card: a gradient in the colour of its status (red also while an applicant did not
  * attend), a light bar on the left, then the activity, the day and time, and one circle per seat with the
  * applicant's initials. The colours are in tailwind.css (.ms-event.is-…). */
-function EventBody({ session, isAdmin, menu, view = 'week' }) {
+function EventBody({ session, phase = null, isAdmin, menu, view = 'week' }) {
   const taken = session.participant_count ?? 0;
   const capacity = session.max_capacity ?? 5;
   const [menuOpen, setMenuOpen] = useState(false);
@@ -738,6 +755,7 @@ function EventBody({ session, isAdmin, menu, view = 'week' }) {
   const label = activityLabel(session.activity_type);
   const brand = session.brand?.name || (session.activity_type === 'orientation' ? 'Any brand' : 'No brand');
   const handler = session.handler?.full_name || 'No handler';
+  const pending = session.status === 'pending';
   const struck = session.status === 'cancelled' ? 'line-through decoration-[1.5px]' : '';
 
   // Month view, maximized: every week fits the screen, so a card is two short lines with its applicants beside them.
@@ -745,16 +763,17 @@ function EventBody({ session, isAdmin, menu, view = 'week' }) {
     return (
       <div className="ms-event-body ms-chip w-full! box-border flex-row! items-center! justify-between! gap-[8px]! p-[3px_9px]! leading-[1.25]!">
         <span className="min-w-0 flex-1 flex flex-col">
-          <strong className={`block truncate text-[12.5px]! text-white! ${struck}`}>{label}</strong>
+          <span className="flex items-center gap-[7px] min-w-0"><strong className={`block truncate text-[12.5px]! text-white! ${struck}`}>{label}</strong><Moment small phase={phase} pending={pending} /></span>
           <span className="truncate text-[11px] text-white tabular-nums">{cardTime(session.start_at)}{session.end_at ? ` - ${cardTime(session.end_at)}` : ''}</span>
         </span>
-        <span className="flex-none max-[1500px]:[&_.ms-seats_i+i]:-ml-[8px]! [&_.ms-seats]:gap-[3px]! [&_.ms-seats_i]:w-[20px]! [&_.ms-seats_i]:h-[20px]! [&_.ms-seats_i]:text-[8.5px]!"><Seats session={session} taken={taken} capacity={capacity} /></span>
+        <span className={`flex-none ${phase || pending ? '[&_.ms-seats_i+i]:-ml-[9px]!' : ''} max-[1500px]:[&_.ms-seats_i+i]:-ml-[8px]! [&_.ms-seats]:gap-[3px]! [&_.ms-seats_i]:w-[20px]! [&_.ms-seats_i]:h-[20px]! [&_.ms-seats_i]:text-[8.5px]!`}><Seats session={session} taken={taken} capacity={capacity} /></span>
       </div>
     );
   }
   if (view === 'month') {
     return (
-      <div className={`ms-event-body ms-chip ${capacity === 1 ? 'is-single' : ''}`}>
+      <div className={`ms-event-body ms-chip relative w-full box-border ${capacity === 1 ? 'is-single' : ''}`}>
+        <Moment phase={phase} pending={pending} className="absolute top-[8px] right-[8px]" />
         <span className="ms-card-head"><strong className={struck}>{label}</strong><When session={session} /></span>
         <Seats session={session} taken={taken} capacity={capacity} />
       </div>
@@ -763,11 +782,12 @@ function EventBody({ session, isAdmin, menu, view = 'week' }) {
   return (
     <div className="ms-event-body ms-card">
       <div className="ms-card-in">
-        <span className="ms-card-title"><strong className={struck}>{label.split('/').map((part, index) => <Fragment key={part}>{index > 0 && <>/<wbr /></>}{part}</Fragment>)}</strong>{isAdmin && session.merge_suggested && <em className="ms-merge-badge">Merge</em>}</span>
+        <span className={`ms-card-title ${phase || pending ? `${pending && !phase && view === 'day' ? 'pr-[84px]!' : 'pr-[52px]!'} [@container_(max-width:130px)]:pr-[22px]!` : ''}`}><strong className={struck}>{label.split('/').map((part, index) => <Fragment key={part}>{index > 0 && <>/<wbr /></>}{part}</Fragment>)}</strong>{isAdmin && session.merge_suggested && <em className="ms-merge-badge">Merge</em>}</span>
         <When session={session} />
         {view === 'day' && <span className="ms-event-meta">{brand} · {handler}{session.venue ? ` · ${session.venue}` : ''}</span>}
         <Seats session={session} taken={taken} capacity={capacity} />
       </div>
+      <Moment small={view === 'week'} phase={phase} pending={pending} className={`absolute top-[8px] [@container_(max-width:130px)]:top-auto [@container_(max-width:130px)]:bottom-[8px] [@container_(max-width:130px)]:right-[7px] ${items.length ? 'right-[33px]' : 'right-[9px]'}`} />
       {items.length > 0 && (
         <button type="button" className="ms-card-menu-button" aria-label="Session actions" aria-haspopup="menu" aria-expanded={menuOpen} onClick={(event) => { event.stopPropagation(); setMenuOpen((open) => !open); }} onMouseDown={(event) => event.stopPropagation()}><i /><i /><i /></button>
       )}

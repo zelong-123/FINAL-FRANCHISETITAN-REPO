@@ -15,6 +15,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import SectionTabs from '../components/redesign/SectionTabs';
 import { api, firstValidationMessage } from '../lib/api';
+import { ACTIVITY_COLORS } from '../lib/scheduleSessions';
 import useRemote from '../lib/useRemote';
 import useLiveRefresh from '../lib/useLiveRefresh';
 import { useAuth } from '../context/AuthContext';
@@ -24,7 +25,7 @@ import { SESSIONS } from '../lib/skeletonSamples';
 import { Button, MetricCard, Pager, usePaged, PANEL_STICKY, usePanelInView } from '../components/redesign/ui';
 import { FaBan, FaCalendarDay, FaCalendarCheck, FaClipboardList, FaClock, FaHourglassHalf, FaRightLeft, FaTriangleExclamation } from 'react-icons/fa6';
 
-const TYPE_COLOR = { orientation: '#818cf8', training: '#f472b6' };
+const TYPE_COLOR = ACTIVITY_COLORS;
 /** Status as coloured text, no background. */
 const STATUS_STYLE = {
   Scheduled: 'text-text-secondary', 'In session': 'text-[#38bdf8]',
@@ -139,13 +140,12 @@ export default function SessionsBoard() {
     { key: 'requests', icon: FaRightLeft, label: 'Schedule requests', count: c.requests ?? 0, hint: 'Applicants who asked for another schedule: Sales reviews first, then Admin approves', color: '#a855f7' },
     ...(c.not_approved ? [{ key: 'Not approved', icon: FaBan, label: 'Not approved', count: c.not_approved, hint: 'Returned by Admin: Sales sets another schedule', color: '#ef4444' }] : []),
   ] : [];
-  const dot = showDone ? 0 : sessions.flatMap((s) => s.people).filter((p) => p.news || ['Needs log', 'Log overdue'].includes(p.live_status) || (role === 'sales' && (asksToMove(p) || p.live_status === 'Not approved')) || (role === 'admin' && toApprove(p))).length;
   const after = (m) => { setToast(m); reload({ silent: true }); if (showDone) done.reload?.({ silent: true }); };
 
   return (
     <div className="page-container w-full max-w-[1680px] mx-auto box-border px-[14px] min-[861px]:pl-[34px] min-[861px]:pr-[20px] pt-[12px] pb-[24px] flex flex-col gap-[18px]">
       {toast && <div role="status" className="fixed bottom-5 right-5 z-50 px-4 py-3 rounded-[8px] bg-[#16a34a] text-white text-[14px] font-semibold shadow-xl">{toast}</div>}
-      <SectionTabs set="activities" extra={{ Pipeline: dot }} />
+      <SectionTabs set="activities" />
 
       <SkeletonShape when={first} label="Loading activities" className="flex flex-col gap-[18px]">
       <section aria-label="Session summary" className="flex flex-wrap items-center gap-[8px]">
@@ -223,7 +223,7 @@ export default function SessionsBoard() {
         <span className="inline-flex items-center gap-[6px]"><span className="w-[10px] h-[10px] rounded-full" style={{ background: TYPE_COLOR.orientation }} />Orientation &amp; Tasting · stage 2 · up to 5 · Main Office</span>
         <span className="inline-flex items-center gap-[6px]"><span className="w-[10px] h-[10px] rounded-full" style={{ background: TYPE_COLOR.training }} />Crew training · stage 6 · 1 · same brand</span>
         <b className="text-text ml-2">Statuses</b><span>Awaiting approval → Scheduled (approved by Admin, official) → In session → Needs log → Log overdue (not logged by the end of the next working day) → Waiting for Admin → Verified · or Did Not Attend</span>
-        <span>The assigned Sales user sets, moves and completes a session; Admin approves the schedule and verifies the attendance. Mon–Fri 9–5, no past dates, 1-hour handler gap. Nothing is marked automatically.</span>
+        <span>The assigned Sales user sets, moves and completes a session; Admin approves the schedule and verifies the attendance. Mon–Fri 9–5, at least 1 day ahead, 1-hour handler gap. Nothing is marked automatically.</span>
       </div>
     </div>
   );

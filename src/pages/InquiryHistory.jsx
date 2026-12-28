@@ -1,233 +1,125 @@
+// Marketing · Lead History: what this user entered, endorsed and archived. Three lists, one search and one concept filter.
 import React, { useEffect, useState } from 'react';
-import { useDebounced } from '../components/redesign/ui';
+import { FaMagnifyingGlass } from 'react-icons/fa6';
+import { Pager, useDebounced } from '../components/redesign/ui';
 import { api } from '../lib/api';
 import useRemote from '../lib/useRemote';
 import { titleCase } from '../lib/format';
-import { EmptyState, Notice } from '../components/ApiUi';
 import { SkeletonShape } from '../components/SkeletonView';
 import { HISTORY } from '../lib/skeletonSamples';
-import { brandColor } from '../lib/brandColors';
-
-// Server stores times in Asia/Manila (APP_TIMEZONE) and returns ISO 8601 UTC ("...Z").
-// Format with the Manila zone explicitly so the display does not depend on the viewer's machine.
-const formatManila = (value) => {
-  if (!value) return '—';
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return String(value);
-  return new Intl.DateTimeFormat('en-US', {
-    timeZone: 'Asia/Manila',
-    year: 'numeric',
-    month: 'short',
-    day: '2-digit',
-    hour: 'numeric',
-    minute: '2-digit',
-    hour12: true,
-  }).format(date);
-};
 
 const PER_PAGE = 10;
-// Row heights are set inline so they always apply.
-const SEARCH_STYLE = { width: 480, padding: 4, '--toolbar-control-h': '36px' };
-const ROW_HEIGHT = { height: 72 };
-const ENDORSE_ROW_HEIGHT = { height: 72 };
-const SECTIONS = [
-  { key: 'input', label: 'Input Leads History' },
-  { key: 'endorsed', label: 'Endorse History' },
-  { key: 'archive', label: 'Archive' },
+// The server stores Manila times: shown in Manila whatever the viewer's machine says.
+const part = (options) => new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Manila', ...options });
+const when = (value) => {
+  const date = new Date(value ?? NaN);
+  if (Number.isNaN(date.getTime())) return '—';
+  return `${part({ month: 'short', day: '2-digit', year: 'numeric' }).format(date)} · ${part({ hour: 'numeric', minute: '2-digit' }).format(date)}`;
+};
+const nameOf = (row) => [row.first_name, row.last_name].filter(Boolean).join(' ').trim() || row.lead_name || '—';
+
+const NAME = ['Name', (row) => <span className="text-text font-[550]">{nameOf(row)}</span>];
+const SOURCE = ['Source', (row) => (row.source ? titleCase(row.source) : '—')];
+const CONCEPT = ['Concept', (row) => row.preferred_brand?.name ?? row.concept ?? '—'];
+const TABS = [
+  {
+    key: 'input', label: 'Input Leads', path: '/inquiries', params: { encoded_by_me: 1 }, empty: 'No leads entered yet.',
+    columns: [NAME, ['Encoded by', (row) => (
+      <span className="grid gap-[3px]">
+        <span className="text-text">{row.encoded_by?.full_name || 'System'}</span>
+        {row.encoded_by?.user_code && <span className="font-mono text-[12px] text-muted">{row.encoded_by.user_code}</span>}
+      </span>
+    )], SOURCE, CONCEPT, ['Date & time entered', (row) => when(row.created_at)]],
+  },
+  {
+    key: 'endorsed', label: 'Endorse History', path: '/inquiries/endorsement-history', params: {}, empty: 'No leads endorsed yet.',
+    columns: [NAME, SOURCE, CONCEPT, ['Date & time endorsed', (row) => when(row.endorsed_at)]],
+  },
+  {
+    key: 'archive', label: 'Archive', path: '/inquiries', params: { archived: 1 }, empty: 'No archived leads.',
+    columns: [NAME, SOURCE, CONCEPT, ['Date & time archived', (row) => when(row.archived_at)]],
+  },
 ];
 
-function BrandCell({ name }) {
-  if (!name) return '—';
-  return <span className="[.data-panel_.table-wrap_table_tbody_tr.inquiry-row_td:nth-child(3)_&]:text-[0.725rem]! [.data-panel_.table-wrap_table_tbody_tr.inquiry-row_td:nth-child(3)_&]:font-[350]! font-[600]" style={{ color: brandColor(name) }}>{name}</span>;
+/** One list, page by page from the server. A new search or concept starts it on its first page. */
+function useLeads({ path, params }, search, brand) {
+  const filter = `${search}|${brand}`;
+  const [at, setAt] = useState({ filter, page: 1 });
+  const page = at.filter === filter ? at.page : 1;
+  const list = useRemote(async () => {
+    const result = await api.get(path, { ...params, page, per_page: PER_PAGE, search, brand_id: brand || undefined });
+    return { rows: result.data || [], meta: result.meta };
+  }, [page, search, brand]);
+  return { ...list, page, total: Number(list.data?.meta?.total ?? 0), pages: Number(list.data?.meta?.last_page || 1), setPage: (next) => setAt({ filter, page: next }) };
 }
 
-const leadName = (row) => [row.first_name, row.last_name].filter(Boolean).join(' ').trim() || row.lead_name || '—';
-
 export default function InquiryHistory() {
-  const [section, setSection] = useState('input');
-  const [searchText, setSearchText] = useState('');
-  const search = useDebounced(searchText.trim());
-  // A new search starts every list on its first page.
-  useEffect(() => { setPage(1); setEndorsedPage(1); setArchivePage(1); }, [search]);
-  const [page, setPage] = useState(1);
-  const [endorsedPage, setEndorsedPage] = useState(1);
-
-  // Input leads: filtered on the server to leads this user entered, with real pagination.
-  const inputs = useRemote(async () => {
-    const result = await api.get('/inquiries', { page, per_page: PER_PAGE, search, encoded_by_me: 1 });
-    return { rows: result.data || [], meta: result.meta };
-  }, [page, search]);
-
-  // Endorsed history: one row per endorsement, Marketing users only (server-side).
-  const endorsed = useRemote(async () => {
-    const result = await api.get('/inquiries/endorsement-history', { page: endorsedPage, per_page: PER_PAGE, search });
-    return { rows: result.data || [], meta: result.meta };
-  }, [endorsedPage, search]);
-  const endorsedLast = Number(endorsed.data?.meta?.last_page || 1);
-
-  // Archive: the same server-filtered visibility as the pipeline (scopeVisibleTo applies).
-  const [archivePage, setArchivePage] = useState(1);
-  const archive = useRemote(async () => {
-    if (section !== 'archive') return { rows: [] };
-    const result = await api.get('/inquiries', { page: archivePage, per_page: PER_PAGE, archived: 1, search });
-    return { rows: result.data || [], meta: result.meta };
-  }, [section, search, archivePage]);
-  const archiveLast = Number(archive.data?.meta?.last_page || 1);
-
-  const inputMeta = inputs.data?.meta;
-  const lastPage = Number(inputMeta?.last_page || 1);
-  // Each list loads in the shape of its own table.
-  const [inputsRows, endorsedRows, archiveRows] = [inputs, endorsed, archive].map((list) => (list.loading ? HISTORY : list.data?.rows ?? []));
+  const [tab, setTab] = useState('input');
+  const [text, setText] = useState('');
+  const search = useDebounced(text.trim());
+  const [brand, setBrand] = useState('');
+  const [brands, setBrands] = useState([]);
+  useEffect(() => { api.get('/brands').then((r) => setBrands(Array.isArray(r.data) ? r.data : [])).catch(() => {}); }, []);
+  // All three are read, so every tab shows its number.
+  const lists = { input: useLeads(TABS[0], search, brand), endorsed: useLeads(TABS[1], search, brand), archive: useLeads(TABS[2], search, brand) };
+  const view = TABS.find((t) => t.key === tab);
+  const list = lists[tab];
+  const rows = list.loading ? HISTORY : list.data?.rows ?? [];
+  const filtered = Boolean(search || brand);
+  const control = 'h-[42px] rounded-full border border-line-strong bg-surface-subtle text-text text-[13.5px]';
 
   return (
-    <div className="page-container w-full m-[0_auto] p-[clamp(10px,_1.2vw,_16px)] max-[861px]:later:p-[22px_17px_30px] [--sr-accent:var(--accent,_#2f7de1)] [--sr-accent-soft:rgba(47,_125,_225,_0.18)] [--sr-text:var(--text,_#f4f4f5)] [--sr-muted:var(--text-muted,_#a1a1aa)] [--sr-border:var(--border,_#2e2e33)] [--sr-border-strong:var(--border-strong,_#3f3f46)] [--sr-surface-hover:var(--surface-hover,_rgba(255,_255,_255,_0.04))] [--sr-danger:var(--danger-text,_#f87171)] [--sr-success:var(--success-text,_#4ade80)] [--sr-todo:#3a3a40] inquiries-page later-2:[&.page-container]:flex! [&.page-container]:flex-col! [&.page-container]:justify-start! [&.page-container]:gap-3! [&.page-container]:pt-[14px]! [&_.eyebrow]:hidden! later-3:[&>:empty]:hidden! [&_.toolbar]:m-0! [&_.toolbar]:p-[10px_12px] [&_.toolbar]:items-center [&_.data-panel]:m-0! [&.page-container_.toolbar]:[--toolbar-control-h:48px] [&.page-container_.toolbar]:flex! [&.page-container_.toolbar]:items-center! [&.page-container_.toolbar]:gap-[10px] [&.page-container_.toolbar>input]:min-w-0 [&.page-container_.toolbar>input]:flex-[1_1_auto] [&.page-container_.toolbar>input]:h-[var(--toolbar-control-h)]! [&.page-container_.toolbar>input]:min-h-[var(--toolbar-control-h)]! [&.page-container_.toolbar>input]:[box-sizing:border-box] [&.page-container_.toolbar_select]:h-[var(--toolbar-control-h)]! [&.page-container_.toolbar_select]:min-h-[var(--toolbar-control-h)]! [&.page-container_.toolbar_select]:[box-sizing:border-box] [&.page-container_.toolbar_button.tab]:h-[var(--toolbar-control-h)]! [&.page-container_.toolbar_button.tab]:min-h-[var(--toolbar-control-h)]! [&.page-container_.toolbar_button.tab]:[box-sizing:border-box] [&.page-container_.toolbar_button.tab]:inline-flex! [&.page-container_.toolbar_button.tab]:items-center [&.page-container_.toolbar_button.tab]:justify-center [&.page-container_.toolbar_button.tab]:gap-2 [&.page-container_.toolbar_button.tab]:flex-none [&.page-container_.toolbar_button.tab]:p-[0_20px]! [&.page-container_.toolbar_button.tab]:border! [&.page-container_.toolbar_button.tab]:border-[#1f2842]! [&.page-container_.toolbar_button.tab]:rounded-[12px]! [&.page-container_.toolbar_button.tab]:[background-color:#161d30]! [&.page-container_.toolbar_button.tab]:text-[#fff]! [&.page-container_.toolbar_button.tab]:text-[1rem]! [&.page-container_.toolbar_button.tab]:font-[600]! [&.page-container_.toolbar_button.tab]:whitespace-nowrap [&.page-container_.toolbar_button.tab]:cursor-pointer [&.page-container_.toolbar_button.tab]:[transition:background-color_0.2s_ease,_border-color_0.2s_ease,_color_0.2s_ease] [&.page-container_.toolbar_button.tab_svg]:m-0 [&.page-container_.toolbar_button.tab_svg]:text-[1rem] [&.page-container_.toolbar_button.tab:hover]:[background-color:rgba(123,_136,_255,_0.14)]! [&.page-container_.toolbar_button.tab:hover]:border-[rgba(123,_136,_255,_0.5)]! later:[&.page-container_.toolbar_button.tab.active]:[background-color:rgba(123,_136,_255,_0.22)]! later:[&.page-container_.toolbar_button.tab.active]:border-[#7b88ff]! [&.page-container_.toolbar_button.tab:focus-visible]:[outline:2px_solid_#7b88ff] [&.page-container_.toolbar_button.tab:focus-visible]:[outline-offset:2px] max-[721px]:[&.page-container_.toolbar]:flex-wrap max-[721px]:later:[&.page-container_.toolbar>input]:flex-[1_1_100%] max-[721px]:later:[&.page-container_.toolbar_button.tab]:flex-[1_1_100%] inquiry-history-page [&>.dashboard-tabpanel]:-mt-[1px] dashboard-page [--dash-radius-cell:6px] [--dash-accent:var(--accent,_#7b88ff)] [&_.dashboard-greeting]:m-[0_0_14px] [&_.dashboard-greeting]:text-[clamp(22px,_2.1vw,_28px)] [&_.dashboard-greeting]:font-[800] [&_.dashboard-greeting]:tracking-[-0.03em] [&_.dashboard-greeting]:leading-[1.15] [&_.dashboard-greeting]:text-text [&_.metric-card]:min-h-0 [&_.metric-card]:h-auto [&_.metric-card]:p-[10px_14px] [&_.metric-card]:gap-[6px] [&_.metric-card]:rounded-[16px] [&_.metric-top]:gap-2 [&_.metric-top]:text-[10px] [&_.metric-card_strong]:block later:[&_.metric-card_strong]:text-[clamp(20px,_1.9vw,_26px)] [&_.metric-card_strong]:leading-[1.05] [&_.metric-card_strong]:tracking-[-0.04em] [&_.metric-caption]:mt-[3px] [&_.metric-caption]:text-[9px] [&_.metric-caption]:leading-[1.3] [&_.row-actions]:flex [&_.row-actions]:items-center [&_.row-actions]:justify-between later:[&_.row-actions]:gap-4 [&_.row-actions]:flex-nowrap [&_.icon-button]:inline-grid [&_.icon-button]:place-items-center [&_.icon-button]:w-[36px] [&_.icon-button]:h-[36px] [&_.icon-button]:p-0 [&_.icon-button]:border later:[&_.icon-button]:border-transparent [&_.icon-button]:rounded-[var(--dash-radius-cell)] [&_.icon-button]:cursor-pointer [&_.icon-button]:[transition:background-color_0.2s_ease,_box-shadow_0.2s_ease,_color_0.2s_ease,_border-color_0.2s_ease] [&_.icon-button_svg]:m-0 [&_.icon-button:focus-visible]:[outline:2px_solid_var(--dash-accent)] [&_.icon-button:focus-visible]:[outline-offset:2px] [&_.icon-button:disabled]:cursor-not-allowed [&_.icon-button:disabled]:opacity-[0.5] [&_.archive-button]:[background:rgba(59,_130,_246,_0.16)] [&_.archive-button]:border-[rgba(59,_130,_246,_0.4)] [&_.archive-button]:text-[#60a5fa] [&_.archive-button:hover:not(:disabled)]:[background:rgba(59,_130,_246,_0.3)] [&_.archive-button:hover:not(:disabled)]:border-[rgba(96,_165,_250,_0.7)] [&_.archive-button:hover:not(:disabled)]:[box-shadow:0_0_12px_rgba(59,_130,_246,_0.4)] [&_.archive-button:hover:not(:disabled)]:text-[#93c5fd] [&_.restore-button]:[background:rgba(16,_185,_129,_0.16)] [&_.restore-button]:border-[rgba(16,_185,_129,_0.4)] [&_.restore-button]:text-[#34d399] [&_.restore-button:hover:not(:disabled)]:[background:rgba(16,_185,_129,_0.3)] [&_.restore-button:hover:not(:disabled)]:border-[rgba(52,_211,_153,_0.7)] [&_.restore-button:hover:not(:disabled)]:[box-shadow:0_0_12px_rgba(16,_185,_129,_0.4)] [&_.restore-button:hover:not(:disabled)]:text-[#6ee7b7] [&_.delete-button]:[background:rgba(239,_68,_68,_0.16)] [&_.delete-button]:border-[rgba(239,_68,_68,_0.4)] [&_.delete-button]:text-[#f87171] [&_.delete-button:hover:not(:disabled)]:[background:rgba(239,_68,_68,_0.3)] [&_.delete-button:hover:not(:disabled)]:border-[rgba(248,_113,_113,_0.7)] [&_.delete-button:hover:not(:disabled)]:[box-shadow:0_0_12px_rgba(239,_68,_68,_0.45)] [&_.delete-button:hover:not(:disabled)]:text-[#fca5a5] [&_.delete-button:disabled]:opacity-[0.35] [&_.delete-button:disabled]:cursor-not-allowed [&_.delete-button:disabled]:pointer-events-none [&_.delete-button.is-disabled]:opacity-[0.35] [&_.delete-button.is-disabled]:cursor-not-allowed [&_.delete-button.is-disabled]:pointer-events-none [&_.action-btn]:inline-flex [&_.action-btn]:items-center [&_.action-btn]:gap-[6px] [&_.action-btn]:p-[6px_12px] [&_.action-btn]:text-[12.5px] [&_.action-btn]:font-[650] [&_.action-btn]:border [&_.action-btn]:border-transparent [&_.action-btn]:rounded-[var(--dash-radius-cell)] [&_.action-btn]:cursor-pointer [&_.action-btn]:[transition:background-color_0.15s_ease,_color_0.15s_ease] [&_.action-btn.is-archive]:[background:rgba(59,_130,_246,_0.14)] [&_.action-btn.is-archive]:border-[rgba(59,_130,_246,_0.4)] [&_.action-btn.is-archive]:text-[#60a5fa] [&_.action-btn.is-archive:hover:not(:disabled)]:[background:rgba(59,_130,_246,_0.26)] [&_.action-btn.is-archive:hover:not(:disabled)]:text-[#93c5fd] [&_.action-btn.is-restore]:[background:rgba(16,_185,_129,_0.12)] [&_.action-btn.is-restore]:border-[rgba(16,_185,_129,_0.35)] [&_.action-btn.is-restore]:text-[#34d399] [&_.action-btn.is-restore:hover:not(:disabled)]:[background:rgba(16,_185,_129,_0.22)] [&_.action-btn.is-restore:hover:not(:disabled)]:text-[#6ee7b7] [&_.action-btn.is-delete]:[background:rgba(239,_68,_68,_0.12)] [&_.action-btn.is-delete]:border-[rgba(239,_68,_68,_0.35)] [&_.action-btn.is-delete]:text-[#f87171] [&_.action-btn.is-delete:hover:not(:disabled)]:[background:rgba(239,_68,_68,_0.22)] [&_.action-btn.is-delete:hover:not(:disabled)]:text-[#fca5a5] motion-reduce:[&_*]:[transition:none]! [&_.panel-title]:flex-wrap [&_.chart-surface]:p-[14px_12px_2px] [&_.chart-caption]:m-0 [&_.chart-caption]:p-[4px_14px_15px] [&_.chart-caption]:text-[8.5px] [&_.chart-caption]:leading-[1.5] [&_.chart-legend-item]:inline-flex [&_.chart-legend-item]:items-center [&_.chart-legend-item]:gap-[7px] [&_.chart-legend-item]:text-muted [&_.chart-legend-item]:text-[8.5px] [&_.chart-legend-item]:font-[680] later:[&_.legend-swatch]:inline-block [&_.legend-swatch]:w-[15px] [&_.legend-swatch]:h-[8px] [&_.legend-swatch]:rounded-[4px] later:[&_.legend-line]:h-[3px] later:[&_.legend-line]:rounded-[999px] [&_.legend-line]:[background:#32c997] [&_.dashboard-tab-indicator]:absolute [&_.dashboard-tab-indicator]:top-0 [&_.dashboard-tab-indicator]:-bottom-[1px] [&_.dashboard-tab-indicator]:left-0 [&_.dashboard-tab-indicator]:z-0 [&_.dashboard-tab-indicator]:[box-sizing:border-box] [&_.dashboard-tab-indicator]:[background:var(--panel)] [&_.dashboard-tab-indicator]:border [&_.dashboard-tab-indicator]:border-[color:var(--border-strong,_var(--border))] [&_.dashboard-tab-indicator]:border-b-0 [&_.dashboard-tab-indicator]:rounded-[10px_14px_0_0] [&_.dashboard-tab-indicator]:pointer-events-none [&_.dashboard-tab-indicator]:[will-change:transform,_width] [&_.dashboard-tab-indicator.is-ready]:[transition:transform_340ms_cubic-bezier(0.22,_0.8,_0.3,_1),_width_340ms_cubic-bezier(0.22,_0.8,_0.3,_1)] [&_.dashboard-tab-indicator::before]:[content:''] [&_.dashboard-tab-indicator::before]:absolute [&_.dashboard-tab-indicator::before]:bottom-0 [&_.dashboard-tab-indicator::before]:w-[12px] [&_.dashboard-tab-indicator::before]:h-[12px] [&_.dashboard-tab-indicator::before]:pointer-events-none [&_.dashboard-tab-indicator::after]:[content:''] [&_.dashboard-tab-indicator::after]:absolute [&_.dashboard-tab-indicator::after]:bottom-0 [&_.dashboard-tab-indicator::after]:w-[12px] [&_.dashboard-tab-indicator::after]:h-[12px] [&_.dashboard-tab-indicator::after]:pointer-events-none [&_.dashboard-tab-indicator::before]:-left-[12px] [&_.dashboard-tab-indicator::before]:[background:radial-gradient(_circle_at_0_0,_transparent_11px,_var(--border-strong,_var(--border))_11px,_var(--border-strong,_var(--border))_12px,_var(--panel)_12px_)] [&_.dashboard-tab-indicator::after]:-right-[12px] [&_.dashboard-tab-indicator::after]:[background:radial-gradient(_circle_at_100%_0,_transparent_11px,_var(--border-strong,_var(--border))_11px,_var(--border-strong,_var(--border))_12px,_var(--panel)_12px_)] motion-reduce:[&_.dashboard-tab-indicator.is-ready]:[transition:none]!">
-      {/* Header row: section tabs on the left, search on the right. */}
-      <div className="history-header flex items-end justify-between flex-wrap gap-3 mb-[14px]">
-      {/* Search: the same look as the Inquiries page (one request after typing stops). */}
-      <label className="order-last ml-auto flex-[0_1_520px] min-w-[260px] flex items-center gap-2 min-h-[40px] px-3 border border-input-line rounded-[10px] bg-input-bg text-muted text-[13px]">Search
-        <input
-          value={searchText}
-          onChange={(event) => setSearchText(event.target.value)}
-          placeholder="Name, lead ID, source, concept, or encoder"
-          aria-label="Search history"
-          className="flex-1 min-w-0 border-0 bg-transparent text-text text-[14px] outline-none"
-        />
-      </label>
+    <div className="page-container w-full max-w-[1680px] mx-auto box-border px-[14px] min-[861px]:pl-[34px] min-[861px]:pr-[20px] pt-[24px] pb-[24px] flex flex-col gap-[22px]">
+      <header className="grid gap-[7px]">
+        <h1 className="m-0 text-text text-[26px] font-[700] leading-tight tracking-[-.01em]">Lead History</h1>
+        <p className="m-0 text-text-secondary text-[14px]">Audit trail of entered, endorsed, and archived franchise leads.</p>
+      </header>
 
-        <div className="dashboard-tabs [.dashboard-page_&]:relative [.dashboard-page_&]:z-2 [.dashboard-page_&]:flex [.dashboard-page_&]:items-end [.dashboard-page_&]:flex-nowrap [.dashboard-page_&]:gap-3 [.dashboard-page_&]:p-0 [.dashboard-page_&]:min-w-0 [.dashboard-page_&]:max-w-full [.dashboard-page_&]:[clip-path:inset(-24px_-24px_-2px_0)] max-[681px]:later:[.dashboard-page_&]:gap-[10px] [.inquiry-history-page>&.dashboard-tabs]:mb-0! [.inquiry-history-page>&.dashboard-tabs]:self-start" role="tablist" aria-label="History sections">
-          {SECTIONS.map((tab) => (
-            <button
-              key={tab.key}
-              type="button"
-              role="tab"
-              aria-selected={section === tab.key}
-              className={`[.dashboard-page_&]:relative [.dashboard-page_&]:z-1 [.dashboard-page_&]:[box-sizing:border-box] [.dashboard-page_&]:min-h-[46px] [.dashboard-page_&]:p-[0_20px] [.dashboard-page_&]:border [.dashboard-page_&]:border-transparent [.dashboard-page_&]:border-b-0 [.dashboard-page_&]:rounded-[12px_12px_0_0] [.dashboard-page_&]:text-muted [.dashboard-page_&]:[background:color-mix(in_srgb,_var(--panel)_55%,_transparent)] [.dashboard-page_&]:text-[10px] [.dashboard-page_&]:font-[700] [.dashboard-page_&]:tracking-[0.08em] [.dashboard-page_&]:uppercase [.dashboard-page_&]:whitespace-nowrap [.dashboard-page_&]:cursor-pointer [.dashboard-page_&]:opacity-[0.85] [.dashboard-page_&]:[transition:color_0.2s_ease,_opacity_0.2s_ease] [.dashboard-page_&:hover:not(.is-active)]:text-text [.dashboard-page_&:hover:not(.is-active)]:opacity-[1] [.dashboard-page_&:focus-visible]:[outline:2px_solid_var(--accent)] [.dashboard-page_&:focus-visible]:[outline-offset:-3px] [.dashboard-page_&.is-active]:text-text [.dashboard-page_&.is-active]:opacity-[1] [.dashboard-page_.dashboard-tabs:not(:has(.dashboard-tab-indicator))_&.is-active]:[background:var(--panel)] [.dashboard-page_.dashboard-tabs:not(:has(.dashboard-tab-indicator))_&.is-active]:border-[color:var(--border-strong,_var(--border))] [.dashboard-page_.dashboard-tabs:not(:has(.dashboard-tab-indicator))_&.is-active]:-mb-[1px] [.dashboard-page_.dashboard-tabs:not(:has(.dashboard-tab-indicator))_&.is-active]:min-h-[47px] later:[.dashboard-page_.dashboard-tabs:has(.dashboard-tab-indicator)_&.is-active]:[background:transparent] later:[.dashboard-page_.dashboard-tabs:has(.dashboard-tab-indicator)_&.is-active]:border-transparent max-[681px]:later:[.dashboard-page_&]:p-[0_12px] max-[681px]:later:[.dashboard-page_&]:text-[9px] ${section === tab.key ? ' is-active' : ''}`}
-              onClick={() => { setPage(1); setEndorsedPage(1); setSection(tab.key); }}
-            >
-              {tab.label}
+      <div className="flex flex-wrap items-center gap-[12px]">
+        <div role="tablist" aria-label="Lead history" className="flex flex-wrap gap-[4px] p-[4px] rounded-[24px] border border-line-strong bg-surface-subtle">
+          {TABS.map((t) => (
+            <button key={t.key} type="button" role="tab" aria-selected={tab === t.key} onClick={() => setTab(t.key)}
+              className={`h-[34px] px-[16px] rounded-full border-0 text-[13.5px] font-[600] whitespace-nowrap cursor-pointer transition-colors ${tab === t.key ? 'bg-primary text-white' : 'bg-transparent text-text-secondary hover:text-text'}`}>
+              {t.label}{lists[t.key].data ? ` (${lists[t.key].total})` : ''}
             </button>
           ))}
         </div>
+        <div className="ml-auto max-[760px]:ml-0 max-[760px]:w-full flex items-center gap-[10px] min-w-0">
+          <label className="relative flex-1 min-w-0 min-[761px]:w-[340px]">
+            <FaMagnifyingGlass aria-hidden="true" className="absolute left-[16px] top-1/2 -translate-y-1/2 text-muted text-[13px]" />
+            <input type="search" value={text} onChange={(event) => setText(event.target.value)} aria-label="Search the history" placeholder="Search name, ID, source, concept…" className={`${control} w-full pl-[42px]! pr-[16px]!`} />
+          </label>
+          <select value={brand} onChange={(event) => setBrand(event.target.value)} aria-label="Filter by concept" className={`${control} flex-none w-auto pl-[16px]! pr-[34px]! font-[600] cursor-pointer`}>
+            <option value="">All concepts</option>
+            {brands.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+          </select>
+        </div>
       </div>
 
-      <div className="dashboard-tabpanel [.dashboard-page_&]:relative [.dashboard-page_&]:z-1 [.dashboard-page_&]:-mt-[1px] [.dashboard-page_&]:p-[18px] [.dashboard-page_&]:border [.dashboard-page_&]:border-[color:var(--border-strong,_var(--border))] [.dashboard-page_&]:rounded-[0_14px_14px_14px] [.dashboard-page_&]:[background:var(--panel)] [.dashboard-page_&]:min-w-0" role="tabpanel">
-      {section === 'archive' ? (
-        <section className="data-panel overflow-hidden mb-[18px] border border-line rounded-[10px] [background:color-mix(in_srgb,_var(--panel)_96%,_transparent)] [box-shadow:var(--shadow-sm)] [transition:border-color_.2s_ease,_box-shadow_.2s_ease] hover:border-line-strong hover:[box-shadow:var(--shadow-md)] [.branch-detail-grid_&]:m-0 [.branch-portal-financial>&]:p-[18px] [.branch-portal-financial>section&]:p-[18px] [.branch-portal-financial_&>h2]:m-[0_0_8px] [.branch-portal-financial_&>h2]:text-text [.branch-portal-financial_&>h2]:text-[14px] [.branch-portal-financial_&>h2]:tracking-[-.02em] [.branch-portal-financial_&>p]:m-[0_0_14px] [.branch-portal-financial_&>p]:text-muted [.branch-portal-financial_&>p]:text-[10px] [.branch-portal-financial_&>p]:leading-[1.65]">
-          <div className="panel-title min-h-[58px] flex items-center justify-between gap-3 p-[14px_18px] border-b border-b-line [&_h2]:m-0 [&_h2]:text-text [&_h2]:text-[11px] [&_h2]:font-[780] [&_h2]:tracking-[-.01em] [&_span]:text-muted later:[&_span]:text-[8px] [&_small]:text-muted [&_small]:text-[8px]">
-            <div className="panel-heading-copy flex flex-col later:gap-1 [&_span]:text-muted later:[&_span]:text-[8px]">
-              <h2>Archive</h2>
-              <span>Archived leads.</span>
-            </div>
-          </div>
-          <SkeletonShape when={archive.loading} label="Loading the list">
-          {archive.error && !archive.loading ? <Notice type="error">{archive.error}</Notice> : !archiveRows.length ? (
-            <EmptyState label="No archived inquiries." detail="Archived leads appear here." />
-          ) : (
-            <>
-              <div className="table-wrap overflow-x-auto [.data-panel_&_table_tbody_tr[data-applicant-id]_td]:[vertical-align:middle]! later:[.data-panel_&_table_tbody_tr[data-applicant-id]_td]:pt-[14px]! later:[.data-panel_&_table_tbody_tr[data-applicant-id]_td]:pb-[14px]! later-2:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(3)]:text-[0.875rem]! later-2:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(3)]:font-[400]! [.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(3)]:leading-[1.35]! later-2:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(3)_small]:text-[0.8125rem]! [.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(3)_small]:font-[500]! later:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(3)_small]:mt-[3px]! later-2:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(4)]:text-[0.875rem]! later-2:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(4)]:font-[400]! later-3:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(5)]:text-[0.8125rem]! later-3:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(5)]:font-[450]! max-[721px]:later:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(1)_strong]:text-[1rem]! max-[721px]:later-4:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(2)]:text-[0.9375rem]! max-[721px]:later-4:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(3)]:text-[0.9375rem]! max-[721px]:later-4:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(4)]:text-[0.9375rem]! max-[721px]:later-2:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(1)_small]:text-[0.8125rem]! max-[721px]:later-2:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(2)_small]:text-[0.8125rem]! [.data-panel_&_table_tbody_tr.ap-row-readable]:cursor-pointer [.data-panel_&_table_tbody_tr.ap-row-readable]:[transition:background_.15s_ease] [.data-panel_&_table_tbody_tr.ap-row-readable:hover]:[background:rgba(123,_136,_255,_.06)] [.data-panel_&_table_tbody_tr.ap-row-readable.is-selected]:[background:rgba(123,_136,_255,_.12)] [.data-panel_&_table_tbody_tr.ap-row-readable_button]:cursor-pointer archive-mode">
-                <table>
-                  <thead><tr><th>Name</th><th>Source</th><th>Concept</th><th>Date and time archived</th></tr></thead>
-                  <tbody>
-                    {archiveRows.map((row) => (
-                      <tr key={row.id} style={ROW_HEIGHT}>
-                        <td><strong className="[.data-panel_.table-wrap_table_tbody_td_&]:block [.data-panel_.table-wrap_table_tbody_td_&]:text-text! [.data-panel_.table-wrap_table_tbody_td_&]:text-[1rem]! [.data-panel_.table-wrap_table_tbody_td_&]:font-[600]! [.data-panel_.table-wrap_table_tbody_td_&]:leading-[1.3]! [.data-panel_.table-wrap_table_tbody_td_&]:tracking-[-.005em] [.data-panel_.table-wrap_table_tbody_td_&]:[overflow-wrap:anywhere] [.table-wrap_table_tbody_td_&]:block [.table-wrap_table_tbody_td_&]:text-text! [.table-wrap_table_tbody_td_&]:text-[1rem]! [.table-wrap_table_tbody_td_&]:font-[600]! [.table-wrap_table_tbody_td_&]:leading-[1.3]! [.table-wrap_table_tbody_td_&]:tracking-[-.005em] [.table-wrap_table_tbody_td_&]:[overflow-wrap:anywhere]">{leadName(row)}</strong></td>
-                        <td>{titleCase(row.source)}</td>
-                        <td><BrandCell name={row.preferred_brand?.name} /></td>
-                        <td>{formatManila(row.archived_at)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-              {(
-                <nav className="inquiry-pagination flex items-center justify-between flex-wrap gap-3 p-[14px_18px] border-t border-t-[#1a2133] [&_.page-count]:text-[0.88rem] [&_.page-count]:text-[#8590a8] [&_.page-nav]:flex [&_.page-nav]:items-center [&_.page-nav]:gap-[6px] [&_.page-nav]:ml-auto [&_button]:h-[36px] later-2:[&_button]:border later-4:[&_button]:border-[#1f2842] later-3:[&_button]:[background:transparent] later-2:[&_button]:text-[#b4bdd4] later:[&_button]:cursor-pointer later-2:[&_button]:[transition:background-color_0.2s_ease,_border-color_0.2s_ease,_color_0.2s_ease] [&_.page-step]:p-[0_14px] [&_.page-step]:rounded-[10px] [&_.page-step:hover:not(:disabled)]:[background:rgba(123,_136,_255,_0.1)] [&_.page-step:hover:not(:disabled)]:border-[rgba(123,_136,_255,_0.35)] [&_.page-step:hover:not(:disabled)]:text-[#e6e9f2] [&_button:disabled]:opacity-[0.4] [&_button:disabled]:cursor-not-allowed later:[&_button:focus-visible]:[outline:2px_solid_#7b88ff] later:[&_button:focus-visible]:[outline-offset:2px] max-[521px]:later:justify-center max-[521px]:later:[&_.page-nav]:ml-0" aria-label="Archive pagination">
-                  <span className="page-count">Page {archivePage} of {archiveLast} · {Number(archive.data?.meta?.total || 0)} records</span>
-                  <div className="page-nav">
-                    <button type="button" className="page-step" onClick={() => setArchivePage(archivePage - 1)} disabled={archivePage <= 1}>Previous</button>
-                    <button type="button" className="page-step" onClick={() => setArchivePage(archivePage + 1)} disabled={archivePage >= archiveLast}>Next</button>
-                  </div>
-                </nav>
-              )}
-            </>
-          )}
-          </SkeletonShape>
-        </section>
-      ) : section === 'input' ? (
-        <section className="data-panel overflow-hidden mb-[18px] border border-line rounded-[10px] [background:color-mix(in_srgb,_var(--panel)_96%,_transparent)] [box-shadow:var(--shadow-sm)] [transition:border-color_.2s_ease,_box-shadow_.2s_ease] hover:border-line-strong hover:[box-shadow:var(--shadow-md)] [.branch-detail-grid_&]:m-0 [.branch-portal-financial>&]:p-[18px] [.branch-portal-financial>section&]:p-[18px] [.branch-portal-financial_&>h2]:m-[0_0_8px] [.branch-portal-financial_&>h2]:text-text [.branch-portal-financial_&>h2]:text-[14px] [.branch-portal-financial_&>h2]:tracking-[-.02em] [.branch-portal-financial_&>p]:m-[0_0_14px] [.branch-portal-financial_&>p]:text-muted [.branch-portal-financial_&>p]:text-[10px] [.branch-portal-financial_&>p]:leading-[1.65]">
-          <SkeletonShape when={inputs.loading} label="Loading the list">
-          {inputs.error && !inputs.loading ? <Notice type="error">{inputs.error}</Notice> : !inputsRows.length ? (
-            <EmptyState label="No input leads yet." detail="Leads you record will appear here." />
-          ) : (
-            <>
-              <div className="table-wrap overflow-x-auto [.data-panel_&_table_tbody_tr[data-applicant-id]_td]:[vertical-align:middle]! later:[.data-panel_&_table_tbody_tr[data-applicant-id]_td]:pt-[14px]! later:[.data-panel_&_table_tbody_tr[data-applicant-id]_td]:pb-[14px]! later-2:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(3)]:text-[0.875rem]! later-2:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(3)]:font-[400]! [.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(3)]:leading-[1.35]! later-2:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(3)_small]:text-[0.8125rem]! [.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(3)_small]:font-[500]! later:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(3)_small]:mt-[3px]! later-2:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(4)]:text-[0.875rem]! later-2:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(4)]:font-[400]! later-3:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(5)]:text-[0.8125rem]! later-3:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(5)]:font-[450]! max-[721px]:later:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(1)_strong]:text-[1rem]! max-[721px]:later-4:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(2)]:text-[0.9375rem]! max-[721px]:later-4:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(3)]:text-[0.9375rem]! max-[721px]:later-4:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(4)]:text-[0.9375rem]! max-[721px]:later-2:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(1)_small]:text-[0.8125rem]! max-[721px]:later-2:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(2)_small]:text-[0.8125rem]! [.data-panel_&_table_tbody_tr.ap-row-readable]:cursor-pointer [.data-panel_&_table_tbody_tr.ap-row-readable]:[transition:background_.15s_ease] [.data-panel_&_table_tbody_tr.ap-row-readable:hover]:[background:rgba(123,_136,_255,_.06)] [.data-panel_&_table_tbody_tr.ap-row-readable.is-selected]:[background:rgba(123,_136,_255,_.12)] [.data-panel_&_table_tbody_tr.ap-row-readable_button]:cursor-pointer">
-                <table>
-                  <thead><tr><th>Name</th><th>Encoded by</th><th>Source</th><th>Concept</th><th>Date and time entered</th></tr></thead>
-                  <tbody>
-                    {inputsRows.map((row) => (
-                      <tr key={row.id}>
-                        <td><strong className="block text-text! text-[0.9375rem]! font-[600]! leading-[1.3]! [overflow-wrap:anywhere]">{leadName(row)}</strong></td>
-                        <td className="[&_strong]:text-[0.875rem] [&_strong]:text-text [&_small]:text-[0.75rem] [&_small]:text-muted [&_small]:whitespace-nowrap">
-                          {/* No signed-in user created it: the system did. */}
-                          <strong>{row.encoded_by?.full_name || 'System'}</strong>
-                          {row.encoded_by?.user_code && <small>{row.encoded_by.user_code}</small>}
-                        </td>
-                        <td>{titleCase(row.source)}</td>
-                        <td><BrandCell name={row.preferred_brand?.name} /></td>
-                        <td>{formatManila(row.created_at)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-              {(
-                <nav className="inquiry-pagination flex items-center justify-between flex-wrap gap-3 p-[14px_18px] border-t border-t-[#1a2133] [&_.page-count]:text-[0.88rem] [&_.page-count]:text-[#8590a8] [&_.page-nav]:flex [&_.page-nav]:items-center [&_.page-nav]:gap-[6px] [&_.page-nav]:ml-auto [&_button]:h-[36px] later-2:[&_button]:border later-4:[&_button]:border-[#1f2842] later-3:[&_button]:[background:transparent] later-2:[&_button]:text-[#b4bdd4] later:[&_button]:cursor-pointer later-2:[&_button]:[transition:background-color_0.2s_ease,_border-color_0.2s_ease,_color_0.2s_ease] [&_.page-step]:p-[0_14px] [&_.page-step]:rounded-[10px] [&_.page-step:hover:not(:disabled)]:[background:rgba(123,_136,_255,_0.1)] [&_.page-step:hover:not(:disabled)]:border-[rgba(123,_136,_255,_0.35)] [&_.page-step:hover:not(:disabled)]:text-[#e6e9f2] [&_button:disabled]:opacity-[0.4] [&_button:disabled]:cursor-not-allowed later:[&_button:focus-visible]:[outline:2px_solid_#7b88ff] later:[&_button:focus-visible]:[outline-offset:2px] max-[521px]:later:justify-center max-[521px]:later:[&_.page-nav]:ml-0" aria-label="Input leads pagination">
-                  <span className="page-count">Page {page} of {lastPage} · {Number(inputMeta?.total || 0)} records</span>
-                  <div className="page-nav">
-                    <button type="button" className="page-step" onClick={() => setPage(page - 1)} disabled={page <= 1}>Previous</button>
-                    <button type="button" className="page-step" onClick={() => setPage(page + 1)} disabled={page >= lastPage}>Next</button>
-                  </div>
-                </nav>
-              )}
-            </>
-          )}
-          </SkeletonShape>
-        </section>
-      ) : (
-        <section className="data-panel overflow-hidden mb-[18px] border border-line rounded-[10px] [background:color-mix(in_srgb,_var(--panel)_96%,_transparent)] [box-shadow:var(--shadow-sm)] [transition:border-color_.2s_ease,_box-shadow_.2s_ease] hover:border-line-strong hover:[box-shadow:var(--shadow-md)] [.branch-detail-grid_&]:m-0 [.branch-portal-financial>&]:p-[18px] [.branch-portal-financial>section&]:p-[18px] [.branch-portal-financial_&>h2]:m-[0_0_8px] [.branch-portal-financial_&>h2]:text-text [.branch-portal-financial_&>h2]:text-[14px] [.branch-portal-financial_&>h2]:tracking-[-.02em] [.branch-portal-financial_&>p]:m-[0_0_14px] [.branch-portal-financial_&>p]:text-muted [.branch-portal-financial_&>p]:text-[10px] [.branch-portal-financial_&>p]:leading-[1.65]">
-          <SkeletonShape when={endorsed.loading} label="Loading the list">
-          {endorsed.error && !endorsed.loading ? <Notice type="error">{endorsed.error}</Notice> : !endorsedRows.length ? (
-            <EmptyState label="No endorsements yet." detail="Each time you endorse a lead to Admin, it is logged here." />
-          ) : (
-            <>
-            <div className="table-wrap overflow-x-auto [.data-panel_&_table_tbody_tr[data-applicant-id]_td]:[vertical-align:middle]! later:[.data-panel_&_table_tbody_tr[data-applicant-id]_td]:pt-[14px]! later:[.data-panel_&_table_tbody_tr[data-applicant-id]_td]:pb-[14px]! later-2:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(3)]:text-[0.875rem]! later-2:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(3)]:font-[400]! [.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(3)]:leading-[1.35]! later-2:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(3)_small]:text-[0.8125rem]! [.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(3)_small]:font-[500]! later:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(3)_small]:mt-[3px]! later-2:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(4)]:text-[0.875rem]! later-2:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(4)]:font-[400]! later-3:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(5)]:text-[0.8125rem]! later-3:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(5)]:font-[450]! max-[721px]:later:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(1)_strong]:text-[1rem]! max-[721px]:later-4:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(2)]:text-[0.9375rem]! max-[721px]:later-4:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(3)]:text-[0.9375rem]! max-[721px]:later-4:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(4)]:text-[0.9375rem]! max-[721px]:later-2:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(1)_small]:text-[0.8125rem]! max-[721px]:later-2:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(2)_small]:text-[0.8125rem]! [.data-panel_&_table_tbody_tr.ap-row-readable]:cursor-pointer [.data-panel_&_table_tbody_tr.ap-row-readable]:[transition:background_.15s_ease] [.data-panel_&_table_tbody_tr.ap-row-readable:hover]:[background:rgba(123,_136,_255,_.06)] [.data-panel_&_table_tbody_tr.ap-row-readable.is-selected]:[background:rgba(123,_136,_255,_.12)] [.data-panel_&_table_tbody_tr.ap-row-readable_button]:cursor-pointer">
-              <table>
-                <thead><tr><th>Name</th><th>Concept</th><th>Date and time endorsed</th></tr></thead>
-                <tbody>
-                  {endorsedRows.map((row) => (
-                    <tr key={row.id} style={ENDORSE_ROW_HEIGHT}>
-                      <td><strong className="block text-text! text-[0.9375rem]! font-[600]! leading-[1.3]! [overflow-wrap:anywhere]">{row.lead_name || '—'}</strong></td>
-                      <td><BrandCell name={row.concept} /></td>
-                      <td>{formatManila(row.endorsed_at)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <nav className="inquiry-pagination flex items-center justify-between flex-wrap gap-3 p-[14px_18px] border-t border-t-[#1a2133] [&_.page-count]:text-[0.88rem] [&_.page-count]:text-[#8590a8] [&_.page-nav]:flex [&_.page-nav]:items-center [&_.page-nav]:gap-[6px] [&_.page-nav]:ml-auto [&_button]:h-[36px] later-2:[&_button]:border later-4:[&_button]:border-[#1f2842] later-3:[&_button]:[background:transparent] later-2:[&_button]:text-[#b4bdd4] later:[&_button]:cursor-pointer later-2:[&_button]:[transition:background-color_0.2s_ease,_border-color_0.2s_ease,_color_0.2s_ease] [&_.page-step]:p-[0_14px] [&_.page-step]:rounded-[10px] [&_.page-step:hover:not(:disabled)]:[background:rgba(123,_136,_255,_0.1)] [&_.page-step:hover:not(:disabled)]:border-[rgba(123,_136,_255,_0.35)] [&_.page-step:hover:not(:disabled)]:text-[#e6e9f2] [&_button:disabled]:opacity-[0.4] [&_button:disabled]:cursor-not-allowed later:[&_button:focus-visible]:[outline:2px_solid_#7b88ff] later:[&_button:focus-visible]:[outline-offset:2px] max-[521px]:later:justify-center max-[521px]:later:[&_.page-nav]:ml-0" aria-label="Endorsed history pagination">
-              <span className="page-count">
-                Page {endorsedPage} of {endorsedLast} · {Number(endorsed.data?.meta?.total || 0)} records
-              </span>
-              <div className="page-nav">
-                <button type="button" className="page-step" onClick={() => setEndorsedPage(endorsedPage - 1)} disabled={endorsedPage <= 1}>Previous</button>
-                <button type="button" className="page-step" onClick={() => setEndorsedPage(endorsedPage + 1)} disabled={endorsedPage >= endorsedLast}>Next</button>
-              </div>
-            </nav>
-            </>
-          )}
-          </SkeletonShape>
-        </section>
-      )}
-      </div>
+      <section role="tabpanel" aria-label={view.label} className="border border-line-strong rounded-[14px] bg-panel overflow-hidden">
+        <SkeletonShape when={list.loading} label="Loading the list">
+          {list.error && !list.loading ? <p role="alert" className="m-0 p-[28px_18px] text-[#f87171] text-[14px]">{list.error}</p>
+            : !rows.length ? <p className="m-0 p-[44px_18px] text-center text-muted text-[14px]">{filtered ? 'No lead matches your search.' : view.empty}</p> : (
+              <>
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-[720px] border-collapse table-fixed">
+                    <thead className="static!">
+                      <tr>{view.columns.map(([title]) => <th key={title} scope="col" className="h-[52px] px-[18px]! text-left! text-text-secondary! text-[12.5px]! font-[650]! uppercase tracking-[.04em]! border-b border-line-strong">{title}</th>)}</tr>
+                    </thead>
+                    <tbody>
+                      {rows.map((row) => (
+                        <tr key={row.id} className="border-b border-line last:border-b-0">
+                          {view.columns.map(([title, cell]) => <td key={title} className="h-[64px] px-[18px]! py-[10px]! align-middle! text-text-secondary! text-[14px]! [overflow-wrap:anywhere]">{cell(row)}</td>)}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <Pager label="leads" paged={{ page: list.page, pages: list.pages, total: list.loading ? rows.length : list.total, perPage: PER_PAGE, setPage: list.setPage }} />
+              </>
+            )}
+        </SkeletonShape>
+      </section>
     </div>
   );
 }

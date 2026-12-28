@@ -36,6 +36,12 @@ export const STATUS_COLORS = {
   merged: '#6b7488',
 };
 
+/** The two activities: green for Orientation/Tasting, gold for Training (the pinned cards and the Pipeline list). */
+export const ACTIVITY_COLORS = { orientation: '#6fae66', training: '#c9ab54' };
+
+/** Attendance is expected within 1 hour after the session; after that the card shows Did Not Attend until it is logged. */
+export const LOG_GRACE_MS = 3600_000;
+
 export const VENUE_OPTIONS = ['Main Office (In-person)'];
 
 /** How Sales agreed on a schedule with the applicant (the API holds the same list). */
@@ -131,8 +137,8 @@ export function isBeforeScheduledDay(startsAt, now = new Date()) {
 
 /**
  * One seated applicant did not attend: the activity is marked No Show, or the session is still
- * pending/confirmed while its start time already passed and that seat was never completed (the
- * same rule the Activities table badge uses). Adjusting that applicant's schedule activity
+ * pending/confirmed, it ended more than 1 hour ago and that seat was never logged. This is what the
+ * card shows; Sales can still log the attendance in Activities. Adjusting that applicant's schedule activity
  * (Set Again / Adjust) or marking the seat attended clears it, because the API rewrites the seat
  * from the activity.
  */
@@ -140,7 +146,16 @@ export function participantDidNotAttend(session, participant, now = Date.now()) 
   if (!participant) return false;
   if (participant.attendance_status === 'no_show') return true;
   if (!['pending', 'confirmed'].includes(session?.status) || !session?.start_at) return false;
-  return participant.attendance_status === 'scheduled' && new Date(session.start_at).getTime() < now;
+  return participant.attendance_status === 'scheduled' && new Date(session.end_at || session.start_at).getTime() + LOG_GRACE_MS < now;
+}
+
+/** Where a session is right now: 'ongoing' while its time runs, 'needs_log' for the hour after it when a seat is not logged yet. */
+export function sessionPhase(session, now = Date.now()) {
+  if (!['pending', 'confirmed'].includes(session?.status) || !session?.start_at || !session?.end_at) return null;
+  const end = new Date(session.end_at).getTime();
+  if (now >= new Date(session.start_at).getTime() && now < end) return 'ongoing';
+  const waiting = (session.active_participants ?? []).some((p) => p.attendance_status === 'scheduled');
+  return waiting && now >= end && now <= end + LOG_GRACE_MS ? 'needs_log' : null;
 }
 
 /** True when at least one seated applicant did not attend (the red Master Schedule card). */
