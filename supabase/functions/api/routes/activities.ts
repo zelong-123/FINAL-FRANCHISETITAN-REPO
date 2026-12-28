@@ -171,7 +171,7 @@ activityRoutes.get('/activities/bookable', staff, async (c) => {
   if (type !== 'orientation' && type !== 'training') fail('activity_type', 'Choose an activity.');
   const sales = roleName(c) === 'sales';
   return ok(c, await c.get('deps').db.query(
-    `select applicants.id, applicants.applicant_code, applicants.full_name, applicants.status, applicants.stage, applicants.milestones, applicants.preferred_brand_id
+    `select applicants.id, applicants.applicant_code, applicants.full_name, applicants.status, applicants.stage, applicants.milestones, applicants.preferred_brand_id, applicants.assigned_sales_user_id
      from applicants where ${bookableSql(type as 'orientation' | 'training')} ${sales ? 'and applicants.assigned_sales_user_id = $1' : ''} order by lower(applicants.full_name), applicants.id`,
     sales ? [c.get('user').id] : []));
 });

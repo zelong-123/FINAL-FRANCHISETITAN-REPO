@@ -103,6 +103,9 @@ export function PageHeader({ actions }) {
 /** `actions`: buttons beside the close button. `flush`: the content fills the window and handles its own spacing and scrolling. */
 /** The header every schedule window shares: one colour and one title size. */
 const SCHEDULE_HEAD = '[background:#070A13]! min-h-[81px]! [&_h2]:text-[18px]! [&_h2]:font-[700]! [&_h2]:leading-[1.3] [&_h2]:tracking-[-.01em]!';
+/** Every schedule form opens at the size of the session window, so nothing jumps between them. */
+export const SCHEDULE_FORM_SIZE = 'w-[min(1080px,100%)]! min-[901px]:h-[min(723px,calc(100dvh_-_67px))]';
+
 /** Readable labels, hints and buttons in those windows, and one plain colour for the main button. */
 const SCHEDULE_BODY = '[&_[data-field]>span:first-child]:text-[13px]! [&_[data-field]>span:first-child]:font-[600]! [&_[data-field]>small]:text-[12.5px]!';
 const SCHEDULE_FOOT = '[&_button]:text-[14px]! [&_button]:font-[600]! [&_button]:min-h-[42px]! [&_button]:p-[0_18px]! [&_.primary-button:not(:disabled)]:[background:var(--primary)]! [&_.primary-button]:[box-shadow:none]!';

@@ -27,7 +27,7 @@ import useRemote from '../lib/useRemote';
 import { fromManilaInput, manilaDateTimeLabel, toManilaInput, formatDate, titleCase as baseTitleCase } from '../lib/format';
 import RequirementFileDrop from '../components/RequirementFileDrop';
 import { completedCount, TABLE_FOOTER, tableRows } from '../lib/activityTable';
-import { EmptyState, Field, LoadingState, Modal, Notice, PageHeader, ProgressBar, StatusBadge } from '../components/ApiUi';
+import { EmptyState, Field, LoadingState, Modal, Notice, PageHeader, ProgressBar, StatusBadge, SCHEDULE_FORM_SIZE } from '../components/ApiUi';
 import ScheduleWindowFields from '../components/ScheduleActivityFields';
 import {
   blankScheduleFields,
@@ -353,7 +353,7 @@ function ActivityFormFields({ form, setForm, applicants, highlightApplicant, blo
 
   return (
     <>
-      <Field label="Activity" required full>
+      <Field label="Activity" required>
         <select
           required
           disabled={fixedPerson}
@@ -365,7 +365,7 @@ function ActivityFormFields({ form, setForm, applicants, highlightApplicant, blo
         </select>
       </Field>
 
-      <Field label="Applicant" full hint={applicantHint}>
+      <Field label="Applicant" required hint={applicantHint}>
         {hasActivity && !listReady && !bookable.error ? <span className="sk-fill h-[42px] w-full rounded-[11px]" role="status" aria-label="Loading applicants" /> : (
         <select
           required
@@ -1405,6 +1405,7 @@ export default function Activities() {
         <Modal
           title={editing ? `Edit ${activityLabel(editing)}` : 'Schedule Activity'}
           scheduleHead
+          className={SCHEDULE_FORM_SIZE}
           onClose={closeForm}
           footer={(
             <>

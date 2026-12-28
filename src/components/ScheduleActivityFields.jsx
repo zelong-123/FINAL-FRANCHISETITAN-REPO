@@ -97,13 +97,10 @@ export default function ScheduleWindowFields({ form, setForm, onError, smart = n
           aria-required="true"
           disabled={smart?.locked}
           className="w-[120px] h-[44px] !m-0 [background:#0a0e1a] border border-[#2f3752] rounded-[8px] text-text text-[15px] px-[10px]"
-          value={form.duration_choice}
+          value={String(hours || 1)}
           onChange={(event) => changeDuration(event.target.value)}
         >
-          {presets.map((preset) => (
-            <option key={preset} value={String(preset)}>{`${preset} hr${preset === 1 ? '' : 's'}`}</option>
-          ))}
-          {customAllowed && <option value="custom">Custom</option>}
+          {Array.from({ length: Math.max(maxHours, 1) }, (_, i) => i + 1).map((n) => <option key={n} value={String(n)}>{`${n} hr${n === 1 ? '' : 's'}`}</option>)}
         </select>
         <p className="m-0 text-[13px] text-muted whitespace-nowrap" role="status">
           Ends at <strong className="text-text">{endTimeLabel(form)}</strong>

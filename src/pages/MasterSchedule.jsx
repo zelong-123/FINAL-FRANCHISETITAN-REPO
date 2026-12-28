@@ -325,7 +325,7 @@ export default function MasterSchedule({ embedded = false, refreshKey = 0, sessi
         setDrop({ kind: 'blocked', session, reasons: evaluation.reasons, suggestions: evaluation.suggested_times });
       } else if (evaluation.status === 'warning' && !isAdmin) {
         revert?.();
-        setDrop({ kind: 'blocked', session, reasons: [...evaluation.warnings, 'Pumili ng ibang oras o handler, o hilingin sa Admin.'] });
+        setDrop({ kind: 'blocked', session, reasons: [...evaluation.warnings, 'Pick another time or handler, or ask Admin.'] });
       } else {
         setDrop({ kind: 'move', session, start, end, revert, evaluation, fromSuggestion });
       }

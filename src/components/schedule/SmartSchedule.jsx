@@ -146,7 +146,7 @@ export function SmartStartPicker({ availability, month, setMonth, form, onPick, 
         <span className={sectionLabel}>Date</span>
       </div>
       {error && <p className="m-0 text-danger text-[12.5px]" role="alert">{error}</p>}
-      {data && !data.handler && <p className="m-0 text-danger text-[12.5px]" role="alert">{noHandlerText}</p>}
+      {data && !data.handler && noHandlerText && <p className="m-0 text-danger text-[12.5px]" role="alert">{noHandlerText}</p>}
 
       <SkeletonShape when={first} label="Loading the free times">
       <div className="grid grid-cols-[minmax(0,_1fr)_1px_minmax(0,_1fr)] max-[639px]:grid-cols-[minmax(0,_1fr)] gap-x-[20px] max-[639px]:gap-y-[20px] items-start [&>*]:min-w-0">
@@ -197,9 +197,9 @@ export function SmartStartPicker({ availability, month, setMonth, form, onPick, 
         <div className="grid content-start gap-[12px]">
           {durationField}
           <div className="flex items-center justify-between gap-2">
-            <span className="text-muted text-[13px] font-[600]">{form.start_date ? 'Start time' : 'Pick a day to see the start times.'}</span>
+            <span className="text-muted text-[13px] font-[600]">{form.start_date ? 'Start time' : slotsLocked && slotsLockedHint ? 'Start time' : 'Pick a day to see the start times.'}</span>
           </div>
-          {slotsLocked && slotsLockedHint && <p className="m-0 text-muted text-[12px]">{slotsLockedHint}</p>}
+          {slotsLocked && slotsLockedHint && <p className="m-0 text-muted text-[13px]">{slotsLockedHint}</p>}
           <SkeletonShape when={turning} label="Loading the hours">
           {selectedDay && (
             <div className="grid grid-cols-[repeat(3,_minmax(0,_1fr))] gap-[6px]" role="group" aria-label="Hour slots">

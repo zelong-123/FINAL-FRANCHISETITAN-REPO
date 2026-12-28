@@ -1,15 +1,15 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import AgreedVia from './AgreedVia';
 import { Link } from 'react-router-dom';
-import { FaXmark } from 'react-icons/fa6';
 import { api, ApiError, firstValidationMessage } from '../../lib/api';
-import { Field, Modal } from '../ApiUi';
-import RecordCode from '../RecordCode';
+import { Field, Modal, SCHEDULE_FORM_SIZE } from '../ApiUi';
+import ApplicantPicker from './ApplicantPicker';
+import useRemote from '../../lib/useRemote';
 import {
   ACTIVITY_TYPES, BRANDED_TYPES, DEFAULT_DURATION_MINUTES, NO_BRAND_PREFERENCE, VENUE_OPTIONS,
   activityLabel, addMinutes, brandCheck, formatSessionRange, minutesBetween, sessionPayload, splitManila,
 } from '../../lib/scheduleSessions';
-import { closesMinutes, minutesLabel } from '../../lib/scheduleConfig';
+import { closesMinutes, minutesLabel, toMinutes } from '../../lib/scheduleConfig';
 import useScheduleConfig from '../../lib/useScheduleConfig';
 import { useSessionAvailability } from '../../lib/useAvailability';
 import { monthOfDate } from '../../lib/smartSchedule';
@@ -54,20 +54,8 @@ export default function SessionForm({ mode = 'create', session = null, applicant
   const window_ = useScheduleConfig();
   const durationFor = (type) => window_.default_duration_minutes?.[type] || DEFAULT_DURATION_MINUTES[type] || 120;
   const defaultDuration = durationFor(form.activity_type);
-  const [endTouched, setEndTouched] = useState(mode !== 'create');
-  const [search, setSearch] = useState('');
-  // Server-side applicant search (debounced): every eligible applicant can be
-  // found by Applicant ID, name, email or phone — not just a first page.
-  const [results, setResults] = useState([]);
-  const [searching, setSearching] = useState(false);
-  const [searchError, setSearchError] = useState('');
-  const [picked, setPicked] = useState({}); // id → row, kept when it leaves the results
-  const searchNo = useRef(0);
-  // Typable combobox: the list only opens once something is typed, never on its own.
-  const [listOpen, setListOpen] = useState(false);
-  const [resultsTerm, setResultsTerm] = useState('');
-  const pickerRef = useRef(null);
-  const applicantInputRef = useRef(null);
+  const [length, setLength] = useState(null); // the duration picked before a start time
+  const [picked, setPicked] = useState({}); // id → row, kept when it leaves the list
   const [rawEvaluation, setEvaluation] = useState(null);
   const [checking, setChecking] = useState(false);
   const [checkError, setCheckError] = useState('');
@@ -85,7 +73,7 @@ export default function SessionForm({ mode = 'create', session = null, applicant
   // The calendar picker replaces the native date/time inputs: month shown, and the data it shows.
   const [pickerMonth, setPickerMonth] = useState(() => monthOfDate(form.date));
   const spanMinutes = minutesBetween(form.start, form.end);
-  const durationMinutes = spanMinutes > 0 ? spanMinutes : defaultDuration;
+  const durationMinutes = spanMinutes > 0 ? spanMinutes : length ?? defaultDuration;
   const availability = useSessionAvailability(
     form.handler_id || null, form.activity_type, pickerMonth, durationMinutes, mode === 'edit' ? session.id : null,
   );
@@ -96,65 +84,40 @@ export default function SessionForm({ mode = 'create', session = null, applicant
     return form.applicant_ids.map((id) => picked[id]).filter(Boolean);
   }, [mode, applicant, session, picked, form.applicant_ids]);
 
-  useEffect(() => {
-    if (mode !== 'create') return undefined;
-    const term = search.trim();
-    // Nothing typed yet: no request and no list (the list is only a typed search result).
-    if (!term) return undefined;
-    const ticket = ++searchNo.current;
-    const timer = window.setTimeout(async () => {
-      setSearching(true);
-      setSearchError('');
-      try {
-        const response = await api.get('/applicants', { search: term, eligible_for_scheduling: 1, activity_type: form.activity_type, per_page: 20 });
-        if (ticket === searchNo.current) { setResults(response.data || []); setResultsTerm(term); }
-      } catch (error) {
-        if (ticket === searchNo.current) { setSearchError(firstValidationMessage(error)); setResultsTerm(term); }
-      } finally {
-        if (ticket === searchNo.current) setSearching(false);
-      }
-    }, 300);
-    return () => window.clearTimeout(timer);
-  }, [mode, search, form.activity_type]);
-
-  // Close the suggestions when the click lands outside the picker.
-  useEffect(() => {
-    if (!listOpen) return undefined;
-    const onDown = (event) => { if (!pickerRef.current?.contains(event.target)) setListOpen(false); };
-    document.addEventListener('mousedown', onDown);
-    return () => document.removeEventListener('mousedown', onDown);
-  }, [listOpen]);
+  // Who is free for this activity now: right stage, not scheduled yet, not done yet. The API decides.
+  const free = useRemote(() => (mode === 'create'
+    ? api.get('/activities/bookable', { activity_type: form.activity_type }).then((r) => ({ type: form.activity_type, rows: r.data }))
+    : Promise.resolve(null)), [mode, form.activity_type]);
+  const listReady = free.data?.type === form.activity_type;
+  // A session belongs to one Sales user: with a handler picked, only that handler's applicants are listed.
+  const ownedBy = (row, handlerId) => !handlerId || row.assigned_sales_user_id === undefined || String(row.assigned_sales_user_id) === String(handlerId);
+  const freeRows = (listReady ? free.data.rows : []).filter((row) => ownedBy(row, form.handler_id))
+    .map((row) => (branded && !row.preferred_brand_id ? { ...row, blocked: 'No selected brand yet' } : row));
+  const brandName = (id) => brands.find((brand) => Number(brand.id) === Number(id))?.name || '';
+  const capacity = Number(window_.capacity?.[form.activity_type]) || 0;
+  const maxPick = Number(form.max_capacity) ? Math.min(Number(form.max_capacity), capacity || Infinity) : capacity;
 
   const togglePick = (row) => {
-    const isPicked = form.applicant_ids.includes(row.id);
+    const without = form.applicant_ids.filter((id) => id !== row.id);
+    const ids = without.length < form.applicant_ids.length ? without : maxPick === 1 ? [row.id] : [...form.applicant_ids, row.id];
     setPicked((current) => ({ ...current, [row.id]: row }));
-    set({ applicant_ids: isPicked ? form.applicant_ids.filter((id) => id !== row.id) : [...form.applicant_ids, row.id] });
+    const first = ids.length ? { ...picked, [row.id]: row }[ids[0]] : null;
+    set({
+      applicant_ids: ids,
+      // The handler and the Training brand come from the applicant's own record.
+      handler_id: form.handler_id || String(first?.assigned_sales_user_id ?? ''),
+      ...(branded ? { brand_id: String(first?.preferred_brand_id ?? '') } : {}),
+    });
   };
-  const unpick = (id) => set({ applicant_ids: form.applicant_ids.filter((applicantId) => applicantId !== id) });
-  // The dropdown is only the typed search: no query → closed, no results.
-  const query = search.trim();
-  const open = listOpen && query.length > 0;
-  const options = resultsTerm === query ? results : [];
-  const onSearchKey = (event) => {
-    if (event.key === 'Escape') { setListOpen(false); return; }
-    if (event.key === 'Enter' && open) {
-      const next = options.find((row) => !form.applicant_ids.includes(row.id));
-      if (next) { event.preventDefault(); togglePick(next); }
-    }
+  const changeActivity = (type) => {
+    setLength(null);
+    set({ activity_type: type, applicant_ids: [], brand_id: '', max_capacity: '', ...(form.start ? { end: addMinutes(form.start, durationFor(type)) } : {}) });
+  };
+  const changeHandler = (id) => {
+    const ids = form.applicant_ids.filter((a) => mode !== 'create' || ownedBy(picked[a] ?? {}, id));
+    set({ handler_id: id, applicant_ids: ids, ...(mode === 'create' && branded && !ids.length ? { brand_id: '' } : {}) });
   };
   const brands_ = brandCheck(form.activity_type, form.brand_id, chosen);
-
-  // Brand auto-fill from the applicants' shared preference (Training).
-  useEffect(() => {
-    if (mode === 'create' && branded && !form.brand_id && brands_.commonBrandId) {
-      set({ brand_id: String(brands_.commonBrandId) });
-    }
-  }, [mode, branded, form.brand_id, brands_.commonBrandId]);
-
-  // End time follows the default duration until the user edits it.
-  useEffect(() => {
-    if (!endTouched && form.start) set({ end: addMinutes(form.start, defaultDuration) });
-  }, [form.start, defaultDuration, endTouched]);
 
   const ready = Boolean(form.date && form.start && form.end && minutesBetween(form.start, form.end) > 0
     && (mode !== 'create' || form.applicant_ids.length > 0));
@@ -227,11 +190,17 @@ export default function SessionForm({ mode = 'create', session = null, applicant
   const applySuggestion = (slot) => {
     const start = splitManila(slot.start_at);
     const end = splitManila(slot.end_at);
-    setEndTouched(true);
     setFromSuggestion(true);
     set({ date: start.date, start: start.time, end: end.time });
   };
-  const editTime = (patch) => { setFromSuggestion(false); set(patch); };
+  // Whole hours that still fit before closing time (from the start picked, or from opening time).
+  const longest = Math.max(1, Math.floor((closesMinutes() - toMinutes(form.start || window_.opens_at)) / 60));
+  const lengths = [...new Set([...Array.from({ length: longest }, (_, i) => (i + 1) * 60), durationMinutes])].sort((a, b) => a - b);
+  const changeLength = (minutes) => {
+    setFromSuggestion(false);
+    setLength(minutes);
+    if (form.start) set({ end: addMinutes(form.start, minutes) });
+  };
 
   // A calendar day or hour slot: the duration is kept, so the end time moves with the start.
   const pickSlot = ({ date, hour, month: nextMonth }) => {
@@ -241,7 +210,6 @@ export default function SessionForm({ mode = 'create', session = null, applicant
       patch.start = `${String(hour).padStart(2, '0')}:00`;
       patch.end = addMinutes(patch.start, durationMinutes);
     }
-    setEndTouched(true);
     set(patch);
   };
   // What SmartStartPicker reads: the same field names the Schedule activity modal uses.
@@ -301,7 +269,7 @@ export default function SessionForm({ mode = 'create', session = null, applicant
       title={title}
       scheduleHead
       onClose={onClose}
-      size="wide"
+      className={SCHEDULE_FORM_SIZE}
       footer={(
         <div className="flex flex-wrap gap-2 justify-end w-full">
           <button type="button" className="ghost-button later:min-h-[38px] inline-flex items-center justify-center later:gap-[7px] later:p-[0_14px] border later:border-line-strong later:rounded-[10px] later:text-text-secondary later:[background:transparent] later:text-[13px] later:font-[650] later:[transition:color_.16s_ease,_background_.16s_ease,_border-color_.16s_ease] later:[&:hover:not(:disabled)]:text-text later:[&:hover:not(:disabled)]:border-accent later:[&:hover:not(:disabled)]:[background:var(--hover)] focus-visible:[outline:2px_solid_var(--accent)] focus-visible:[outline-offset:2px] [.branch-production-line_&]:min-h-[40px]" onClick={onClose}>Close</button>
@@ -310,55 +278,22 @@ export default function SessionForm({ mode = 'create', session = null, applicant
       )}
     >
       <div className="ms-form grid grid-cols-[repeat(2,_minmax(0,_1fr))] gap-[12px_14px] later-2:[&_.full]:col-span-full max-[681px]:later:grid-cols-[minmax(0,_1fr)]">
+        <Field label="Activity" required>
+          <select value={form.activity_type} disabled={mode !== 'create'} onChange={(event) => changeActivity(event.target.value)}>
+            {ACTIVITY_TYPES.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
+          </select>
+        </Field>
+        <Field label="Handler">
+          <select value={form.handler_id} onChange={(event) => changeHandler(event.target.value)}>
+            <option value="">{mode === 'create' ? 'Select handler' : 'No handler'}</option>
+            {handlers.map((user) => <option key={user.id} value={user.id}>{user.full_name}</option>)}
+          </select>
+        </Field>
         {mode === 'create' ? (
-          <Field label="Applicants" full required>
-            <div ref={pickerRef} className="relative">
-              {/* Typable combobox: picked applicants are chips inside the box, the list hangs under it. */}
-              <div
-                className={`flex flex-wrap items-center gap-[6px] min-h-[44px] p-[6px_10px] border rounded-[11px] [background:var(--input-bg)] [transition:border-color_.18s_ease,_box-shadow_.18s_ease] ${open ? 'border-accent [box-shadow:0_0_0_4px_color-mix(in_srgb,_var(--accent)_11%,_transparent)]' : 'border-input-line'}`}
-                onClick={() => applicantInputRef.current?.focus()}
-              >
-                {chosen.map((row) => (
-                  <span key={row.id} className="inline-flex items-center gap-[4px] max-w-full h-[26px] pl-[9px] pr-[5px] rounded-[7px] border border-[color:color-mix(in_srgb,_var(--accent)_45%,_transparent)] [background:color-mix(in_srgb,_var(--accent)_14%,_transparent)] text-text text-[12.5px] font-[620]">
-                    <span className="truncate">{row.full_name}</span>
-                    <button type="button" aria-label={`Remove ${row.full_name}`} className="w-[18px] h-[18px] shrink-0 inline-grid place-items-center border-0 rounded-[5px] [background:transparent] text-muted cursor-pointer hover:text-text hover:[background:var(--hover)]" onClick={(event) => { event.stopPropagation(); unpick(row.id); }}><FaXmark aria-hidden="true" /></button>
-                  </span>
-                ))}
-                <input
-                  ref={applicantInputRef}
-                  value={search}
-                  onChange={(event) => { setSearch(event.target.value); setListOpen(true); }}
-                  onFocus={() => { if (query) setListOpen(true); }}
-                  onKeyDown={onSearchKey}
-                  placeholder={chosen.length ? 'Add another applicant…' : 'Search by ID, name, email, or phone'}
-                  aria-label="Search applicants"
-                  aria-expanded={open}
-                  aria-controls="ms-applicant-options"
-                  autoComplete="off"
-                  className="ms-applicant-input flex-1 min-w-[150px]"
-                />
-              </div>
-              {open && (
-                <ul id="ms-applicant-options" className="absolute left-0 right-0 top-[calc(100%+5px)] z-30 grid max-h-[240px] m-0 p-1 overflow-auto border border-line-strong rounded-[10px] [background:var(--panel-2)] [box-shadow:var(--shadow-md)] [list-style:none]" role="listbox" aria-multiselectable="true" aria-busy={searching}>
-                  {searchError ? (
-                    <li className="p-[8px_10px] text-danger text-[12px]" role="alert">{searchError}</li>
-                  ) : options.length === 0 ? (
-                    <li className="p-[8px_10px] text-muted text-[12px]">{searching || query !== resultsTerm ? 'Searching…' : 'No eligible applicants match.'}</li>
-                  ) : options.map((row) => {
-                    const isPicked = form.applicant_ids.includes(row.id);
-                    return (
-                      <li key={row.id}>
-                        <label className={`flex items-center gap-[10px] p-[8px_10px] rounded-[8px] cursor-pointer ${isPicked ? '[background:var(--active)]' : 'hover:[background:var(--hover)]'}`}>
-                          <input type="checkbox" className="ms-pick" checked={isPicked} onChange={() => togglePick(row)} />
-                          <span className="text-text text-[13.5px]">{row.full_name}</span>
-                          <span className="ml-auto shrink-0"><RecordCode code={row.applicant_code} label="Applicant ID" copyable={false} /></span>
-                        </label>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-            </div>
+          <Field label={maxPick === 1 ? 'Applicant' : 'Applicants'} full required>
+            <ApplicantPicker key={form.activity_type} rows={freeRows} loading={!listReady && !free.error} error={free.error} chosen={chosen} max={maxPick}
+              detail={branded ? (row) => brandName(row.preferred_brand_id) : undefined} onToggle={togglePick}
+              emptyText={`No applicant is free for ${activityLabel(form.activity_type)}${form.handler_id ? ' with this handler' : ''}.`} />
           </Field>
         ) : (
           <div className="[&_span]:text-muted [&_span]:text-[11px] [&_p]:m-[2px_0_0] [&_p]:text-text full [.ap-grid_&]:col-span-full">
@@ -366,10 +301,19 @@ export default function SessionForm({ mode = 'create', session = null, applicant
             <p>{chosen.map((row) => row.full_name).join(', ') || '—'}</p>
           </div>
         )}
+        {/* Training only: the brand the applicant selected at Orientation/Tasting. Another brand is refused, so it is shown and not asked. */}
+        {branded && (
+          <Field label="Brand" full>
+            <select value={form.brand_id} disabled={mode !== 'edit' || Boolean(brands_.commonBrandId && String(brands_.commonBrandId) === form.brand_id)} onChange={(event) => set({ brand_id: event.target.value })}>
+              <option value="">{mode === 'create' ? 'Select an applicant first' : 'Select brand'}</option>
+              {brands.map((brand) => <option key={brand.id} value={brand.id}>{brand.name}</option>)}
+            </select>
+          </Field>
+        )}
 
         {/* Brand problems, named per applicant (H6). */}
         {branded && (brands_.missing.length > 0 || brands_.mismatched.length > 0) && (
-          <div className="m-0 p-[9px_12px] border border-line rounded-[9px] text-[12px] [&_ul]:m-[4px_0_0] [&_ul]:pl-[18px] later:[&_p]:m-[4px_0_0] [&_a]:text-accent-text [&.is-ok]:border-[color:color-mix(in_srgb,_var(--success)_45%,_transparent)] [&.is-ok]:text-success-text later:[&.is-blocked]:border-[color:color-mix(in_srgb,_var(--danger)_45%,_transparent)] later:[&.is-blocked]:text-danger-text later-2:[&.is-merge]:border-[color:color-mix(in_srgb,_var(--accent-2)_50%,_transparent)] later-2:[&.is-merge]:text-text-secondary later-3:[&.is-warning]:border-[color:color-mix(in_srgb,_var(--warning)_50%,_transparent)] later-3:[&.is-warning]:text-[color:var(--warning-text)] is-blocked full [.ap-grid_&]:col-span-full" role="alert">
+          <div className="m-0 p-[9px_12px] border border-line rounded-[9px] text-[13px] [&_ul]:m-[4px_0_0] [&_ul]:pl-[18px] later:[&_p]:m-[4px_0_0] [&_a]:text-accent-text [&.is-ok]:border-[color:color-mix(in_srgb,_var(--success)_45%,_transparent)] [&.is-ok]:text-success-text later:[&.is-blocked]:border-[color:color-mix(in_srgb,_var(--danger)_45%,_transparent)] later:[&.is-blocked]:text-danger-text later-2:[&.is-merge]:border-[color:color-mix(in_srgb,_var(--accent-2)_50%,_transparent)] later-2:[&.is-merge]:text-text-secondary later-3:[&.is-warning]:border-[color:color-mix(in_srgb,_var(--warning)_50%,_transparent)] later-3:[&.is-warning]:text-[color:var(--warning-text)] is-blocked full [.ap-grid_&]:col-span-full" role="alert">
             {brands_.missing.map((row) => (
               <p key={`m-${row.id}`}>
                 <strong>{row.full_name}:</strong> {NO_BRAND_PREFERENCE}{' '}
@@ -385,25 +329,6 @@ export default function SessionForm({ mode = 'create', session = null, applicant
           </div>
         )}
 
-        <Field label="Activity" required>
-          <select value={form.activity_type} disabled={mode !== 'create'}
-            onChange={(event) => set({ activity_type: event.target.value, brand_id: BRANDED_TYPES.includes(event.target.value) ? form.brand_id : '' })}>
-            {ACTIVITY_TYPES.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
-          </select>
-        </Field>
-        <Field label="Brand" required={branded} hint={branded ? 'Must match every applicant’s brand preference.' : undefined}>
-          <select value={form.brand_id} disabled={!branded || mode === 'setAgain'} onChange={(event) => set({ brand_id: event.target.value })}>
-            <option value="">{branded ? 'Select brand' : '— Not needed —'}</option>
-            {brands.map((brand) => <option key={brand.id} value={brand.id}>{brand.name}</option>)}
-          </select>
-        </Field>
-        <Field label="Handler">
-          <select value={form.handler_id} onChange={(event) => set({ handler_id: event.target.value })}>
-            <option value="">No handler</option>
-            {handlers.map((user) => <option key={user.id} value={user.id}>{user.full_name}{user.role ? ` (${user.role})` : ''}</option>)}
-          </select>
-        </Field>
-
         {/* Date + free start times, the same calendar the Schedule activity modal uses. */}
         <SmartStartPicker
           availability={availability}
@@ -412,13 +337,19 @@ export default function SessionForm({ mode = 'create', session = null, applicant
           form={pickerForm}
           onPick={pickSlot}
           activityLabel={activityLabel(form.activity_type)}
-          noHandlerText="No handler picked yet — without one, the calendar only checks the facility limit. Pick a handler to see their own free times."
+          noHandlerText=""
           slotsLocked={mode === 'create' && form.applicant_ids.length === 0}
-          slotsLockedHint="View only while no applicant is selected: the free days and hours are shown, but a start time cannot be picked yet."
+          slotsLockedHint="Select an applicant first, then pick a start time."
           durationField={(
-            <Field label="End time" required hint={`Whole hours, until ${minutesLabel(closesMinutes())}.`}>
-              <input type="time" step="1800" min={window_.opens_at} max={window_.closes_at} value={form.end} onChange={(event) => { setEndTouched(true); editTime({ end: event.target.value }); }} />
-            </Field>
+            <div>
+              <label htmlFor="session-duration" className="block text-muted text-[13px] font-[600] mb-[6px]">Duration</label>
+              <div className="flex items-center gap-3">
+                <select id="session-duration" className="w-[120px] h-[44px] !m-0 [background:#0a0e1a] border border-[#2f3752] rounded-[8px] text-text text-[15px] px-[10px]" value={durationMinutes} onChange={(event) => changeLength(Number(event.target.value))}>
+                  {lengths.map((minutes) => <option key={minutes} value={minutes}>{minutes % 60 ? `${minutes} min` : `${minutes / 60} hr${minutes === 60 ? '' : 's'}`}</option>)}
+                </select>
+                {form.end && <p className="m-0 text-[13px] text-muted whitespace-nowrap" role="status">Ends at <strong className="text-text">{minutesLabel(toMinutes(form.end))}</strong></p>}
+              </div>
+            </div>
           )}
         />
         <Field label="Venue">
@@ -426,24 +357,24 @@ export default function SessionForm({ mode = 'create', session = null, applicant
             {VENUE_OPTIONS.map((venue) => <option key={venue} value={venue}>{venue}</option>)}
           </select>
         </Field>
-        {mode !== 'setAgain' && (
-          <Field label="Max capacity" hint="Leave empty for the activity default.">
-            <input type="number" min="1" value={form.max_capacity} onChange={(event) => set({ max_capacity: event.target.value })} />
+        {mode !== 'setAgain' && capacity !== 1 && (
+          <Field label="Max applicants">
+            <input type="number" min="1" max={capacity || undefined} placeholder={capacity ? `${capacity}` : undefined} value={form.max_capacity} onChange={(event) => set({ max_capacity: event.target.value })} />
           </Field>
         )}
         {!isAdmin && <AgreedVia value={agreedVia} onChange={setAgreedVia} moving={mode !== 'create'} />}
-        <Field label="Remarks" full>
+        <Field label="Remarks (optional)" full>
           <textarea rows={2} value={form.remarks} onChange={(event) => set({ remarks: event.target.value })} />
         </Field>
 
         {/* ---- Live rule check ---- */}
         <section className="grid gap-2 full [.ap-grid_&]:col-span-full" aria-live="polite">
           {!ready ? (
-            <p className="text-muted text-[12px]">Pick {mode === 'create' ? 'applicants, ' : ''}a date and a time to check the schedule.</p>
+            null
           ) : checking && !evaluation ? (
-            <p className="text-muted text-[12px]">Checking the schedule…</p>
+            <p className="text-muted text-[13px]">Checking the schedule…</p>
           ) : checkError ? (
-            <p className="m-0 p-[9px_12px] border border-line rounded-[9px] text-[12px] [&_ul]:m-[4px_0_0] [&_ul]:pl-[18px] later:[&_p]:m-[4px_0_0] [&_a]:text-accent-text [&.is-ok]:border-[color:color-mix(in_srgb,_var(--success)_45%,_transparent)] [&.is-ok]:text-success-text later:[&.is-blocked]:border-[color:color-mix(in_srgb,_var(--danger)_45%,_transparent)] later:[&.is-blocked]:text-danger-text later-2:[&.is-merge]:border-[color:color-mix(in_srgb,_var(--accent-2)_50%,_transparent)] later-2:[&.is-merge]:text-text-secondary later-3:[&.is-warning]:border-[color:color-mix(in_srgb,_var(--warning)_50%,_transparent)] later-3:[&.is-warning]:text-[color:var(--warning-text)] is-blocked">{checkError}</p>
+            <p className="m-0 p-[9px_12px] border border-line rounded-[9px] text-[13px] [&_ul]:m-[4px_0_0] [&_ul]:pl-[18px] later:[&_p]:m-[4px_0_0] [&_a]:text-accent-text [&.is-ok]:border-[color:color-mix(in_srgb,_var(--success)_45%,_transparent)] [&.is-ok]:text-success-text later:[&.is-blocked]:border-[color:color-mix(in_srgb,_var(--danger)_45%,_transparent)] later:[&.is-blocked]:text-danger-text later-2:[&.is-merge]:border-[color:color-mix(in_srgb,_var(--accent-2)_50%,_transparent)] later-2:[&.is-merge]:text-text-secondary later-3:[&.is-warning]:border-[color:color-mix(in_srgb,_var(--warning)_50%,_transparent)] later-3:[&.is-warning]:text-[color:var(--warning-text)] is-blocked">{checkError}</p>
           ) : evaluation ? (
             <EvaluationView
               evaluation={evaluation}
@@ -454,7 +385,7 @@ export default function SessionForm({ mode = 'create', session = null, applicant
               checking={checking}
             />
           ) : null}
-          {saveError && <p className="m-0 p-[9px_12px] border border-line rounded-[9px] text-[12px] [&_ul]:m-[4px_0_0] [&_ul]:pl-[18px] later:[&_p]:m-[4px_0_0] [&_a]:text-accent-text [&.is-ok]:border-[color:color-mix(in_srgb,_var(--success)_45%,_transparent)] [&.is-ok]:text-success-text later:[&.is-blocked]:border-[color:color-mix(in_srgb,_var(--danger)_45%,_transparent)] later:[&.is-blocked]:text-danger-text later-2:[&.is-merge]:border-[color:color-mix(in_srgb,_var(--accent-2)_50%,_transparent)] later-2:[&.is-merge]:text-text-secondary later-3:[&.is-warning]:border-[color:color-mix(in_srgb,_var(--warning)_50%,_transparent)] later-3:[&.is-warning]:text-[color:var(--warning-text)] is-blocked" role="alert">{saveError}</p>}
+          {saveError && <p className="m-0 p-[9px_12px] border border-line rounded-[9px] text-[13px] [&_ul]:m-[4px_0_0] [&_ul]:pl-[18px] later:[&_p]:m-[4px_0_0] [&_a]:text-accent-text [&.is-ok]:border-[color:color-mix(in_srgb,_var(--success)_45%,_transparent)] [&.is-ok]:text-success-text later:[&.is-blocked]:border-[color:color-mix(in_srgb,_var(--danger)_45%,_transparent)] later:[&.is-blocked]:text-danger-text later-2:[&.is-merge]:border-[color:color-mix(in_srgb,_var(--accent-2)_50%,_transparent)] later-2:[&.is-merge]:text-text-secondary later-3:[&.is-warning]:border-[color:color-mix(in_srgb,_var(--warning)_50%,_transparent)] later-3:[&.is-warning]:text-[color:var(--warning-text)] is-blocked" role="alert">{saveError}</p>}
         </section>
       </div>
     </Modal>
@@ -466,23 +397,23 @@ function EvaluationView({ evaluation, isAdmin, overrideRemarks, setOverrideRemar
 
   return (
     <div className={`grid gap-2 [&.is-stale]:opacity-[.6] is-${status}${checking ? ' is-stale' : ''}`}>
-      {status === 'ok' && <p className="m-0 p-[9px_12px] border border-line rounded-[9px] text-[12px] [&_ul]:m-[4px_0_0] [&_ul]:pl-[18px] later:[&_p]:m-[4px_0_0] [&_a]:text-accent-text [&.is-ok]:border-[color:color-mix(in_srgb,_var(--success)_45%,_transparent)] [&.is-ok]:text-success-text later:[&.is-blocked]:border-[color:color-mix(in_srgb,_var(--danger)_45%,_transparent)] later:[&.is-blocked]:text-danger-text later-2:[&.is-merge]:border-[color:color-mix(in_srgb,_var(--accent-2)_50%,_transparent)] later-2:[&.is-merge]:text-text-secondary later-3:[&.is-warning]:border-[color:color-mix(in_srgb,_var(--warning)_50%,_transparent)] later-3:[&.is-warning]:text-[color:var(--warning-text)] is-ok">No conflicts — this time is free.</p>}
+      {status === 'ok' && <p className="m-0 text-text-secondary text-[13px]">This time is free.</p>}
 
       {status === 'blocked' && (
-        <div className="m-0 p-[9px_12px] border border-line rounded-[9px] text-[12px] [&_ul]:m-[4px_0_0] [&_ul]:pl-[18px] later:[&_p]:m-[4px_0_0] [&_a]:text-accent-text [&.is-ok]:border-[color:color-mix(in_srgb,_var(--success)_45%,_transparent)] [&.is-ok]:text-success-text later:[&.is-blocked]:border-[color:color-mix(in_srgb,_var(--danger)_45%,_transparent)] later:[&.is-blocked]:text-danger-text later-2:[&.is-merge]:border-[color:color-mix(in_srgb,_var(--accent-2)_50%,_transparent)] later-2:[&.is-merge]:text-text-secondary later-3:[&.is-warning]:border-[color:color-mix(in_srgb,_var(--warning)_50%,_transparent)] later-3:[&.is-warning]:text-[color:var(--warning-text)] is-blocked">
+        <div className="m-0 p-[9px_12px] border border-line rounded-[9px] text-[13px] [&_ul]:m-[4px_0_0] [&_ul]:pl-[18px] later:[&_p]:m-[4px_0_0] [&_a]:text-accent-text [&.is-ok]:border-[color:color-mix(in_srgb,_var(--success)_45%,_transparent)] [&.is-ok]:text-success-text later:[&.is-blocked]:border-[color:color-mix(in_srgb,_var(--danger)_45%,_transparent)] later:[&.is-blocked]:text-danger-text later-2:[&.is-merge]:border-[color:color-mix(in_srgb,_var(--accent-2)_50%,_transparent)] later-2:[&.is-merge]:text-text-secondary later-3:[&.is-warning]:border-[color:color-mix(in_srgb,_var(--warning)_50%,_transparent)] later-3:[&.is-warning]:text-[color:var(--warning-text)] is-blocked">
           <strong>This time cannot be used:</strong>
           <ul>{reasons.map((reason) => <li key={reason}>{reason}</li>)}</ul>
           {targets.length > 0 && (
-            <p className="text-muted text-[12px]">
+            <p className="text-muted text-[13px]">
               Join instead: {targets.map((target) => `${formatSessionRange(target.start_at, target.end_at)} (${target.occupancy})`).join(', ')}
-              {isAdmin ? ' — use "Add to existing session".' : ' — use Sessions in the Schedule activity modal.'}
+              {isAdmin ? '. Use "Add to existing session".' : '. Use Schedule activity to join it.'}
             </p>
           )}
         </div>
       )}
 
       {status === 'mergeable' && (
-        <div className="m-0 p-[9px_12px] border border-line rounded-[9px] text-[12px] [&_ul]:m-[4px_0_0] [&_ul]:pl-[18px] later:[&_p]:m-[4px_0_0] [&_a]:text-accent-text [&.is-ok]:border-[color:color-mix(in_srgb,_var(--success)_45%,_transparent)] [&.is-ok]:text-success-text later:[&.is-blocked]:border-[color:color-mix(in_srgb,_var(--danger)_45%,_transparent)] later:[&.is-blocked]:text-danger-text later-2:[&.is-merge]:border-[color:color-mix(in_srgb,_var(--accent-2)_50%,_transparent)] later-2:[&.is-merge]:text-text-secondary later-3:[&.is-warning]:border-[color:color-mix(in_srgb,_var(--warning)_50%,_transparent)] later-3:[&.is-warning]:text-[color:var(--warning-text)] is-merge">
+        <div className="m-0 p-[9px_12px] border border-line rounded-[9px] text-[13px] [&_ul]:m-[4px_0_0] [&_ul]:pl-[18px] later:[&_p]:m-[4px_0_0] [&_a]:text-accent-text [&.is-ok]:border-[color:color-mix(in_srgb,_var(--success)_45%,_transparent)] [&.is-ok]:text-success-text later:[&.is-blocked]:border-[color:color-mix(in_srgb,_var(--danger)_45%,_transparent)] later:[&.is-blocked]:text-danger-text later-2:[&.is-merge]:border-[color:color-mix(in_srgb,_var(--accent-2)_50%,_transparent)] later-2:[&.is-merge]:text-text-secondary later-3:[&.is-warning]:border-[color:color-mix(in_srgb,_var(--warning)_50%,_transparent)] later-3:[&.is-warning]:text-[color:var(--warning-text)] is-merge">
           <strong>An overlapping session can be merged with this one:</strong>
           <ul>
             {targets.map((target) => (
@@ -491,28 +422,28 @@ function EvaluationView({ evaluation, isAdmin, overrideRemarks, setOverrideRemar
               </li>
             ))}
           </ul>
-          {!isAdmin && <p className="text-muted text-[12px]">Only Admin can merge sessions. You can save a separate session or pick another time.</p>}
-          {!evaluation.separate_allowed && (evaluation.separate_blockers || []).map((reason) => <p key={reason} className="text-muted text-[12px]">Separate session: {reason}</p>)}
+          {!isAdmin && <p className="text-muted text-[13px]">Only Admin can merge sessions. You can save a separate session or pick another time.</p>}
+          {!evaluation.separate_allowed && (evaluation.separate_blockers || []).map((reason) => <p key={reason} className="text-muted text-[13px]">Separate session: {reason}</p>)}
         </div>
       )}
 
       {warnings.length > 0 && (
-        <div className="m-0 p-[9px_12px] border border-line rounded-[9px] text-[12px] [&_ul]:m-[4px_0_0] [&_ul]:pl-[18px] later:[&_p]:m-[4px_0_0] [&_a]:text-accent-text [&.is-ok]:border-[color:color-mix(in_srgb,_var(--success)_45%,_transparent)] [&.is-ok]:text-success-text later:[&.is-blocked]:border-[color:color-mix(in_srgb,_var(--danger)_45%,_transparent)] later:[&.is-blocked]:text-danger-text later-2:[&.is-merge]:border-[color:color-mix(in_srgb,_var(--accent-2)_50%,_transparent)] later-2:[&.is-merge]:text-text-secondary later-3:[&.is-warning]:border-[color:color-mix(in_srgb,_var(--warning)_50%,_transparent)] later-3:[&.is-warning]:text-[color:var(--warning-text)] is-warning">
+        <div className="m-0 p-[9px_12px] border border-line rounded-[9px] text-[13px] [&_ul]:m-[4px_0_0] [&_ul]:pl-[18px] later:[&_p]:m-[4px_0_0] [&_a]:text-accent-text [&.is-ok]:border-[color:color-mix(in_srgb,_var(--success)_45%,_transparent)] [&.is-ok]:text-success-text later:[&.is-blocked]:border-[color:color-mix(in_srgb,_var(--danger)_45%,_transparent)] later:[&.is-blocked]:text-danger-text later-2:[&.is-merge]:border-[color:color-mix(in_srgb,_var(--accent-2)_50%,_transparent)] later-2:[&.is-merge]:text-text-secondary later-3:[&.is-warning]:border-[color:color-mix(in_srgb,_var(--warning)_50%,_transparent)] later-3:[&.is-warning]:text-[color:var(--warning-text)] is-warning">
           <ul>{warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul>
           {isAdmin ? (
-            <label className="grid gap-1 mt-2 text-text-secondary text-[11.5px] [&_textarea]:w-full">
+            <label className="grid gap-1 mt-2 text-text-secondary text-[13px] [&_textarea]:w-full">
               <span>Override remarks (required to save)</span>
               <textarea rows={2} value={overrideRemarks} onChange={(event) => setOverrideRemarks(event.target.value)} />
             </label>
           ) : (
-            <p>Pumili ng ibang oras o handler, o hilingin sa Admin.</p>
+            <p>Pick another time or handler, or ask Admin.</p>
           )}
         </div>
       )}
 
       {slots.length > 0 && status !== 'ok' && (
-        <div className="grid gap-[6px] text-muted text-[11.5px] [&_div]:flex [&_div]:flex-wrap [&_div]:gap-[6px]">
-          <span>Suggested times (click to fill the form — it does not save):</span>
+        <div className="grid gap-[6px] text-muted text-[13px] [&_div]:flex [&_div]:flex-wrap [&_div]:gap-[6px]">
+          <span>Suggested times</span>
           <div>{slots.map((slot) => (
             <button key={slot.start_at} type="button" className="ghost-button later:min-h-[38px] inline-flex items-center justify-center later:gap-[7px] later:p-[0_14px] border later:border-line-strong later:rounded-[10px] later:text-text-secondary later:[background:transparent] later:text-[13px] later:font-[650] later:[transition:color_.16s_ease,_background_.16s_ease,_border-color_.16s_ease] later:[&:hover:not(:disabled)]:text-text later:[&:hover:not(:disabled)]:border-accent later:[&:hover:not(:disabled)]:[background:var(--hover)] focus-visible:[outline:2px_solid_var(--accent)] focus-visible:[outline-offset:2px] [.branch-production-line_&]:min-h-[40px]" onClick={() => onSuggestion(slot)}>{slot.label}</button>
           ))}</div>

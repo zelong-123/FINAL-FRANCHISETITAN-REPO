@@ -292,6 +292,8 @@ test('Schedule activity: the Applicant list holds only who can be booked now, th
   const trainee = await person('training');
   const list = async (type: string, token = admin) => (await call('GET', `/activities/bookable?activity_type=${type}`, { token })).json.data.map((r: any) => Number(r.id));
   const o = await list('orientation');
+  const rows = (await call('GET', '/activities/bookable?activity_type=orientation', { token: admin })).json.data;
+  assert.ok(rows.every((r: any) => r.assigned_sales_user_id), 'the form fills the handler from the applicant');
   assert.deepEqual([ready, older, booked, loi, trainee].map((a) => o.includes(a.id)), [true, true, false, false, false]);
   assert.equal((await list('training')).includes(trainee.id), false, 'the Orientation is not done yet');
   await q(`update applicants set milestones = '{"orientation_attended": true}' where id = $1`, [trainee.id]);
