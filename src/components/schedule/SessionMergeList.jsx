@@ -57,7 +57,7 @@ export default function SessionMergeList({ targets, people, dropTargetId, busy, 
   const rows = (view === 'available' ? open : view === 'locked' ? locked : [...open, ...locked]).filter(matches);
 
   return (
-    <section className="ms-merge-section min-h-0 flex flex-col gap-4 p-[24px_28px_28px] max-[640px]:p-4" aria-label="Merge into">
+    <section className="h-full min-h-0 flex flex-col gap-4 p-[24px_28px_28px] max-[640px]:p-4" aria-label="Merge into">
       <div className="flex-none">
         <h3 className="m-0 text-text text-[16px] font-[650]">Merge into…</h3>
         <p className="m-[5px_0_0] text-muted text-[12.5px]">{view === 'available' ? 'Sessions that can take these applicants.' : 'Choose an available session. A locked one shows why it cannot be used.'}</p>
