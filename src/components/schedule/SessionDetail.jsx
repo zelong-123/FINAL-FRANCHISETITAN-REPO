@@ -182,9 +182,10 @@ export default function SessionDetail({ preview = null, sessionId, can, onClose,
       flush
     >
       {(error || notice) && <div className="p-[14px_20px_0]"><Notice type="error">{error}</Notice><Notice type="success">{notice}</Notice></div>}
+      {/* One size for the window, merging or not, however many applicants: the lists scroll inside. */}
       {session && (
         <SkeletonShape when={waiting} label="Loading the session">
-        <div className={`flex flex-col min-[901px]:max-h-[min(620px,calc(100dvh_-_150px))] ${mergeOpen ? 'min-[901px]:h-[min(620px,calc(100dvh_-_150px))]' : ''}`}>
+        <div className="flex flex-col min-[901px]:h-[min(620px,calc(100dvh_-_150px))]">
           <dl className="flex-none m-0 p-[13px_20px] border-b border-line grid gap-x-5 gap-y-3 grid-cols-2 min-[901px]:grid-cols-[repeat(5,minmax(0,1fr))]">
             {facts.map(([Icon, label, value]) => (
               <div key={label} className="min-w-0"><dt className="flex items-center gap-[6px] text-muted text-[12px] font-[650] uppercase tracking-[.04em]"><Icon aria-hidden="true" className="text-[11px]" />{label}</dt><dd className="m-[4px_0_0] text-text text-[13.5px]">{value}</dd></div>
@@ -196,7 +197,7 @@ export default function SessionDetail({ preview = null, sessionId, can, onClose,
             {session.remarks && <div className="col-span-full"><dt className="text-muted text-[12px] font-[650] uppercase tracking-[.04em]">Remarks</dt><dd className="m-[4px_0_0] text-text-secondary text-[13px]">{session.remarks}</dd></div>}
           </dl>
 
-          <div className={`flex-1 min-h-0 grid grid-cols-[minmax(0,1fr)] ${mergeOpen ? 'min-[901px]:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] min-[901px]:grid-rows-[minmax(0,1fr)]' : ''}`}>
+          <div className={`flex-1 min-h-0 grid grid-cols-[minmax(0,1fr)] min-[901px]:grid-rows-[minmax(0,1fr)] ${mergeOpen ? 'min-[901px]:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]' : ''}`}>
             {mergeOpen && <SessionMergeList targets={mergeTargets} people={participants.length} dropTargetId={dropTargetId} busy={busy} onMerge={(target) => openMergeConfirm(target)} />}
 
             <section className={`min-h-0 flex flex-col gap-3 p-[16px_20px_20px] ${mergeOpen ? 'max-[900px]:border-t min-[901px]:border-l border-line' : ''}`}>
@@ -219,7 +220,7 @@ export default function SessionDetail({ preview = null, sessionId, can, onClose,
                   {!history.length && <li className="py-[9px] text-muted text-[13px]">Nothing recorded yet.</li>}
                 </ol>
               ) : !shownPeople.length ? <p className="m-0 text-muted text-[13px]">{participants.length ? 'No applicant matches.' : 'This session has no participants left.'}</p> : (
-              <ul className="grid gap-[8px] m-0 p-0 [list-style:none] grid-cols-[repeat(auto-fit,minmax(min(100%,370px),1fr))]">
+              <ul className="grid gap-[8px] m-0 p-0 [list-style:none] grid-cols-[repeat(auto-fill,minmax(min(100%,370px),1fr))]">
                 {shownPeople.map((participant) => (
                   <li key={participant.id} onPointerDown={(event) => {
                     if (!dragging || busy || event.button !== 0) return;
