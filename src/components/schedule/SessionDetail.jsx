@@ -9,7 +9,7 @@ import { SkeletonShape } from '../SkeletonView';
 import { sampleSession } from '../../lib/skeletonSamples';
 import RecordCode from '../RecordCode';
 import { formatDate, titleCase } from '../../lib/format';
-import { STATUS_COLORS, activityLabel, formatSessionRange, participantDidNotAttend, statusLabel } from '../../lib/scheduleSessions';
+import { STATUS_COLORS, formatSessionRange, participantDidNotAttend, statusLabel } from '../../lib/scheduleSessions';
 
 /*
  * Session details: participants, history and the actions the role may take.
@@ -136,7 +136,7 @@ export default function SessionDetail({ preview = null, sessionId, can, onClose,
 
   const floatingRow = drag && typeof document !== 'undefined' ? createPortal(
     <div style={{ position: 'fixed', left: drag.x, top: drag.y, width: drag.width, zIndex: 2147483601, pointerEvents: 'none', boxShadow: '0 14px 36px rgba(0,0,0,.5)', border: '1px solid var(--accent)', borderRadius: '9px', background: 'color-mix(in srgb, var(--panel) 80%, transparent)', opacity: 0.85, padding: '8px 10px' }} className="flex items-center gap-3">
-      <span aria-hidden="true" className="w-[34px] h-[34px] shrink-0 grid place-items-center rounded-full bg-surface-strong text-text-secondary text-[12px] font-[600]">{(drag.name || 'A').split(' ').map((part) => part[0]).slice(0, 2).join('').toUpperCase()}</span>
+      <span aria-hidden="true" className="w-[34px] h-[34px] shrink-0 grid place-items-center rounded-full text-[#fff] text-[12px] font-[700] [background:linear-gradient(135deg,_var(--accent),_var(--accent-2))]">{(drag.name || 'A').split(' ').map((part) => part[0]).slice(0, 2).join('').toUpperCase()}</span>
       <div className="grid gap-[2px] min-w-0"><strong>{drag.name}</strong><small className="text-muted text-[11px]">{drag.code}</small></div>
     </div>,
     document.body,
@@ -150,7 +150,7 @@ export default function SessionDetail({ preview = null, sessionId, can, onClose,
   const shownPeople = participants.filter((p) => !words || `${p.applicant?.full_name} ${p.applicant?.applicant_code}`.toLowerCase().includes(words));
   const dragging = mergeOpen && Boolean(mergeTargets?.length) && can.merge;
   const facts = session ? [
-    ['Activity', activityLabel(session.activity_type)],
+    ['When', known ? formatSessionRange(session.start_at, session.end_at) : <span className="sk-fill h-[12px] w-[150px]" />],
     ['Brand', session.brand?.name || (session.activity_type === 'orientation' ? 'Any (Orientation/Tasting)' : '—')],
     ['Handler', session.handler?.full_name || '—'],
     ['Venue', session.venue || '—'],
@@ -161,8 +161,7 @@ export default function SessionDetail({ preview = null, sessionId, can, onClose,
     {floatingRow}
     <Modal
       title={(
-        <span className="flex flex-col gap-[7px]">
-          <span className="flex flex-wrap items-center gap-x-[10px] gap-y-1">
+        <span className="flex flex-wrap items-center gap-x-[10px] gap-y-1">
             <span className={`text-[18px] font-[800] tracking-[-.01em] ${session?.status === 'cancelled' ? 'line-through decoration-[2px] text-muted' : ''}`}>{session ? `${session.activity_label} session` : 'Session'}</span>
             {session && known && (
               <span className="inline-flex items-center gap-[7px] text-text-secondary text-[12.5px] font-normal tracking-normal">
@@ -170,10 +169,6 @@ export default function SessionDetail({ preview = null, sessionId, can, onClose,
               </span>
             )}
             {session?.merge_suggested && <span className="text-muted text-[12.5px] font-normal tracking-normal">Merge suggested</span>}
-          </span>
-          {session && (known
-            ? <span className="flex items-center gap-[7px] text-text-secondary text-[13px] font-normal">{formatSessionRange(session.start_at, session.end_at)}</span>
-            : <span className="sk-fill h-[12px] w-[190px]" />)}
         </span>
       )}
       actions={live && known ? (
@@ -184,7 +179,7 @@ export default function SessionDetail({ preview = null, sessionId, can, onClose,
           {can.schedule && <button type="button" className={sessionButton} disabled={busy || waiting} onClick={() => onEdit?.(session)}><FaPenToSquare aria-hidden="true" className="min-[641px]:hidden" /><span className="max-[640px]:sr-only">Edit session</span></button>}
           {canMerge && (
             <button type="button" className={`${sessionButton} ${mergeOpen ? 'bg-hover!' : ''}`} aria-expanded={mergeOpen} disabled={busy || waiting} onClick={() => void toggleMerge()}>
-              {mergeOpen ? <><FaXmark aria-hidden="true" className="min-[641px]:hidden" /><span className="max-[640px]:sr-only">Close merge</span></> : <><FaCodeMerge aria-hidden="true" className="min-[641px]:hidden" /><span className="max-[640px]:sr-only">Merge…</span></>}
+              {mergeOpen ? <><FaXmark aria-hidden="true" /><span className="max-[640px]:sr-only">Close merge</span></> : <><FaCodeMerge aria-hidden="true" className="min-[641px]:hidden" /><span className="max-[640px]:sr-only">Merge…</span></>}
             </button>
           )}
           {can.cancel && <button type="button" className={`${sessionButton} text-[#f87171]! hover:bg-[rgba(248,113,113,.1)]!`} disabled={busy || waiting} onClick={() => setConfirm({ kind: 'cancel' })}><FaBan aria-hidden="true" className="min-[641px]:hidden" /><span className="max-[640px]:sr-only">Cancel session</span></button>}
@@ -202,7 +197,7 @@ export default function SessionDetail({ preview = null, sessionId, can, onClose,
       {session && (
         <SkeletonShape when={waiting} label="Loading the session">
         <div className="flex flex-col min-[901px]:h-[min(640px,calc(100dvh_-_150px))]">
-          <dl className="flex-none m-0 p-[20px_28px] max-[640px]:p-4 border-b border-line grid gap-x-7 gap-y-4 grid-cols-2 min-[901px]:grid-cols-[repeat(5,minmax(0,1fr))]">
+          <dl className="flex-none m-0 p-[20px_28px] max-[640px]:p-4 border-b border-line grid gap-x-7 gap-y-4 grid-cols-2 min-[901px]:grid-cols-[1.25fr_1.1fr_.8fr_1.1fr_1fr]">
             {facts.map(([label, value]) => (
               <div key={label} className="min-w-0"><dt className="text-muted text-[12.5px]">{label}</dt><dd className="m-[5px_0_0] text-text text-[14px]">{value}</dd></div>
             ))}
@@ -251,7 +246,7 @@ export default function SessionDetail({ preview = null, sessionId, can, onClose,
                     setDropTargetId(null);
                     if (current?.moved && current.target && !busy) openMergeConfirm(current.target, participant.applicant_id);
                   }} onPointerCancel={() => { dragRef.current = null; setDrag(null); setDropTargetId(null); }} title={dragging ? 'Drag onto a session to merge' : undefined} className={`flex items-center gap-[14px] min-h-[74px] p-[14px_16px] border border-line rounded-[10px] ${dragging ? 'cursor-grab touch-none select-none' : ''} ${drag?.id === participant.id ? 'opacity-40' : ''}`}>
-                    <span data-sk-block="" aria-hidden="true" className="w-[38px] h-[38px] shrink-0 grid place-items-center rounded-full bg-surface-strong text-text-secondary text-[12px] font-[600]">{(participant.applicant?.full_name || 'A').split(' ').map((part) => part[0]).slice(0, 2).join('').toUpperCase()}</span>
+                    <span data-sk-block="" aria-hidden="true" className="w-[38px] h-[38px] shrink-0 grid place-items-center rounded-full text-[#fff] text-[12px] font-[700] [background:linear-gradient(135deg,_var(--accent),_var(--accent-2))]">{(participant.applicant?.full_name || 'A').split(' ').map((part) => part[0]).slice(0, 2).join('').toUpperCase()}</span>
                     <div className="flex-1 min-w-0 grid justify-items-start gap-[5px]">
                       <span className="text-text text-[14px] font-[600]">{participant.applicant?.full_name || 'Applicant'}</span>
                       <span className="flex flex-wrap items-center gap-x-[8px] text-[12.5px] text-muted [&_.record-code-text]:text-muted!">
@@ -264,7 +259,7 @@ export default function SessionDetail({ preview = null, sessionId, can, onClose,
                     {live && (
                       <div className="flex-none flex gap-[6px]">
                         {can.schedule && !participant.activity_done && participant.attendance_status !== 'attended' && <button type="button" className={sessionButton} disabled={busy} onClick={() => onSetAgain?.(session, participant.applicant)}><FaRotate aria-hidden="true" /><span className="max-[640px]:sr-only">Set again</span></button>}
-                        {can.remove && <button type="button" className={`${sessionButton} w-[34px] px-0! hover:text-[#f87171]! hover:border-[rgba(248,113,113,.5)]!`} disabled={busy} aria-label={`Remove ${participant.applicant?.full_name || 'applicant'}`} title="Remove from this session" onClick={() => setConfirm({ kind: 'remove', participant })}><FaTrashCan aria-hidden="true" /></button>}
+                        {can.remove && <button type="button" className={`${sessionButton} w-[34px] px-0! hover:border-[rgba(248,113,113,.5)]!`} disabled={busy} aria-label={`Remove ${participant.applicant?.full_name || 'applicant'}`} title="Remove from this session" onClick={() => setConfirm({ kind: 'remove', participant })}><FaTrashCan aria-hidden="true" className="text-[#f87171]" /></button>}
                       </div>
                     )}
                   </li>
