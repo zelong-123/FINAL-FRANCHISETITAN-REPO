@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { FaArrowRightArrowLeft, FaBan, FaCalendarDays, FaChevronDown, FaClock, FaCodeMerge, FaLocationDot, FaPenToSquare, FaRotate, FaTag, FaTrashCan, FaUser, FaUsers, FaClockRotateLeft } from 'react-icons/fa6';
+import { FaArrowRightArrowLeft, FaBan, FaCheck, FaClock, FaCodeMerge, FaLocationDot, FaPenToSquare, FaRotate, FaTag, FaTrashCan, FaUser, FaUsers, FaXmark } from 'react-icons/fa6';
+import SessionMergeList, { SearchBox, Segments, sessionButton } from './SessionMergeList';
 import { api, firstValidationMessage } from '../../lib/api';
 import { Modal, Notice } from '../ApiUi';
 import { SkeletonShape } from '../SkeletonView';
@@ -22,8 +23,10 @@ export default function SessionDetail({ preview = null, sessionId, can, onClose,
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState(null); // { kind, ... }
   const [remarks, setRemarks] = useState('');
-  const [mergeTargets, setMergeTargets] = useState(null);
-  const [historyOpen, setHistoryOpen] = useState(false);
+  const [mergeOpen, setMergeOpen] = useState(false);
+  const [mergeTargets, setMergeTargets] = useState(null); // null while the list loads
+  const [tab, setTab] = useState('applicants'); // or 'history'
+  const [query, setQuery] = useState('');
   const [dropTargetId, setDropTargetId] = useState(null);
   const [mergePick, setMergePick] = useState([]); // applicant ids chosen for the merge confirmation
   const [drag, setDrag] = useState(null); // { id, x, y, width, height, offsetY } while an applicant row is dragged
@@ -71,10 +74,13 @@ export default function SessionDetail({ preview = null, sessionId, can, onClose,
   const didNotAttendCount = participants.filter(didNotAttend).length;
 
   const toggleMerge = async () => {
-    if (mergeTargets) {
-      setMergeTargets(null);
+    if (mergeOpen) {
+      setMergeOpen(false);
       return;
     }
+    setMergeTargets(null);
+    setMergeOpen(true);
+    setTab('applicants');
     setBusy(true);
     setError('');
     try {
@@ -89,17 +95,20 @@ export default function SessionDetail({ preview = null, sessionId, can, onClose,
       // Details (time, handler, venue) for the list, from the calendar feed. Targets the server did not return (past or same day) are not shown.
       const feed = verdicts.size ? await api.get('/schedule-sessions', { from, to }) : { data: [] };
       const visible = (feed.data || []).filter((row) => verdicts.has(row.id) && dayOf(row.start_at) > today);
-      setMergeTargets(visible.map((row) => ({ ...row, locked: verdicts.get(row.id).status !== 'mergeable', lockedReason: verdicts.get(row.id).reasons?.[0] })));
+      setMergeTargets(visible.map((row) => ({ ...row, partial: verdicts.get(row.id).partial ?? null, locked: verdicts.get(row.id).status !== 'mergeable' && !verdicts.get(row.id).partial, lockedReason: verdicts.get(row.id).reasons?.[0] })));
     } catch (mergeError) {
+      setMergeOpen(false);
       setError(firstValidationMessage(mergeError));
     } finally {
       setBusy(false);
     }
   };
 
-  // Pick which applicants move: all of them by default, so the drag and Merge here buttons keep working.
-  const openMergeConfirm = (target) => {
-    setMergePick(participants.map((p) => p.applicant_id));
+  // Pick which applicants move: all of them by default, or as many as the open seats take when the whole group does not fit.
+  // Dragged: only the applicant that was dropped is chosen; the others can still be ticked.
+  const openMergeConfirm = (target, dragged = null) => {
+    const able = target.partial?.applicant_ids;
+    setMergePick(dragged ? [dragged].filter((id) => !able || able.includes(id)) : target.partial ? target.partial.applicant_ids.slice(0, target.partial.seats) : participants.map((p) => p.applicant_id));
     setConfirm({ kind: 'merge', target });
   };
 
@@ -119,93 +128,112 @@ export default function SessionDetail({ preview = null, sessionId, can, onClose,
     document.body,
   ) : null;
 
+  const known = !waiting || Boolean(preview); // opened from a card: its time and status are real already
+  const canMerge = live && can.merge && session.activity_type !== 'training';
+  const history = (session?.history || []).slice().reverse();
+  const seats = Number(session?.max_capacity || 0) || Number(String(session?.occupancy || '').split('/')[1]?.match(/\d+/)?.[0] || 0);
+  const words = query.trim().toLowerCase();
+  const shownPeople = participants.filter((p) => !words || `${p.applicant?.full_name} ${p.applicant?.applicant_code}`.toLowerCase().includes(words));
+  const dragging = mergeOpen && Boolean(mergeTargets?.length) && can.merge;
+  const facts = session ? [
+    [FaArrowRightArrowLeft, 'Activity', activityLabel(session.activity_type)],
+    [FaTag, 'Brand', session.brand?.name || (session.activity_type === 'orientation' ? 'Any (Orientation/Tasting)' : '—')],
+    [FaUser, 'Handler', session.handler?.full_name || '—'],
+    [FaLocationDot, 'Venue', session.venue || '—'],
+  ] : [];
+
   return (
     <>
     {floatingRow}
     <Modal
-      title={session?.status === 'cancelled' ? (
-        <span className="inline-flex items-center gap-2">
-          <span className="text-[18px] font-[800] tracking-[-.01em] line-through decoration-[2px] text-muted">{`${session.activity_label} session`}</span>
-          <span className="p-[2px_9px] rounded-[999px] border border-[rgba(239,68,68,0.5)] bg-[rgba(239,68,68,0.14)] text-[#fca5a5] text-[11px] font-[700]">Cancelled</span>
+      title={(
+        <span className="flex flex-col gap-[5px] py-[2px]">
+          <span className="flex flex-wrap items-center gap-x-[10px] gap-y-1">
+            <span className={`text-[18px] font-[800] tracking-[-.01em] ${session?.status === 'cancelled' ? 'line-through decoration-[2px] text-muted' : ''}`}>{session ? `${session.activity_label} session` : 'Session'}</span>
+            {session && known && (
+              <span className="inline-flex items-center gap-[6px] p-[2px_9px] rounded-[999px] [background:color-mix(in_srgb,_var(--chip)_16%,_transparent)] text-[color:var(--chip)] text-[11px] font-[600]" style={{ '--chip': STATUS_COLORS[session.status] }}>
+                <i aria-hidden="true" className="w-[6px] h-[6px] rounded-full bg-current" />{statusLabel(session.status)}
+              </span>
+            )}
+            {session?.merge_suggested && <span className="p-[2px_9px] rounded-[999px] [background:color-mix(in_srgb,_var(--accent-2)_85%,_transparent)] text-[#fff] text-[11px] font-[600]">Merge suggested</span>}
+          </span>
+          {session && (known
+            ? <span className="flex items-center gap-[7px] text-text-secondary text-[13px] font-normal"><FaClock aria-hidden="true" className="text-[#aab4ff] text-[13px]" />{formatSessionRange(session.start_at, session.end_at)}</span>
+            : <span className="sk-fill h-[12px] w-[190px]" />)}
         </span>
-      ) : <span className="text-[18px] font-[800] tracking-[-.01em]">{session ? `${session.activity_label} session` : 'Session'}</span>}
+      )}
+      actions={live && known ? (
+        <>
+          {can.confirm && session.status === 'pending' && (
+            <button type="button" className={`${sessionButton} border-transparent! bg-primary! text-white! hover:bg-[var(--primary-hover)]!`} disabled={busy || waiting} onClick={() => setConfirm({ kind: 'confirm' })}><FaCheck aria-hidden="true" /><span className="max-[640px]:sr-only">Approve</span></button>
+          )}
+          {can.schedule && <button type="button" className={sessionButton} disabled={busy || waiting} onClick={() => onEdit?.(session)}><FaPenToSquare aria-hidden="true" /><span className="max-[640px]:sr-only">Edit session</span></button>}
+          {canMerge && (
+            <button type="button" className={`${sessionButton} ${mergeOpen ? 'border-[var(--accent)]! text-[#aab4ff]!' : ''}`} aria-expanded={mergeOpen} disabled={busy || waiting} onClick={() => void toggleMerge()}>
+              {mergeOpen ? <><FaXmark aria-hidden="true" /><span className="max-[640px]:sr-only">Close merge</span></> : <><FaCodeMerge aria-hidden="true" /><span className="max-[640px]:sr-only">Merge…</span></>}
+            </button>
+          )}
+          {can.cancel && <button type="button" className={`${sessionButton} border-transparent! bg-[#c9374a]! text-white! hover:bg-[#dc4257]!`} disabled={busy || waiting} onClick={() => setConfirm({ kind: 'cancel' })}><FaBan aria-hidden="true" /><span className="max-[640px]:sr-only">Cancel session</span></button>}
+        </>
+      ) : null}
       onClose={onClose}
       size="wide"
       chromeColor="#070A13"
+      flush
     >
-      <Notice type="error">{error}</Notice>
-      <Notice type="success">{notice}</Notice>
+      {(error || notice) && <div className="p-[14px_20px_0]"><Notice type="error">{error}</Notice><Notice type="success">{notice}</Notice></div>}
       {session && (
         <SkeletonShape when={waiting} label="Loading the session">
-        <div className="grid gap-5 h-[560px] content-start overflow-y-auto pr-1 [&_h4]:m-0 [&_h4]:text-text [&_h4]:text-[13px] [&_h4]:font-[700] [&_h4]:flex [&_h4]:items-center [&_h4]:gap-2">
-          <header className="grid gap-3 [&_h3]:m-0 [&_h3]:text-text [&_h3]:text-[17px] [&_dl]:grid [&_dl]:grid-cols-[repeat(auto-fit,_minmax(140px,_1fr))] [&_dl]:gap-0 [&_dl]:m-0 [&_dt]:text-muted [&_dt]:text-[13px] [&_dt]:font-[700] [&_dt]:uppercase [&_dt]:tracking-[.04em] [&_dd]:m-[2px_0_0] [&_dd]:text-text-secondary [&_dd]:text-[13px] [&_.ms-merge-badge]:relative">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="flex items-center gap-2"><FaClock aria-hidden="true" className="text-muted text-[15px]" />{formatSessionRange(session.start_at, session.end_at)}</h3>
-              <div className="flex flex-wrap items-center gap-2">
-              <span className="[justify-self:start] p-[2px_9px] [border:0] rounded-[999px] [background:color-mix(in_srgb,_var(--chip)_16%,_transparent)] text-[color:var(--chip)] text-[11px] font-[600]" style={{ '--chip': STATUS_COLORS[session.status] }}>{statusLabel(session.status)}</span>
-              {session.merge_suggested && <span className="ms-merge-badge [justify-self:start] p-[1px_6px] rounded-[999px] [background:color-mix(in_srgb,_var(--accent-2)_85%,_transparent)] text-[#fff] text-[9px] not-italic font-[650]">Merge suggested</span>}
+        <div className={`flex flex-col min-[901px]:max-h-[min(620px,calc(100dvh_-_150px))] ${mergeOpen ? 'min-[901px]:h-[min(620px,calc(100dvh_-_150px))]' : ''}`}>
+          <dl className="flex-none m-0 p-[13px_20px] border-b border-line grid gap-x-5 gap-y-3 grid-cols-2 min-[901px]:grid-cols-[repeat(5,minmax(0,1fr))]">
+            {facts.map(([Icon, label, value]) => (
+              <div key={label} className="min-w-0"><dt className="flex items-center gap-[6px] text-muted text-[12px] font-[650] uppercase tracking-[.04em]"><Icon aria-hidden="true" className="text-[11px]" />{label}</dt><dd className="m-[4px_0_0] text-text text-[13.5px]">{value}</dd></div>
+            ))}
+            <div className="min-w-0">
+              <dt className="flex items-center justify-between gap-2 text-muted text-[12px] font-[650] uppercase tracking-[.04em]"><span className="flex items-center gap-[6px]"><FaUsers aria-hidden="true" className="text-[11px]" />Applicants</span><span className="text-[#aab4ff] normal-case tracking-normal whitespace-nowrap">{session.occupancy}</span></dt>
+              <dd className="m-[9px_0_0] h-[5px] rounded-full bg-surface-strong overflow-hidden"><span data-sk-block="" className="block h-full rounded-full bg-[var(--accent)]" style={{ width: `${seats ? Math.min(100, (participants.length / seats) * 100) : 0}%` }} /></dd>
+            </div>
+            {session.remarks && <div className="col-span-full"><dt className="text-muted text-[12px] font-[650] uppercase tracking-[.04em]">Remarks</dt><dd className="m-[4px_0_0] text-text-secondary text-[13px]">{session.remarks}</dd></div>}
+          </dl>
+
+          <div className={`flex-1 min-h-0 grid grid-cols-[minmax(0,1fr)] ${mergeOpen ? 'min-[901px]:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] min-[901px]:grid-rows-[minmax(0,1fr)]' : ''}`}>
+            {mergeOpen && <SessionMergeList targets={mergeTargets} people={participants.length} dropTargetId={dropTargetId} busy={busy} onMerge={(target) => openMergeConfirm(target)} />}
+
+            <section className={`min-h-0 flex flex-col gap-3 p-[16px_20px_20px] ${mergeOpen ? 'max-[900px]:border-t min-[901px]:border-l border-line' : ''}`}>
+              <div className="flex-none flex flex-wrap items-center gap-3">
+                <Segments label="Session details" value={tab} onChange={setTab} options={[['applicants', `Applicants (${participants.length})`], ['history', `History (${history.length})`]]} />
+                {didNotAttendCount > 0 && <span className="text-[12px] text-[#ef4444] whitespace-nowrap">{didNotAttendCount} did not attend</span>}
+                {tab === 'applicants' && participants.length > 1 && <SearchBox value={query} onChange={setQuery} placeholder="Filter applicants by name or ID…" className={mergeOpen ? 'basis-full' : 'ml-auto w-[320px]'} />}
               </div>
-            </div>
-            <dl className="p-[12px_0] border-y border-line">
-              <div className="p-[0_14px] border-l border-line first:border-l-0 first:pl-0"><dt className="flex items-center gap-[6px]"><FaArrowRightArrowLeft aria-hidden="true" />Activity</dt><dd>{activityLabel(session.activity_type)}</dd></div>
-              <div className="p-[0_14px] border-l border-line"><dt className="flex items-center gap-[6px]"><FaTag aria-hidden="true" />Brand</dt><dd>{session.brand?.name || (session.activity_type === 'orientation' ? 'Any (Orientation/Tasting)' : '—')}</dd></div>
-              <div className="p-[0_14px] border-l border-line"><dt className="flex items-center gap-[6px]"><FaUser aria-hidden="true" />Handler</dt><dd>{session.handler?.full_name || '—'}</dd></div>
-              <div className="p-[0_14px] border-l border-line"><dt className="flex items-center gap-[6px]"><FaLocationDot aria-hidden="true" />Venue</dt><dd>{session.venue || '—'}</dd></div>
-              <div className="p-[0_14px] border-l border-line"><dt className="flex items-center gap-[6px]"><FaUsers aria-hidden="true" />Applicants</dt><dd>{session.occupancy}</dd></div>
-              {session.remarks && <div className="full [.ap-grid_&]:col-span-full"><dt>Remarks</dt><dd>{session.remarks}</dd></div>}
-            </dl>
-          </header>
-
-          {live && (
-            <div className="flex flex-wrap gap-2">
-              {can.confirm && session.status === 'pending' && (
-                <button type="button" className="primary-button [-webkit-tap-highlight-color:transparent] min-h-[42px] inline-flex items-center justify-center gap-2 p-[0_16px] border border-transparent rounded-[12px] text-[#fff] [background:linear-gradient(135deg,_var(--accent),_var(--accent-2))] [box-shadow:0_12px_28px_color-mix(in_srgb,_var(--accent)_20%,_transparent)] text-[12px] font-[760] tracking-[.01em] [transition:transform_.18s_ease,_box-shadow_.18s_ease,_filter_.18s_ease] [&:hover:not(:disabled)]:[transform:translateY(-2px)] [&:hover:not(:disabled)]:[box-shadow:0_17px_34px_color-mix(in_srgb,_var(--accent)_27%,_transparent)] [&:hover:not(:disabled)]:[filter:saturate(1.08)] later:[&:active:not(:disabled)]:[transform:translateY(0)]" disabled={busy} onClick={() => setConfirm({ kind: 'confirm' })}>Confirm</button>
-              )}
-              {can.schedule && <button type="button" className="ghost-button later:min-h-[38px] inline-flex items-center justify-center later:gap-[7px] later:p-[0_14px] border later:border-line-strong later:rounded-[10px] later:text-text-secondary later:[background:transparent] later:text-[13px] later:font-[650] later:[transition:color_.16s_ease,_background_.16s_ease,_border-color_.16s_ease] later:[&:hover:not(:disabled)]:text-text later:[&:hover:not(:disabled)]:border-accent later:[&:hover:not(:disabled)]:[background:var(--hover)] focus-visible:[outline:2px_solid_var(--accent)] focus-visible:[outline-offset:2px] [.branch-production-line_&]:min-h-[40px]" disabled={busy} onClick={() => onEdit(session)}><FaPenToSquare aria-hidden="true" />Edit</button>}
-              {can.merge && session.activity_type !== 'training' && (
-                <button type="button" className="ghost-button later:min-h-[38px] inline-flex items-center justify-center later:gap-[7px] later:p-[0_14px] border later:border-line-strong later:rounded-[10px] later:text-text-secondary later:[background:transparent] later:text-[13px] later:font-[650] later:[transition:color_.16s_ease,_background_.16s_ease,_border-color_.16s_ease] later:[&:hover:not(:disabled)]:text-text later:[&:hover:not(:disabled)]:border-accent later:[&:hover:not(:disabled)]:[background:var(--hover)] focus-visible:[outline:2px_solid_var(--accent)] focus-visible:[outline-offset:2px] [.branch-production-line_&]:min-h-[40px]" disabled={busy} onClick={() => void toggleMerge()} aria-expanded={Boolean(mergeTargets)} style={mergeTargets ? { borderColor: 'var(--accent)', boxShadow: '0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent)' } : undefined}><FaCodeMerge aria-hidden="true" />Merge…</button>
-              )}
-              {can.cancel && <button type="button" className="danger-button [-webkit-tap-highlight-color:transparent] min-h-[42px] inline-flex items-center justify-center gap-2 p-[0_16px] border border-transparent rounded-[12px] text-[#fff] text-[12px] font-[760] tracking-[.01em] [transition:transform_.18s_ease,_box-shadow_.18s_ease,_filter_.18s_ease] later:[background:linear-gradient(135deg,_#ef596b,_#c9374a)] later:[box-shadow:0_12px_28px_color-mix(in_srgb,_var(--danger)_21%,_transparent)]" disabled={busy} onClick={() => setConfirm({ kind: 'cancel' })}><FaBan aria-hidden="true" />Cancel session</button>}
-            </div>
-          )}
-
-          {mergeTargets && (
-            <section className="ms-merge-section grid gap-3 [&_ul]:grid [&_ul]:gap-[6px] [&_ul]:m-0 [&_ul]:p-0 [&_ul]:[list-style:none] [&_li]:flex [&_li]:flex-wrap [&_li]:items-center [&_li]:justify-between [&_li]:gap-2 [&_li]:p-[8px_10px] [&_li]:border [&_li]:border-line [&_li]:rounded-[9px] [&_li]:[background:var(--surface-subtle)] [&_li>span]:flex [&_li>span]:items-center [&_li>span]:gap-2 [&_li>span]:text-[15px] [&_li>span]:text-text-secondary">
-              <h4><FaCodeMerge aria-hidden="true" className="text-muted" />Merge into…</h4>
-              {mergeTargets.length === 0 ? <p className="text-muted text-[12px]">No session can take these applicants right now.</p> : (
-                <ul>
-                  {mergeTargets.map((target, index) => (
-                    <li key={target.id} data-merge-target={target.id} className={`ms-merge-item ${target.locked ? 'opacity-60' : ''}`} style={{ '--i': index, ...(dropTargetId === target.id ? { borderColor: 'var(--accent)' } : {}) }}>
-                      <span><FaCalendarDays aria-hidden="true" className="text-muted shrink-0" />{formatSessionRange(target.start_at, target.end_at)} · {target.brand?.name || 'Any brand'} · {target.handler?.full_name || 'No handler'} · {target.venue || 'No venue'} · {target.occupancy}</span>
-                      {target.locked ? <span title={target.lockedReason} className="text-muted text-[11px] font-[700] tracking-[.06em] uppercase">Locked</span> : <button type="button" className="primary-button [-webkit-tap-highlight-color:transparent] min-h-[42px] inline-flex items-center justify-center gap-2 p-[0_16px] border border-transparent rounded-[12px] text-[#fff] [background:linear-gradient(135deg,_var(--accent),_var(--accent-2))] [box-shadow:0_12px_28px_color-mix(in_srgb,_var(--accent)_20%,_transparent)] text-[12px] font-[760] tracking-[.01em] [transition:transform_.18s_ease,_box-shadow_.18s_ease,_filter_.18s_ease] [&:hover:not(:disabled)]:[transform:translateY(-2px)] [&:hover:not(:disabled)]:[box-shadow:0_17px_34px_color-mix(in_srgb,_var(--accent)_27%,_transparent)] [&:hover:not(:disabled)]:[filter:saturate(1.08)] later:[&:active:not(:disabled)]:[transform:translateY(0)]" disabled={busy} onClick={() => openMergeConfirm(target)}>Merge here</button>}
+              {tab === 'applicants' && dragging && <p className="flex-none m-0 text-muted text-[12px]">Choose Merge into, or drag an applicant onto an available session.</p>}
+              <div className="min-h-0 min-[901px]:overflow-y-auto pr-[2px]">
+              {tab === 'history' ? (
+                <ol className="m-0 p-0 [list-style:none] divide-y divide-line">
+                  {history.map((row) => (
+                    <li key={row.id} className="grid gap-[2px] py-[9px]">
+                      <span className="text-text text-[13px]">{titleCase(row.action)}</span>
+                      <span className="text-muted text-[12px]">{formatDate(row.created_at, true)} · {row.performed_by_name || 'System'}{row.performed_by_role ? ` (${row.performed_by_role})` : ''}</span>
+                      {row.remarks && <span className="text-text-secondary text-[12px]">{row.remarks}</span>}
                     </li>
                   ))}
-                </ul>
-              )}
-            </section>
-          )}
-
-          <section className="grid gap-3">
-            <h4><FaUsers aria-hidden="true" className="text-muted" />Participants ({participants.length}){didNotAttendCount > 0 && (
-              <em className="not-italic text-[10px] font-[700] whitespace-nowrap" style={{ color: '#ef4444' }}>{didNotAttendCount} did not attend</em>
-            )}</h4>
-            {participants.length === 0 ? <p className="text-muted text-[12px]">This session has no participants left.</p> : (
-              <ul className="grid gap-[6px] m-0 p-0 [list-style:none] [&_li]:flex [&_li]:flex-wrap [&_li]:items-center [&_li]:justify-between [&_li]:gap-2 [&_li]:p-[8px_10px] [&_li]:border [&_li]:border-line [&_li]:rounded-[9px] [&_li]:[background:var(--surface-subtle)] [&_li>div:first-child]:flex [&_li>div:first-child]:items-center [&_li>div:first-child]:gap-3 [&_small]:text-muted [&_small]:text-[11px]">
-                {participants.map((participant) => (
+                  {!history.length && <li className="py-[9px] text-muted text-[13px]">Nothing recorded yet.</li>}
+                </ol>
+              ) : !shownPeople.length ? <p className="m-0 text-muted text-[13px]">{participants.length ? 'No applicant matches.' : 'This session has no participants left.'}</p> : (
+              <ul className="grid gap-[8px] m-0 p-0 [list-style:none] grid-cols-[repeat(auto-fit,minmax(min(100%,370px),1fr))]">
+                {shownPeople.map((participant) => (
                   <li key={participant.id} onPointerDown={(event) => {
-                    if (!mergeTargets || !can.merge || busy || event.button !== 0) return;
+                    if (!dragging || busy || event.button !== 0) return;
                     if (event.target.closest('button')) return;
                     const rect = event.currentTarget.getBoundingClientRect();
-                    dragRef.current = { id: participant.id, startY: event.clientY, rowTop: rect.top, offsetY: event.clientY - rect.top, moved: false, target: null };
+                    dragRef.current = { id: participant.id, startX: event.clientX, startY: event.clientY, offsetX: event.clientX - rect.left, offsetY: event.clientY - rect.top, moved: false, target: null };
                     event.currentTarget.setPointerCapture(event.pointerId);
                   }} onPointerMove={(event) => {
                     const current = dragRef.current;
                     if (!current || current.id !== participant.id) return;
-                    if (!current.moved && Math.abs(event.clientY - current.startY) < 4) return;
+                    if (!current.moved && Math.hypot(event.clientX - current.startX, event.clientY - current.startY) < 4) return;
                     current.moved = true;
-                    // Only vertical movement: the row stays on the pointer's X, centered on the cursor.
                     const rect = event.currentTarget.getBoundingClientRect();
-                    setDrag({ id: participant.id, x: rect.left, width: rect.width, y: event.clientY - current.offsetY, name: participant.applicant?.full_name || 'Applicant', code: participant.applicant?.applicant_code || '' });
+                    setDrag({ id: participant.id, x: event.clientX - current.offsetX, width: rect.width, y: event.clientY - current.offsetY, name: participant.applicant?.full_name || 'Applicant', code: participant.applicant?.applicant_code || '' });
                     const under = document.elementFromPoint(event.clientX, event.clientY);
                     const targetRow = under?.closest?.('[data-merge-target]');
                     const targetId = targetRow ? Number(targetRow.dataset.mergeTarget) : null;
@@ -217,48 +245,31 @@ export default function SessionDetail({ preview = null, sessionId, can, onClose,
                     dragRef.current = null;
                     setDrag(null);
                     setDropTargetId(null);
-                    if (current?.moved && current.target && !busy) openMergeConfirm(current.target);
-                  }} onPointerCancel={() => { dragRef.current = null; setDrag(null); setDropTargetId(null); }} className={`${mergeTargets && can.merge ? 'cursor-grab touch-none' : ''} ${drag?.id === participant.id ? 'opacity-40' : ''}`}>
-                    <div className="flex items-center gap-3 min-w-0">
-                      <span data-sk-block="" aria-hidden="true" className="w-[34px] h-[34px] shrink-0 grid place-items-center rounded-full text-[#fff] text-[11px] font-[700] [background:linear-gradient(135deg,_var(--accent),_var(--accent-2))]">{(participant.applicant?.full_name || 'A').split(' ').map((part) => part[0]).slice(0, 2).join('').toUpperCase()}</span>
-                      <div className="grid gap-[2px] min-w-0">
-                      <strong>{participant.applicant?.full_name || `Applicant`}</strong>
+                    if (current?.moved && current.target && !busy) openMergeConfirm(current.target, participant.applicant_id);
+                  }} onPointerCancel={() => { dragRef.current = null; setDrag(null); setDropTargetId(null); }} className={`flex items-center gap-3 p-[11px_12px] border border-line rounded-[10px] bg-[var(--surface-subtle)] ${dragging ? 'cursor-grab touch-none select-none' : ''} ${drag?.id === participant.id ? 'opacity-40' : ''}`}>
+                    <span data-sk-block="" aria-hidden="true" className="w-[34px] h-[34px] shrink-0 grid place-items-center rounded-full text-[#fff] text-[11px] font-[700] [background:linear-gradient(135deg,_var(--accent),_var(--accent-2))]">{(participant.applicant?.full_name || 'A').split(' ').map((part) => part[0]).slice(0, 2).join('').toUpperCase()}</span>
+                    <div className="flex-1 min-w-0 grid justify-items-start gap-[2px]">
+                      <span className="flex flex-wrap items-center gap-x-[8px]">
+                        <span className="text-text text-[14px] font-[600]">{participant.applicant?.full_name || 'Applicant'}</span>
+                        {didNotAttend(participant)
+                          ? <span className="text-[12px] text-[#ef4444] whitespace-nowrap">Did not attend</span>
+                          : <span className="text-[12px] text-[#aab4ff]">{titleCase(participant.attendance_status)}{participant.admin_attended_by_name ? ` · Attended (${participant.admin_attended_by_name})` : ''}</span>}
+                      </span>
                       <RecordCode code={participant.applicant?.applicant_code} label="Applicant ID" />
-                      <small className="flex flex-wrap items-center gap-[6px]">
-                        <span>{titleCase(participant.attendance_status)}{participant.admin_attended_by_name ? ` · Attended (${participant.admin_attended_by_name})` : ''}</span>
-                        {didNotAttend(participant) && (
-                          <em className="not-italic text-[10px] font-[700] whitespace-nowrap" style={{ color: '#ef4444' }}>Did not attend</em>
-                        )}
-                      </small>
-                      </div>
                     </div>
                     {live && (
-                      <div className="flex flex-wrap gap-2">
-                        {can.schedule && !participant.activity_done && participant.attendance_status !== 'attended' && <button type="button" className="ghost-button later:min-h-[38px] inline-flex items-center justify-center later:gap-[7px] later:p-[0_14px] border later:border-line-strong later:rounded-[10px] later:text-text-secondary later:[background:transparent] later:text-[13px] later:font-[650] later:[transition:color_.16s_ease,_background_.16s_ease,_border-color_.16s_ease] later:[&:hover:not(:disabled)]:text-text later:[&:hover:not(:disabled)]:border-accent later:[&:hover:not(:disabled)]:[background:var(--hover)] focus-visible:[outline:2px_solid_var(--accent)] focus-visible:[outline-offset:2px] [.branch-production-line_&]:min-h-[40px]" disabled={busy} onClick={() => onSetAgain(session, participant.applicant)}><FaRotate aria-hidden="true" />Set Again</button>}
-                        {can.remove && <button type="button" className="ghost-button later:min-h-[38px] inline-flex items-center justify-center later:gap-[7px] later:p-[0_14px] border later:border-line-strong later:rounded-[10px] later:text-text-secondary later:[background:transparent] later:text-[13px] later:font-[650] later:[transition:color_.16s_ease,_background_.16s_ease,_border-color_.16s_ease] later:[&:hover:not(:disabled)]:text-text later:[&:hover:not(:disabled)]:border-accent later:[&:hover:not(:disabled)]:[background:var(--hover)] focus-visible:[outline:2px_solid_var(--accent)] focus-visible:[outline-offset:2px] [.branch-production-line_&]:min-h-[40px]" disabled={busy} onClick={() => setConfirm({ kind: 'remove', participant })}><FaTrashCan aria-hidden="true" />Remove</button>}
+                      <div className="flex-none flex gap-[6px]">
+                        {can.schedule && !participant.activity_done && participant.attendance_status !== 'attended' && <button type="button" className={sessionButton} disabled={busy} onClick={() => onSetAgain?.(session, participant.applicant)}><FaRotate aria-hidden="true" /> Set again</button>}
+                        {can.remove && <button type="button" className={`${sessionButton} w-[34px] px-0! hover:text-[#f87171]! hover:border-[rgba(248,113,113,.5)]!`} disabled={busy} aria-label={`Remove ${participant.applicant?.full_name || 'applicant'}`} title="Remove from this session" onClick={() => setConfirm({ kind: 'remove', participant })}><FaTrashCan aria-hidden="true" /></button>}
                       </div>
                     )}
                   </li>
                 ))}
               </ul>
-            )}
-          </section>
-
-          <section>
-            <button type="button" className="w-full inline-flex items-center justify-between gap-2 p-0 border-0 [background:none] text-text cursor-pointer" onClick={() => setHistoryOpen((open) => !open)} aria-expanded={historyOpen}>
-              <h4 className="m-0"><FaClockRotateLeft aria-hidden="true" className="text-muted" />History</h4>
-              <FaChevronDown aria-hidden="true" className={`text-[10px] transition-transform duration-200 ${historyOpen ? 'rotate-180' : ''}`} />
-            </button>
-            {historyOpen && <ol className="grid gap-[6px] m-0 p-0 [list-style:none] [&_small]:text-muted [&_small]:text-[11px] [&_span]:text-muted [&_span]:text-[11px] later:[&_li]:grid later:[&_li]:gap-[1px] later:[&_li]:p-[6px_0] later:[&_li]:border-b later:[&_li]:border-b-line [&_strong]:text-text-secondary [&_strong]:text-[12px]">
-              {(session.history || []).slice().reverse().map((row) => (
-                <li key={row.id}>
-                  <strong>{titleCase(row.action)}</strong>
-                  <span>{formatDate(row.created_at, true)} · {row.performed_by_name || 'System'}{row.performed_by_role ? ` (${row.performed_by_role})` : ''}</span>
-                  {row.remarks && <small>{row.remarks}</small>}
-                </li>
-              ))}
-            </ol>}
-          </section>
+              )}
+              </div>
+            </section>
+          </div>
         </div>
         </SkeletonShape>
       )}
@@ -269,7 +280,7 @@ export default function SessionDetail({ preview = null, sessionId, can, onClose,
             confirm: 'Confirm this session?',
             cancel: 'Cancel this session?',
             remove: 'Remove participant?',
-            merge: `Merge ${participants.length} applicant(s) into this session?`,
+            merge: `Merge ${mergePick.length} applicant${mergePick.length === 1 ? '' : 's'} into this session?`,
             empty: 'This session has no participants left. Cancel it?',
           }[confirm.kind]}
           size="small"
@@ -298,7 +309,7 @@ export default function SessionDetail({ preview = null, sessionId, can, onClose,
                         void run(
                           () => api.post(`/schedule-sessions/${session.id}/merge`, { target_session_id: confirm.target.id, applicant_ids: mergePick }),
                           'Sessions merged.',
-                          () => { setMergeTargets(null); onClose(); },
+                          () => { setMergeOpen(false); onClose(); },
                         );
                       }
                     }}>
@@ -312,18 +323,19 @@ export default function SessionDetail({ preview = null, sessionId, can, onClose,
           {confirm.kind === 'merge' && (
             <>
               <p>{formatSessionRange(confirm.target.start_at, confirm.target.end_at)} · Handler: {confirm.target.handler?.full_name || '—'} · Venue: {confirm.target.venue || '—'}. The selected applicants take the target session&apos;s time.</p>
+              {confirm.target.partial && <p className="text-[#fbbf24]">Not everyone fits: choose up to {confirm.target.partial.seats}. The others stay in their current session.</p>}
               <ul className="grid gap-[6px] m-0 mt-2 p-0 [list-style:none]">
                 {participants.map((participant) => (
                   <li key={participant.id}>
                     <label className="flex items-center gap-2 p-[8px_10px] border border-line rounded-[9px] [background:var(--surface-subtle)] cursor-pointer">
-                      <input type="checkbox" checked={mergePick.includes(participant.applicant_id)} onChange={(event) => setMergePick((ids) => (event.target.checked ? [...ids, participant.applicant_id] : ids.filter((id) => id !== participant.applicant_id)))} />
+                      <input type="checkbox" checked={mergePick.includes(participant.applicant_id)} disabled={!mergePick.includes(participant.applicant_id) && Boolean(confirm.target.partial) && (mergePick.length >= confirm.target.partial.seats || !confirm.target.partial.applicant_ids.includes(participant.applicant_id))} onChange={(event) => setMergePick((ids) => (event.target.checked ? [...ids, participant.applicant_id] : ids.filter((id) => id !== participant.applicant_id)))} />
                       <span className="text-text">{participant.applicant?.full_name || 'Applicant'}</span>
                       <RecordCode code={participant.applicant?.applicant_code} label="Applicant ID" />
                     </label>
                   </li>
                 ))}
               </ul>
-              {mergePick.length === 0 && <p className="text-muted text-[12px] mt-2">Pumili ng kahit isang applicant.</p>}
+              {mergePick.length === 0 && <p className="text-muted text-[12px] mt-2">Choose at least one applicant.</p>}
             </>
           )}
           {confirm.kind === 'remove' && <p>{confirm.participant.applicant?.full_name} leaves this session. The session itself is kept.</p>}

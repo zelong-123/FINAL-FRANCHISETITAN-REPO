@@ -315,3 +315,23 @@ test('summary: counts by status and activity for a range; Sales sees only its ow
   assert.equal(brandFilter.json.data.activity_counts.orientation, 0, 'activity filter applies');
   assert.equal((await call('GET', `/schedule-sessions/summary?from=${day}T00:00:00%2B08:00`, { token: admin })).status, 422, 'the range needs both ends');
 });
+
+test('a group too big for the open seats may move in part: only the chosen applicants have to fit', async () => {
+  const people = []; for (let i = 0; i < 7; i += 1) people.push(await schedulable());
+  const make = async (ids: any[], day: number) => (await call('POST', '/schedule-sessions', { token: admin, body: session(ids, slot(day, '09:00'), { handler_id: salesUser.id, venue: 'Main Office (In-person)' }) })).json.data.session;
+  const source = await make(people.slice(0, 4), 19);
+  const target = await make(people.slice(4), 20); // 3 of 5 seats taken
+  const drag = await call('POST', `/schedule-sessions/${source.id}/evaluate-drag`, { token: admin, body: { from: slot(20, '00:00'), to: slot(20, '23:00') } });
+  const row = drag.json.data.targets.find((t: any) => t.session_id === target.id);
+  assert.equal(row.status, 'blocked', 'the whole group does not fit (the calendar drag stays refused)');
+  assert.equal(row.partial.seats, 2);
+  assert.equal(row.partial.applicant_ids.length, 4);
+  const merge = (ids: any[]) => call('POST', `/schedule-sessions/${source.id}/merge`, { token: admin, body: { target_session_id: target.id, applicant_ids: ids } });
+  assert.equal((await merge(people.slice(0, 3))).status, 422, 'three do not fit');
+  const done = await merge(people.slice(0, 2));
+  assert.equal(done.status, 200, JSON.stringify(done.json));
+  assert.equal(done.json.data.active_participants.length, 5);
+  const left = await call('GET', `/schedule-sessions/${source.id}`, { token: admin });
+  assert.equal(left.json.data.active_participants.length, 2, 'the others stay');
+  assert.equal(left.json.data.status, 'confirmed');
+});

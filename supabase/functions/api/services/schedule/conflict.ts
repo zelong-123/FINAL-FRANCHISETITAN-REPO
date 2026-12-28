@@ -364,15 +364,15 @@ export async function evaluate(db: Db, proposal: Row, actor: Row | null, withSug
   };
 }
 
-/** Every reason the source may NOT merge into the target (empty = mergeable). */
-export async function mergeReasons(db: Db, source: Row, target: Row, context?: Row[]): Promise<string[]> {
+/** Every reason the source may NOT merge into the target (empty = mergeable). `only`: just these applicants of the source move. */
+export async function mergeReasons(db: Db, source: Row, target: Row, context?: Row[], only?: number[] | null): Promise<string[]> {
   if (!isLive(target) || !isLive(source)) return ['Only Pending or Confirmed sessions can be merged.'];
   if (source.activity_type !== target.activity_type) return [`Different activities (${activityLabel(source.activity_type)} and ${activityLabel(target.activity_type)}) cannot be merged.`];
   if (target.activity_type === 'training') return ['Training sessions are never merged.'];
   // Only a future session can merge (business time): a source that is today or past cannot merge.
   if (localDay(startOf(source)) <= localDay(new Date())) return ['A session that is today or already past cannot be merged.'];
   const reasons: string[] = [];
-  const moving: Row[] = source.active_participants.map((r: Row) => r.applicant).filter(Boolean);
+  const moving: Row[] = source.active_participants.map((r: Row) => r.applicant).filter((a: Row | null) => a && (!only || only.includes(Number(a.id))));
   if (Number(source.handler_id ?? 0) !== Number(target.handler_id ?? -1)) reasons.push('Different Sales users: a session belongs to one Sales user. Reassign the applicants first.');
   reasons.push(...handlerReasons(target.activity_type, target.handler_id === null || target.handler_id === undefined ? null : Number(target.handler_id), moving));
   const taken = target.active_participants.length;
@@ -399,7 +399,15 @@ export async function evaluateDrag(db: Db, source: Row, from: Date, to: Date, ac
   const today = localDay(new Date());
   for (const target of sessions.filter((s) => !s.held && s.id !== source.id && localDay(startOf(s)) > today)) {
     const reasons = await mergeReasons(db, source, target, sessions);
-    out.push({ session_id: target.id, status: reasons.length ? 'blocked' : isAdmin(actor) ? 'mergeable' : 'neutral', reasons });
+    // The whole group does not fit, but some of it may: who, and for how many seats (the session window lets Admin choose them).
+    const able: number[] = [];
+    if (reasons.length && isAdmin(actor)) {
+      for (const seat of source.active_participants) {
+        if (!(await mergeReasons(db, source, target, sessions, [Number(seat.applicant_id)])).length) able.push(Number(seat.applicant_id));
+      }
+    }
+    const partial = able.length ? { applicant_ids: able, seats: Math.min(able.length, capacityOf(target) - target.active_participants.length) } : null;
+    out.push({ session_id: target.id, status: reasons.length ? 'blocked' : isAdmin(actor) ? 'mergeable' : 'neutral', reasons, partial });
   }
   return out;
 }

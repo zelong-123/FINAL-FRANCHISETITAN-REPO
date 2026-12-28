@@ -335,11 +335,12 @@ export function mergeSessions(db: Db, sourceId: number, targetId: number, actor:
     await lockRow(tx, targetId);
     const source = await withRelations(tx, sourceId);
     const target = await withRelations(tx, targetId);
-    const reasons = await mergeReasons(tx, source, target);
-    if (reasons.length) violation('These sessions cannot be merged.', reasons);
     const active = await activeParticipants(tx, sourceId);
-    const moving = applicantIds ? active.filter((p) => applicantIds.includes(p.applicant_id)) : active;
+    const moving = applicantIds ? active.filter((p) => applicantIds.includes(Number(p.applicant_id))) : active;
     if (!moving.length) violation('Choose at least one applicant to merge.');
+    // Only the chosen applicants have to fit: the others stay in their session.
+    const reasons = await mergeReasons(tx, source, target, undefined, moving.map((p) => Number(p.applicant_id)));
+    if (reasons.length) violation('These sessions cannot be merged.', reasons);
     for (const p of moving) {
       await placeInto(tx, p, target, actor);
       await logEvent(tx, await applicantOf(tx, p.applicant_id), 'merged', actor.id, { from_session_id: sourceId, to_session_id: targetId });
