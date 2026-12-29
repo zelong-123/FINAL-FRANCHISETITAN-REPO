@@ -118,7 +118,7 @@ export default function InquiryHistory() {
       <section key={tab} role="tabpanel" aria-label={view.label} style={{ '--from': `${side * 28}px` }} className="[animation:tab-in_.32s_cubic-bezier(.2,.8,.2,1)_backwards] motion-reduce:[animation:none] border border-line-strong rounded-[14px] bg-panel overflow-hidden">
         <SkeletonShape when={list.loading} label="Loading the list">
           {list.error && !list.loading ? <p role="alert" className="m-0 p-[28px_18px] text-[#f87171] text-[14px]">{list.error}</p>
-            : !rows.length ? <EmptyArt art={filtered ? 'search' : 'people'} title={filtered ? 'No *leads* found' : view.empty[0]} text={filtered ? 'Nothing matches your search or concept.' : view.empty[1]} /> : (
+            : !rows.length ? <EmptyArt art={search ? 'search' : 'people'} title={search ? 'No *leads* found' : filtered ? 'No *leads* for this concept' : view.empty[0]} text={search ? 'Check the spelling or try another name.' : filtered ? 'Choose another concept to see more.' : view.empty[1]} /> : (
               <>
                 <div className="overflow-x-auto">
                   <table className="w-full min-w-[720px] border-collapse table-fixed">

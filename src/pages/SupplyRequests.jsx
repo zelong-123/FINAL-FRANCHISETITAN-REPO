@@ -334,7 +334,7 @@ export default function SupplyRequests() {
   );
 
   const isAdmin = role === 'admin';
-  const filtersOn = Object.entries(filters).some(([k, v]) => v !== EMPTY_FILTERS[k]) || Boolean(locationId);
+  const filtersOn = Object.entries(filters).some(([k, v]) => k !== 'sort' && v !== EMPTY_FILTERS[k]) || Boolean(locationId); // a sort hides nothing
   return (
     <div className="page-container w-full m-[0_auto] p-[clamp(10px,_1.2vw,_16px)] max-[861px]:p-[22px_14px_30px]">
       <Notice type={notice.type || 'info'}>{notice.text}</Notice>
@@ -405,7 +405,7 @@ export default function SupplyRequests() {
           <EmptyState label="The list is not available right now." detail="Check the connection, then press Retry above." />
         ) : !rows.length ? (
           (filtersOn
-            ? <EmptyState art="search" label="No *requests* found" detail="Nothing matches these filters. Clear them to see more." />
+            ? <EmptyState art={filters.search ? 'search' : 'supply'} label={filters.search ? 'No *requests* found' : 'No *requests* match your filters'} detail={filters.search ? 'Check the spelling or clear the search.' : 'Try another branch, brand, urgency or date.'} />
             : stage
               ? <EmptyState art="supply" label={`No requests at *${supplyStatusLabel(stage)}*`} detail="Clear the stage chip to see the whole tab." />
               : <EmptyState art={DONE_TABS.includes(overdue ? 'overdue' : tab) ? 'done' : 'supply'} label={EMPTY[overdue ? 'overdue' : tab]?.[0] || 'No *requests* in this view'} detail={EMPTY[overdue ? 'overdue' : tab]?.[1] || 'Choose another tab.'} />)

@@ -189,7 +189,7 @@ export default function SessionsBoard() {
               <span>Applicants</span><span>Session</span><span>Date</span><span>Status</span>
             </div>
             {groups.length === 0 ? (needle || type !== 'all' || queue || focusApplicant
-              ? <EmptyArt art="search" title="No *sessions* found" text="Nothing matches your search or filters." />
+              ? <EmptyArt art={needle ? 'search' : 'schedule'} title={needle ? 'No *sessions* found' : showDone ? 'No *completed sessions* of this kind' : 'No *sessions* of this kind'} text={needle ? 'Check the spelling, or try a code, handler or place.' : 'Choose All or another filter to see more.'} />
               : <EmptyArt art="schedule" title={showDone ? 'No *completed sessions*' : 'No *upcoming sessions*'} text={showDone ? 'Nothing was completed in this period. Try another month or day.' : 'Booked orientations, tastings and trainings will show up here.'} />) : groups.map((g) => (
               <div key={g.label}>
                 <div className="px-4 py-2 bg-surface-subtle text-[11.5px] font-extrabold text-text-secondary tracking-[.06em] uppercase border-b border-line">{g.label}</div>

@@ -392,7 +392,7 @@ function BranchSections({ ops, loading, error, role, onOpenRequests, onEditLevel
                       style={{ height: INVENTORY_PER_PAGE * 50, verticalAlign: 'middle', borderBottom: 0 }}
                       className="text-center"
                     >
-                      <EmptyArt art="search" title="No *materials* found" text={inventoryTerm ? `Nothing in this branch matches “${inventorySearch.trim()}”. Check the spelling or try a shorter name.` : 'Nothing matches these filters. Try another category or status.'} />
+                      <EmptyArt art={inventoryTerm ? 'search' : 'products'} title={inventoryTerm ? 'No *materials* found' : 'No *materials* match your filters'} text={inventoryTerm ? `Nothing in this branch matches “${inventorySearch.trim()}”. Check the spelling or try a shorter name.` : 'Try another category or status.'} />
                     </td>
                   </tr>
                 )}
@@ -522,7 +522,7 @@ function BranchSections({ ops, loading, error, role, onOpenRequests, onEditLevel
                 </div>
               )}
               {(!loading || attentionTotal > 0) && attentionFiltered.length === 0 && (
-                <EmptyArt small art="search" title="No *materials* found" text="Try another status or clear the search." />
+                <EmptyArt small art={attentionSearch.trim() ? 'search' : 'products'} title={attentionSearch.trim() ? 'No *materials* found' : 'No *materials* at this level'} text={attentionSearch.trim() ? 'Check the spelling or clear the search.' : 'Choose another status.'} />
               )}
               {attentionGroupsView.map((group) => {
                 const tone = ATTENTION_TONES[group.status];
@@ -655,7 +655,7 @@ function BranchSections({ ops, loading, error, role, onOpenRequests, onEditLevel
           )}
           {(!loading || deliveries.length > 0) && filteredDeliveries.length === 0 && (
             deliveryHasRange
-              ? <EmptyArt small art="search" title="No *deliveries* found" text="Nothing was delivered between these dates. Widen the range or clear the filter." />
+              ? <EmptyArt small art="supply" title="No *deliveries* in these dates" text="Widen the range or clear the filter." />
               : <EmptyArt small art="supply" title="No *deliveries* yet" text="Delivered requests will be listed here." />
           )}
           {visibleDeliveries.map((delivery) => {
@@ -1767,7 +1767,7 @@ export default function Branches() {
       <Notice type="success">{notice}</Notice>
 
       {!branches.length ? (
-        <EmptyState art="search" label={showArchived ? 'No *branches* yet' : 'No *active branches* yet'} detail="Branches with a branch code show up here once they are active." />
+        <EmptyState art="products" label={showArchived ? 'No *branches* yet' : 'No *active branches* yet'} detail="Branches with a branch code show up here once they are active." />
       ) : (
         <SkeletonShape when={first} label="Loading branches">
           {view !== 'full' && (
@@ -1850,7 +1850,7 @@ export default function Branches() {
                   </div>
                 </div>
                 {!ordered.length ? (
-                  <EmptyState art="search" label="No *branches* found" detail="Try another branch name, owner, location or brand." />
+                  <EmptyState art="products" label="No *branches* for this brand" detail="Choose another brand to see more." />
                 ) : view === 'half' ? (
                   <div aria-label="Branches" className="ui-fade">{ordered.map((branch) => { const v = viewOf(branch); return <CompactRow key={branch.id} {...v} active={Number(branch.id) === Number(selectedId)} onOpen={() => openBranch(branch)} />; })}</div>
                 ) : layout === 'list' ? (

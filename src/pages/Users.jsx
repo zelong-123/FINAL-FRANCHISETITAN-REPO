@@ -308,7 +308,7 @@ export default function Users() {
         {!visibleUsers.length ? (
           (tab === 'branch' && !search.trim()
             ? <EmptyState art="people" label="No *franchisee accounts* yet" detail="Create one for an approved applicant. Archived accounts are in Admin settings." />
-            : <EmptyState art="search" label="No *users* found" detail="Nothing matches your search or role. Archived users are in Admin settings." />)
+            : <EmptyState art={search.trim() ? 'search' : 'people'} label={search.trim() ? 'No *users* found' : 'No *users* with this role'} detail={search.trim() ? 'Check the spelling. Archived users are in Admin settings.' : 'Choose another role. Archived users are in Admin settings.'} />)
         ) : (
           <div className="table-wrap overflow-x-auto">
             <table>

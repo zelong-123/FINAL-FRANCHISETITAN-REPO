@@ -191,9 +191,9 @@ export default function InquiriesBoard() {
             {error ? (
               <div role="alert" className="min-h-[inherit] flex flex-col items-center justify-center gap-3 p-10 text-center text-[13.5px] text-text-secondary">{error}<button type="button" className="ui-btn ui-btn-secondary" onClick={() => reload()}>Try again</button></div>
             ) : loading && !data ? <SkeletonRows /> : shown.length === 0 ? (
-              <EmptyArt className="min-h-[inherit] pt-[72px]!" art={filtered ? 'search' : 'people'}
-                title={filtered ? 'No *inquiries* found' : view === 'new' ? 'No *new leads* to work on' : view === 'endorsed' ? 'No *endorsed leads* right now' : view ? 'No *inquiries* in this status' : 'No *inquiries* yet'}
-                text={filtered ? `Nothing matches your search or filters.${elsewhere > 0 ? ` ${elsewhere} ${elsewhere === 1 ? 'match is' : 'matches are'} in other statuses.` : ''}`
+              <EmptyArt className="min-h-[inherit] pt-[72px]!" art={search ? 'search' : 'people'}
+                title={search ? 'No *inquiries* found' : filtered ? 'No *leads* match your filters' : view === 'new' ? 'No *new leads* to work on' : view === 'endorsed' ? 'No *endorsed leads* right now' : view ? 'No *inquiries* in this status' : 'No *inquiries* yet'}
+                text={filtered ? `${search ? 'Check the spelling, or try a code, phone number or email.' : 'Try another brand, source or date.'}${elsewhere > 0 ? ` ${elsewhere} ${elsewhere === 1 ? 'match is' : 'matches are'} in other statuses.` : ''}`
                   : view === 'new' ? 'New leads from the form, walk-ins and calls will show up here.'
                     : view === 'endorsed' ? 'Leads endorsed by Marketing will show up here.' : 'New leads will show up here as they come in.'}>
                 {filtered && (

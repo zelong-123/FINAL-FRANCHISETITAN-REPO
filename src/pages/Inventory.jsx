@@ -325,7 +325,7 @@ function WarehouseInventory({ role }) {
       <section key={shownKey} className={`${tableWait ? '' : 'inv-table-slide'} data-panel overflow-hidden mb-[18px] border border-line rounded-[19px] [background:color-mix(in_srgb,_var(--panel)_96%,_transparent)] [box-shadow:var(--shadow-sm)] [transition:border-color_.2s_ease,_box-shadow_.2s_ease] hover:border-line-strong hover:[box-shadow:var(--shadow-md)] [.branch-detail-grid_&]:m-0 [.branch-portal-financial>&]:p-[18px] [.branch-portal-financial>section&]:p-[18px] [.branch-portal-financial_&>h2]:m-[0_0_8px] [.branch-portal-financial_&>h2]:text-text [.branch-portal-financial_&>h2]:text-[14px] [.branch-portal-financial_&>h2]:tracking-[-.02em] [.branch-portal-financial_&>p]:m-[0_0_14px] [.branch-portal-financial_&>p]:text-muted [.branch-portal-financial_&>p]:text-[10px] [.branch-portal-financial_&>p]:leading-[1.65]`}>
         {!items.length ? (
           (filtered
-            ? <EmptyState art="search" label="No *products* found" detail="Nothing matches your filters. Choose All time, clear the search or pick another status." />
+            ? <EmptyState art={query ? 'search' : 'products'} label={query ? 'No *products* found' : 'No *products* match your filters'} detail={query ? 'Check the spelling or try another name.' : 'Try another status, date range or brand.'} />
             : <EmptyState art="products" label={`No *products* under ${brand?.name || 'this brand'}`} detail={canAdd ? 'Add a product, or choose another brand.' : 'Choose another brand.'} />)
         ) : (
           <SkeletonShape when={tableWait} label="Loading the warehouse inventory">

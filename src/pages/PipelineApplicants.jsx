@@ -135,7 +135,7 @@ export default function PipelineApplicants() {
               <span>Applicant</span><button type="button" aria-expanded={showBars} title={showBars ? 'Hide the progress bars' : 'Show the progress bars'} onClick={() => setShowBars(!showBars)} className="ui-focus justify-self-start inline-flex items-center gap-[7px] p-0 border-0 bg-transparent [font:inherit] tracking-[.08em] uppercase text-muted cursor-pointer hover:text-text">Stage <FaChevronDown aria-hidden="true" className={`text-[10px] transition-transform duration-150 ${showBars ? 'rotate-180' : ''}`} /></button><span>Waiting on</span>{showSales && <span>Sales</span>}
             </div>
             {rows.length === 0 ? (query || brand || waiting || flag
-                ? <EmptyArt art="search" title="No *applicants* found" text="Nothing matches your search or filters." />
+                ? <EmptyArt art={query ? 'search' : 'people'} title={query ? 'No *applicants* found' : 'No *applicants* match your filters'} text={query ? 'Check the spelling, or try a code, phone number or email.' : 'Try another brand, stage or follow-up.'} />
                 : <EmptyArt art="people" title={stage === 'all' ? 'No *applicants* yet' : 'No *applicants* in this stage'} text={stage === 'all' ? 'Admin creates applicants from endorsed inquiries. They will show up here.' : 'Choose another stage to see the rest.'} />
             ) : paged.slice.map((r) => {
               const on = selected?.id === r.id;

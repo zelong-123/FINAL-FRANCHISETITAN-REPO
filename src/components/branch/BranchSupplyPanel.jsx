@@ -556,7 +556,7 @@ export default function BranchSupplyPanel({ branchQuery = {}, location = null, p
           {!preview && <SupplyUpdates updates={updates} requests={waiting ? [] : requests} onShow={showRequest} />}
           <SkeletonShape when={waiting} label="Loading requests">
           {requests.length === 0 ? (
-            <EmptyArt art={filter ? 'search' : 'supply'} title={filter ? 'No *requests* in this view' : 'No *requests* yet'} text={filter ? 'Choose another view to see the rest.' : 'Requests you submit will be listed here.'} />
+            <EmptyArt art="supply" title={filter ? 'No *requests* in this view' : 'No *requests* yet'} text={filter ? 'Choose another view to see the rest.' : 'Requests you submit will be listed here.'} />
           ) : (
             <div className="grid gap-[18px] pb-[4px]">
               {requests.map((request) => (

@@ -1024,7 +1024,7 @@ export default function EstimatedRequirement({ embedded = false }) {
 
       <SkeletonShape when={waiting} label="Loading the estimate">
       {!location ? (
-        <EmptyState art="search" label="Choose a *branch*" detail="Pick one above to see its estimated requirement." />
+        <EmptyState art="products" label="Choose a *branch*" detail="Pick one above to see its estimated requirement." />
       ) : (
         <>
           {predictive ? <PredictiveCards summary={summary} /> : <DescriptiveCards summary={summary} />}
@@ -1052,7 +1052,7 @@ export default function EstimatedRequirement({ embedded = false }) {
             {sortedItems.length === 0 ? (
               (search.trim()
                 ? <EmptyState art="search" label="No *items* found" detail={`Nothing in this branch matches “${search.trim()}”.`} />
-                : <EmptyState art="search" label="No *raw materials* tracked yet" detail="Add materials and record production for this branch." />)
+                : <EmptyState art="products" label="No *raw materials* tracked yet" detail="Add materials and record production for this branch." />)
             ) : (
               <div key={`page-${currentPage}-${view}`} className={`overflow-hidden ${pageDir < 0 ? 'animate-cal-slide-from-left' : 'animate-cal-slide-from-right'}`}>
               <div className={TABLE_WRAP}>
