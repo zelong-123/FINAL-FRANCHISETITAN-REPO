@@ -48,13 +48,14 @@ function sessionLinks(data, stage) {
 
 export default function ApplicantRecord() {
   const { id } = useParams();
-  useEffect(() => { markNewsSeen('applicant', id).catch(() => {}); }, [id]);
   const { role } = useAuth();
   const [loaded, setData] = useState(null);
   const [error, setError] = useState('');
   const [view, setView] = useState(null);
   const [toast, setToast] = useState('');
   const [noteOpen, setNoteOpen] = useState(false);
+  // Another applicant can be opened from here (the bell): the page starts again.
+  useEffect(() => { setData(null); setView(null); setNoteOpen(false); setError(''); markNewsSeen('applicant', id).catch(() => {}); }, [id]);
   const load = useCallback(async () => {
     try { const r = await api.get(`/pipeline/applicants/${id}`); setData(r.data); setError(''); return r.data; } catch (e) { setError(firstValidationMessage(e)); return null; }
   }, [id]);

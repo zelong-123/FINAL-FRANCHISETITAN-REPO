@@ -15,7 +15,7 @@ import {
 } from 'react-icons/fa6';
 import { Pager } from '../components/redesign/ui';
 import { api, firstValidationMessage } from '../lib/api';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import useRemote from '../lib/useRemote';
 import useCosting from '../lib/useCosting';
@@ -1710,6 +1710,16 @@ export default function Branches() {
     };
     window.requestAnimationFrame(attempt);
   };
+
+  // From the bell: the branch it is about opens by itself.
+  const location = useLocation();
+  const askedBranch = location.state?.focusBranch ?? null;
+  useEffect(() => {
+    if (!askedBranch || first) return;
+    const branch = branches.find((b) => (askedBranch.id ? Number(b.id) === Number(askedBranch.id) : b.branch_code === askedBranch.code));
+    navigate(`${location.pathname}${location.search}`, { replace: true, state: null });
+    if (branch) scrollToBranchCard(branch.id); else setNotice('That branch is no longer in the list.');
+  }, [askedBranch, first]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useLiveRefresh(() => void syncNow());
 

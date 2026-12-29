@@ -12,7 +12,7 @@
 //  - ?applicant=ID (from the Applicant record) shows that applicant only; the panel can show the rest of the session;
 //  - Verified sessions leave the list; "Show completed" lists them by month or date.
 import React, { useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import SectionTabs from '../components/redesign/SectionTabs';
 import { api, firstValidationMessage } from '../lib/api';
 import { ACTIVITY_COLORS } from '../lib/scheduleSessions';
@@ -59,6 +59,7 @@ const toApprove = (p) => p.live_status === 'Awaiting approval' || Boolean(p.chan
 export default function SessionsBoard() {
   const { role } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
   const [params] = useSearchParams();
   const focusApplicant = Number(params.get('applicant')) || null;
   // Older links (/schedule, the bell): ?view=master-schedule&session=… opens the Master schedule.
@@ -71,6 +72,9 @@ export default function SessionsBoard() {
   const [opened, setOpened] = useState({}); // schedules opened just now: { id: the list they were opened in }
   // "Show completed": verified sessions of one month or one day.
   const [showDone, setShowDone] = useState(false);
+  // From the bell: { focusActivityId, focusApplicantId }. The page shows that session, whatever was open or filtered.
+  const asked = location.state?.focusActivityId || location.state?.focusApplicantId ? location.state : null;
+  useEffect(() => { if (asked) { setPicked(undefined); setShowDone(false); setQueue(''); setType('all'); setSearchText(''); } }, [location.key]); // eslint-disable-line react-hooks/exhaustive-deps
   const [doneBy, setDoneBy] = useState('month');
   const [doneMonth, setDoneMonth] = useState(() => dayKey(new Date()).slice(0, 7));
   const [doneDay, setDoneDay] = useState(() => dayKey(new Date()));
@@ -120,7 +124,14 @@ export default function SessionsBoard() {
   // From the Applicant record (?applicant=ID): that applicant's open session opens by itself
   // (picked stays undefined until a row is clicked or the panel is closed).
   const mine = focusApplicant ? sessions.filter((x) => x.people.some((p) => p.applicant_id === focusApplicant)) : [];
-  const autoKey = (mine.find((x) => x.people.some((p) => p.applicant_id === focusApplicant && ['Log overdue', 'Needs log', 'In session'].includes(p.live_status))) ?? mine[0])?.key ?? null;
+  const askedSession = asked?.focusActivityId ? sessions.find((x) => x.people.some((p) => Number(p.id) === asked.focusActivityId)) : null;
+  // Finished or moved meanwhile: the applicant's record has the whole story.
+  useEffect(() => {
+    if (!asked || !data || showDone || askedSession || (!asked.focusActivityId && mine.length)) return;
+    if (asked.focusApplicantId) navigate(`/applicants/${asked.focusApplicantId}`, { replace: true });
+    else { setToast('That session is no longer in the list.'); navigate('/activities', { replace: true, state: null }); }
+  }, [location.key, Boolean(data)]); // eslint-disable-line react-hooks/exhaustive-deps
+  const autoKey = (askedSession ?? mine.find((x) => x.people.some((p) => p.applicant_id === focusApplicant && ['Log overdue', 'Needs log', 'In session'].includes(p.live_status))) ?? mine[0])?.key ?? null;
   const pickedKey = picked === undefined ? autoKey : picked;
   const selected = visible.find((s) => s.key === pickedKey) ?? null;
   useEffect(() => { const onKey = (e) => { if (e.key === 'Escape') setPicked(null); }; window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey); }, []);

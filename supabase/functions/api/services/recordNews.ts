@@ -33,7 +33,11 @@ export async function noteNotification(db: Db, userId: number, type: string, tit
 
 export async function markSeen(db: Db, userId: number, type: NewsType, ids: unknown[]): Promise<void> {
   const list = ids.map(Number).filter((n) => Number.isSafeInteger(n) && n > 0).slice(0, 50);
-  if (list.length) await db.query(`update record_news set seen_at = now() where user_id = $1 and record_type = $2 and record_id = any($3::bigint[]) and seen_at is null`, [userId, type, `{${list.join(',')}}`]);
+  if (!list.length) return;
+  await db.query(`update record_news set seen_at = now() where user_id = $1 and record_type = $2 and record_id = any($3::bigint[]) and seen_at is null`, [userId, type, `{${list.join(',')}}`]);
+  // The bell's notifications about the same record are read too: the user is looking at it.
+  const key = KEYS.find(([, kind]) => kind === type)?.[0];
+  if (key) await db.query(`update system_notifications set read_at = now() where user_id = $1 and read_at is null and data ->> '${key}' = any($2::text[])`, [userId, `{${list.join(',')}}`]);
 }
 
 /** What this user has not opened yet: record id → what is new. */

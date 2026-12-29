@@ -268,6 +268,8 @@ export default function SupplyRequests() {
 
   // A notification opens its request (the bell passes it in the navigation state).
   const focusId = Number(location.state?.focusSupplyRequestId) || null;
+  // The next notification opens its own request, also over one that is already open.
+  useEffect(() => { if (focusId) setDrawerId(focusId); }, [location.key]); // eslint-disable-line react-hooks/exhaustive-deps
   const openId = drawerId ?? focusId;
   useEffect(() => { if (openId) see(fetchedRows.find((r) => Number(r.id) === Number(openId)) ?? null); }, [openId, Boolean(remote.data)]); // eslint-disable-line react-hooks/exhaustive-deps
   const closeDrawer = () => {

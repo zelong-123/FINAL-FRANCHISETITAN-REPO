@@ -16,7 +16,8 @@ export default function useRecordNews(type, source, reload) {
   return { newsOf, see };
 }
 
-export const markNewsSeen = (type, id) => api.post('/notifications/news-seen', { record_type: type, record_id: Number(id) });
+export const markNewsSeen = (type, id) => api.post('/notifications/news-seen', { record_type: type, record_id: Number(id) })
+  .then((response) => { window.dispatchEvent(new Event('herald:notifications-updated')); return response; }); // the bell and the sidebar follow
 
 /** Pages (10 a page by default) that hold a row with a dot, for the numbers of the Pager. */
 export const newsPages = (rows, newsOf, perPage = 10) => [...new Set(rows.flatMap((r, i) => (newsOf(r) ? [Math.floor(i / perPage) + 1] : [])))];

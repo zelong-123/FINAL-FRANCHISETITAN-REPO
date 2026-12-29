@@ -4,13 +4,13 @@
 // with a reason (Admin Settings › Archive). Walk-ins and calls are still added by hand. The older page
 // is no longer routed (/inquiries/older opens this page). Pieces: src/components/inquiries.
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { FaArrowDown, FaArrowUp, FaSort, FaCircleCheck, FaCircleQuestion, FaEnvelopeCircleCheck, FaFileLines, FaInbox, FaMagnifyingGlass, FaPlus, FaShareNodes, FaUserPlus } from 'react-icons/fa6';
 import { api } from '../lib/api';
 import useRemote from '../lib/useRemote';
 import useLiveRefresh from '../lib/useLiveRefresh';
 import { useAuth } from '../context/AuthContext';
-import useRecordNews, { newsPages } from '../lib/useRecordNews';
+import useRecordNews, { markNewsSeen, newsPages } from '../lib/useRecordNews';
 import { MetricCard, NewsDot, useDebounced, fmtDateTime, Pager, usePaged } from '../components/redesign/ui';
 import { CopyButton, Toast } from '../components/redesign/controls';
 import InquiryPanel from '../components/inquiries/InquiryPanel';
@@ -109,6 +109,36 @@ export default function InquiriesBoard() {
     setLeaving(row.id);
     setTimeout(async () => { open(next); await reload({ silent: true }); setLeaving(null); }, 190);
   };
+
+  // `goTo`: a lead whose page of the table is shown, until the filters have settled.
+  const [goTo, setGoTo] = useState(null);
+  const goToAt = goTo ? shown.findIndex((r) => r.id === goTo) : -1;
+  useEffect(() => { if (goToAt >= 0) paged.setPage(Math.floor(goToAt / paged.perPage) + 1); }, [goToAt, JSON.stringify(query), view, sort]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!goTo) return undefined; const t = setTimeout(() => setGoTo(null), 2500); return () => clearTimeout(t); }, [goTo]);
+  // From the bell: the inquiry opens by itself, whatever was filtered.
+  const location = useLocation();
+  const asked = Number(location.state?.focusInquiryId) || null;
+  const [askedLead, setAskedLead] = useState(null);
+  useEffect(() => {
+    if (!asked) return;
+    navigate(location.pathname, { replace: true, state: null });
+    api.get(`/inquiries/${asked}`).then(({ data: lead }) => {
+      if (lead.archived_at) say(`${lead.lead_name} is in the archive.`);
+      else setAskedLead(lead);
+    }).catch(() => say(role === 'marketing' ? 'That inquiry can no longer be opened.' : 'That inquiry is still with Marketing. It appears here once it is endorsed.'));
+  }, [asked]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Once the list is here too: a lead outside of the latest 100 is searched by its code.
+  useEffect(() => {
+    if (!askedLead || !data) return;
+    setAskedLead(null);
+    clearFilters();
+    setSort('default');
+    setView(askedLead.status);
+    if (!rows.some((r) => r.id === askedLead.id)) setSearch(askedLead.lead_code ?? askedLead.lead_name);
+    setPicked(askedLead.id);
+    setGoTo(askedLead.id);
+    markNewsSeen('inquiry', askedLead.id).then(() => reload({ silent: true })).catch(() => {});
+  }, [askedLead, Boolean(data)]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ↑ ↓ move in the table (the open details follow); Enter or a click opens and closes a row.
   const table = useRef(null);

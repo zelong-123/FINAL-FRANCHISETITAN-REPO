@@ -6,7 +6,7 @@ import ApiVersionBanner from '../components/ApiVersionBanner';
 import MessengerWidget from '../components/Messenger/MessengerWidget';
 import { getRouteTitle } from '../lib/routes';
 import { api } from '../lib/api';
-import { notificationPath } from '../lib/notificationRoutes';
+import { notificationPage } from '../lib/notificationRoutes';
 import { useAuth } from '../context/AuthContext';
 
 const SIDEBAR_KEY = 'herald_sidebar_collapsed';
@@ -43,7 +43,7 @@ export default function AppShell() {
         const counts = {};
         const blue = {};
         (response.data || []).forEach((item) => {
-          const path = notificationPath(item);
+          const path = notificationPage(item);
           if (!path) return;
           if (item.type === 'applicant_activity_completed') blue[path] = (blue[path] || 0) + 1;
           else counts[path] = (counts[path] || 0) + 1;

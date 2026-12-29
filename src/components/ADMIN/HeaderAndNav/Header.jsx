@@ -1,14 +1,13 @@
-import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import {
   FaBars,
   FaBell,
-  FaCheck,
   FaCommentDots,
   FaWifi,
 } from 'react-icons/fa6';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { api, firstValidationMessage } from '../../../lib/api';
-import { formatDate, titleCase } from '../../../lib/format';
+import { titleCase } from '../../../lib/format';
 import { getBreadcrumbs } from '../../../lib/routes';
 import { getHeaderCrumb, subscribeHeaderCrumb } from '../../../lib/headerCrumbs';
 import { NAVIGATION } from '../../../lib/roleAccess';
@@ -24,12 +23,14 @@ import FollowUpsTab from './FollowUpsTab';
 import { useAuth } from '../../../context/AuthContext';
 import { useChat } from '../../../context/ChatContext';
 import { initialsOf } from '../../../lib/initials';
-import { SkeletonShape } from '../../SkeletonView';
-import { NOTIFICATIONS } from '../../../lib/skeletonSamples';
+import NotificationList from './NotificationList';
 
 function initials(name = 'User') {
   return initialsOf(name);
 }
+
+/** The red number beside a title. */
+const CountMark = ({ label, children }) => <span aria-label={`${children} ${label}`} className="min-w-[18px] h-[18px] px-[5px] inline-grid place-items-center rounded-full bg-danger text-white text-[11px] font-bold leading-none tabular-nums">{children > 99 ? '99+' : children}</span>;
 
 export default function Header({ onMenu, mobileOpen }) {
   const { user, role } = useAuth();
@@ -39,6 +40,9 @@ export default function Header({ onMenu, mobileOpen }) {
   const notificationRef = useRef(null);
   const [open, setOpen] = useState(false);
   const [notifications, setNotifications] = useState([]);
+  const [listTotal, setListTotal] = useState(0);
+  const [unreadOnly, setUnreadOnly] = useState(false);
+  const listRequest = useRef(0);
   const [error, setError] = useState('');
   const [notificationLoading, setNotificationLoading] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
@@ -76,20 +80,30 @@ export default function Header({ onMenu, mobileOpen }) {
     ]
     : baseCrumbs;
 
-  const loadNotifications = async () => {
+  /** The newest notifications, or the ones after those on screen. A read one stays in "Unread" until the list opens again. */
+  const loadNotifications = async ({ more = false, unread = unreadOnly } = {}) => {
+    const request = ++listRequest.current;
     setNotificationLoading(true);
+    if (!more) { setNotifications([]); setListTotal(0); }
     try {
-      const response = await api.get('/notifications', { per_page: 10, ...scope });
-      setNotifications(response.data || []);
+      const before = more ? notifications[notifications.length - 1]?.id : undefined;
+      const response = await api.get('/notifications', { per_page: 20, ...scope, ...(unread ? { unread_only: 1 } : {}), ...(before ? { before_id: before } : {}) });
+      if (request !== listRequest.current) return;
+      const rows = response.data || [];
+      setNotifications((shown) => (more ? [...shown, ...rows.filter((row) => !shown.some((item) => item.id === row.id))] : rows));
+      setListTotal((more ? notifications.length : 0) + Number(response.meta?.total ?? rows.length));
       setError('');
     } catch (requestError) {
-      setError(firstValidationMessage(requestError));
+      if (request === listRequest.current) setError(firstValidationMessage(requestError));
     } finally {
-      setNotificationLoading(false);
+      if (request === listRequest.current) setNotificationLoading(false);
     }
   };
+  const loadMoreRef = useRef(null);
+  useEffect(() => { loadMoreRef.current = () => loadNotifications({ more: true }); });
+  const loadMore = useCallback(() => { void loadMoreRef.current?.(); }, []);
 
-  // The badge counts EVERY unread notification (not just the ten in the popover).
+  // The badge counts every unread notification; the panel lists all of them, a page at a time.
   const refreshUnreadCount = async () => {
     try {
       const response = await api.get('/notifications', { per_page: 1, unread_only: 1, ...scope });
@@ -243,13 +257,20 @@ export default function Header({ onMenu, mobileOpen }) {
     }
   };
 
-  // Where a notification leads (see lib/notificationRoutes.js). Unknown types just mark as read.
+  /** Mark it as read first (badge and sidebar dots), then open the record it is about (lib/notificationRoutes.js). */
+  const openNotification = (item) => {
+    void markRead(item);
+    setOpen(false);
+    const target = notificationTarget(item);
+    if (target) navigate(target.path, target.state ? { state: target.state } : undefined);
+  };
 
   /** A follow-up row (or note): open the applicant at its Follow-up section. */
   const openFollowUp = (applicantId) => {
     setOpen(false);
     if (applicantId) navigate('/applicants', { state: { focusApplicantId: applicantId, focusFollowUp: true } });
   };
+  const showFollowUps = hasFollowUps && tab === 'follow_ups';
   const badge = bellBadge({ followUps: followUpTotal, generalUnread: unreadCount });
 
   return (
@@ -319,30 +340,34 @@ export default function Header({ onMenu, mobileOpen }) {
           </button>
 
           {open && (
-            <section className="absolute right-0 top-[49px] w-[min(520px,_calc(100vw_-_28px))] max-h-[min(720px,_calc(100vh_-_90px))] overflow-auto [overscroll-behavior:contain] border border-line-strong rounded-[18px] [background:color-mix(in_srgb,_var(--panel)_97%,_transparent)] [box-shadow:var(--shadow-lg)] [backdrop-filter:blur(24px)] [animation:popoverIn_.2s_cubic-bezier(.2,_.8,_.2,_1)_both] max-[451px]:later:fixed max-[451px]:later:top-[62px] max-[451px]:later:right-[10px] max-[451px]:later:left-[10px] max-[451px]:later:w-auto" aria-label="Notifications">
-              <div className="sticky top-0 z-2 flex items-center justify-between gap-[14px] p-[15px_16px] border-b border-b-line [background:color-mix(in_srgb,_var(--panel)_96%,_transparent)] [backdrop-filter:blur(18px)] [&>div]:flex [&>div]:flex-col [&>div]:gap-[3px] later:[&_strong]:text-[12px] [&_span]:text-muted later:[&_span]:text-[8px] [&_button]:inline-flex [&_button]:items-center [&_button]:gap-[5px] [&_button]:p-[6px_8px] [&_button]:border-0 [&_button]:rounded-[8px] [&_button]:text-accent-text [&_button]:[background:transparent] [&_button]:text-[8px] [&_button]:font-[760] [&_button:hover:not(:disabled)]:[background:var(--hover)]">
+            <section aria-label="Notifications" className="absolute right-0 top-[48px] z-[60] w-[400px] max-h-[min(600px,calc(100vh-84px))] flex flex-col overflow-hidden border border-line-strong rounded-[12px] bg-panel shadow-xl [animation:popoverIn_.16s_ease-out_both] max-[520px]:fixed max-[520px]:top-[62px] max-[520px]:left-[10px] max-[520px]:right-[10px] max-[520px]:w-auto">
+              <div className="flex-none flex items-end justify-between gap-3 px-[16px] pt-[6px] border-b border-line">
                 {hasFollowUps ? (
-                  <div role="tablist" aria-label="Notification sections" className="flex! flex-row! items-center gap-[6px]!">
+                  <div role="tablist" aria-label="Notification sections" className="flex items-end gap-[18px]">
                     {[['notifications', 'Notifications', unreadCount], ['follow_ups', 'Follow-ups', followUpTotal]].map(([key, label, count]) => (
-                      <button
-                        key={key}
-                        type="button"
-                        role="tab"
-                        aria-selected={tab === key}
-                        className={`gap-[7px]! p-[7px_12px]! rounded-[10px]! text-[15px]! font-[750]! ${tab === key ? 'text-text! [background:var(--hover)]!' : 'text-muted!'}`}
-                        onClick={() => setTab(key)}
-                      >
-                        {label}
-                        {count > 0 && <span className="min-w-[20px] h-[20px] inline-grid place-items-center p-[0_6px] rounded-[999px] text-[#fff]! [background:var(--danger)] text-[12px]! font-[800]">{count > 99 ? '99+' : count}</span>}
+                      <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => setTab(key)}
+                        className={`ui-focus inline-flex items-center gap-[7px] min-h-[42px] -mb-px px-0 bg-transparent border-0 border-b-2 border-solid text-[14px] font-semibold cursor-pointer transition-colors duration-150 ${tab === key ? 'border-[#6366f1] text-text' : 'border-transparent text-muted hover:text-text'}`}>
+                        {label}{count > 0 && <CountMark label={key === 'notifications' ? 'unread' : 'to follow up'}>{count}</CountMark>}
                       </button>
                     ))}
                   </div>
                 ) : (
-                  <div><strong className="text-[15px]!">Notifications</strong><span className="text-[12px]!">{unreadCount ? `${unreadCount} unread` : 'You are all caught up'}</span></div>
+                  <h2 className="m-0 inline-flex items-center gap-[7px] min-h-[42px] text-[14px] font-semibold text-text">Notifications{unreadCount > 0 && <CountMark label="unread">{unreadCount}</CountMark>}</h2>
                 )}
-                {(!hasFollowUps || tab === 'notifications') && <button type="button" className="text-[13px]!" onClick={markAllRead} disabled={!unreadCount}><FaCheck /> Mark all read</button>}
               </div>
-              {hasFollowUps && tab === 'follow_ups' ? (
+              {showFollowUps ? null : (
+                <div className="flex-none flex items-center justify-between gap-3 px-[16px] py-[8px] border-b border-line">
+                  <div role="group" aria-label="Show" className="flex gap-[14px]">
+                    {[[false, 'All'], [true, 'Unread']].map(([value, label]) => (
+                      <button key={label} type="button" aria-pressed={unreadOnly === value} onClick={() => { if (unreadOnly === value) return; setUnreadOnly(value); void loadNotifications({ unread: value }); }}
+                        className={`ui-focus min-h-[24px] p-0 border-0 bg-transparent text-[12.5px] cursor-pointer ${unreadOnly === value ? 'font-semibold text-text' : 'text-muted hover:text-text'}`}>{label}</button>
+                    ))}
+                  </div>
+                  <button type="button" onClick={markAllRead} disabled={!unreadCount} className="ui-focus min-h-[24px] p-0 border-0 bg-transparent text-[12.5px] font-semibold text-accent-text cursor-pointer hover:underline disabled:text-muted disabled:no-underline disabled:cursor-default">Mark all as read</button>
+                </div>
+              )}
+              <div className="min-h-0 overflow-y-auto [overscroll-behavior:contain] [scrollbar-width:thin]">
+              {showFollowUps ? (
                 <FollowUpsTab
                   role={role}
                   items={followUps}
@@ -357,37 +382,10 @@ export default function Header({ onMenu, mobileOpen }) {
                   }}
                   onAction={(kind, row) => setFollowUpAction({ kind, applicant: row })}
                 />
-              ) : (<>
-              {error && <p className="m-0 p-[24px_16px] text-[10px] text-center later:text-danger-text [background:color-mix(in_srgb,_var(--danger)_6%,_transparent)]">{error}</p>}
-              <SkeletonShape when={notificationLoading && notifications.length === 0} label="Loading updates">
-              {!notificationLoading && notifications.length === 0 ? (
-                <p className="m-0 p-[26px_18px] text-muted text-[14px] text-center">No notifications yet.</p>
-              ) : (notifications.length ? notifications : NOTIFICATIONS).map((item) => (
-                <button data-sk-open=""
-                  type="button"
-                  className={`notification-item relative w-full grid grid-cols-[8px_minmax(0,_1fr)] gap-[12px] p-[15px_18px] border-0 border-b border-b-line text-text [background:transparent] text-left [transition:background_.18s_ease] hover:[background:var(--hover)] later:[&.unread]:[background:color-mix(in_srgb,_var(--accent)_6%,_transparent)] [&.unread:hover]:[background:color-mix(in_srgb,_var(--accent)_10%,_transparent)] [&>span:last-child]:min-w-0 [&_strong]:block [&_strong]:overflow-hidden later-2:[&_strong]:text-[15px] later:[&_strong]:font-[750] [&_strong]:text-ellipsis [&_strong]:whitespace-nowrap [&_p]:[display:-webkit-box] [&_p]:overflow-hidden [&_p]:m-[5px_0_7px] [&_p]:text-text-secondary [&_p]:text-[14px] [&_p]:leading-[1.5] [&_p]:[-webkit-box-orient:vertical] [&_p]:[-webkit-line-clamp:2] [&_small]:text-muted [&_small]:text-[12px] ${item.read_at ? '' : ' unread'}`}
-                  key={item.id}
-                  onClick={() => {
-                    // Mark as read first (badge + sidebar dots clear immediately),
-                    // then open the page and record the notification is about.
-                    markRead(item);
-                    setOpen(false);
-                    const target = notificationTarget(item);
-                    if (target) {
-                      navigate(target.path, target.state ? { state: target.state } : undefined);
-                    }
-                  }}
-                >
-                  <span className="w-[6px] h-[6px] mt-[5px] rounded-[50%] [background:transparent] [.notification-item.unread_&]:[background:var(--accent)] [.notification-item.unread_&]:[box-shadow:0_0_0_4px_color-mix(in_srgb,_var(--accent)_12%,_transparent)]" aria-hidden="true" />
-                  <span>
-                    <strong>{item.title}</strong>
-                    <p>{item.message}</p>
-                    <small>{formatDate(item.created_at, true)}</small>
-                  </span>
-                </button>
-              ))}
-              </SkeletonShape>
-              </>)}
+              ) : (
+                <NotificationList role={role} items={notifications} total={listTotal} unreadOnly={unreadOnly} loading={notificationLoading} error={error} onOpen={openNotification} onMore={loadMore} />
+              )}
+              </div>
             </section>
           )}
           {/* Outside the panel: a click inside the dialog closes the panel, never the dialog. */}
