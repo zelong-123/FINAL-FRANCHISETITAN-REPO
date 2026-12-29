@@ -11,6 +11,7 @@ import { downloadDocument, MAX_UPLOAD_KB, storeDocument } from '../lib/files.ts'
 import { requireFound, role, roleName } from '../lib/middleware.ts';
 import { audit } from '../services/users.ts';
 import { resolveWorkspace } from '../services/branchAccess.ts';
+import { newsOf } from '../services/recordNews.ts';
 import * as S from '../services/supplyStatus.ts';
 import * as W from '../services/supplyWorkflow.ts';
 import { canResume, maybeRunSupplyAlerts, runSupplyAlerts } from '../services/supplyAlerts.ts';
@@ -350,6 +351,8 @@ supplyRoutes.get('/supply-requests', viewers, async (c) => {
   if (q.status) rows = rows.filter((r) => r.status === q.status);
   if (q.overdue === '1' || q.overdue === 'true') rows = rows.filter((r) => r.overdue);
   rows = sortRows(rows, sort);
+  const news = await newsOf(db, c.get('user').id, 'supply_request');
+  const newsTabs = Object.entries(S.TABS).filter(([, statuses]) => candidates.some((r) => news.has(Number(r.id)) && (!statuses || statuses.includes(r.status)))).map(([key]) => key);
 
   const size = perPage(c, 20);
   const total = rows.length;
@@ -374,7 +377,7 @@ supplyRoutes.get('/supply-requests', viewers, async (c) => {
     } else reason = 'Only a request under review can be endorsed.';
     data.push({
       ...sr, needs_my_action: sr.owners.includes(mine), effective_delivery_date: effectiveDate(sr, sr.date_revisions), pending_date_revision: sr.pending_date_change,
-      can_endorse: reason === null, endorse_block_reason: reason,
+      can_endorse: reason === null, news: news.get(Number(sr.id)) ?? null, endorse_block_reason: reason,
     });
   }
   const url = (n: number) => {
@@ -385,7 +388,8 @@ supplyRoutes.get('/supply-requests', viewers, async (c) => {
   const f = await scoped(c, db);
   return c.json({
     data,
-    meta: { current_page: page, last_page: lastPage, per_page: size, total, from: total ? (page - 1) * size + 1 : null, to: total ? Math.min(page * size, total) : null, sort, ...counts },
+    meta: { current_page: page, last_page: lastPage, per_page: size, total, from: total ? (page - 1) * size + 1 : null, to: total ? Math.min(page * size, total) : null, sort, ...counts,
+      news_tabs: newsTabs, news_pages: [...new Set(rows.flatMap((r, i) => (news.has(Number(r.id)) ? [Math.floor(i / size) + 1] : [])))] },
     links: { first: url(1), last: url(lastPage), prev: page > 1 ? url(page - 1) : null, next: page < lastPage ? url(page + 1) : null },
   });
 });

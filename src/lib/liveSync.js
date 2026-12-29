@@ -8,6 +8,7 @@ const AREAS = {
   applicants: 'applicant_version',
   activities: 'activity_version',
   inquiries: 'inquiry_version',
+  users: 'user_version',
   // Branch stock moves with production, counts and receipts (all in the forecast version).
   branches: 'forecast_version',
 };

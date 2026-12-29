@@ -146,7 +146,7 @@ test('user search is case-insensitive and rows carry presence', async () => {
   assert.equal(json.data.length, 1);
   assert.ok(json.data[0].presence);
   assert.ok(!('auth_user_id' in json.data[0]));
-  assert.deepEqual(Object.keys(json.meta).sort(), ['current_page', 'last_page', 'per_page', 'total']);
+  assert.deepEqual(Object.keys(json.meta).sort(), ['current_page', 'last_page', 'news_pages', 'news_tabs', 'per_page', 'total']);
 });
 
 test('ids are numbers and decimals stay exact', async () => {

@@ -234,6 +234,9 @@ export function usePaged(items, resetKey = '', perPage = 10) {
   return { page: current, pages, total: items.length, perPage, setPage, slice: items.slice((current - 1) * perPage, current * perPage) };
 }
 
+/** The blinking blue dot beside a name: something new, until the record is opened. */
+export const NewsDot = ({ news, className = '' }) => (news ? <span role="img" aria-label={`New: ${news}`} title={`${news}: click to view`} className={`session-dot flex-none ${className}`} /> : null);
+
 /** `marks`: pages that hold something new (a blue dot on their number).
  * Showing 1–10 of 42 · Previous · page numbers · Next. Always shown when there are rows, so every
  * table has the same footer; the buttons are disabled when everything fits on one page. */

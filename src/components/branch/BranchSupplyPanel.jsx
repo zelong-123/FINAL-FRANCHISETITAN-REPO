@@ -15,6 +15,8 @@ import { SUPPLY_REQUESTS } from '../../lib/skeletonSamples';
 import { formatDate, formatNumber } from '../../lib/format';
 import { estimateNotice } from '../../lib/supplyEstimate';
 import useRemote from '../../lib/useRemote';
+import useRecordNews from '../../lib/useRecordNews';
+import { NewsDot } from '../redesign/ui';
 import EstimateHint from '../supply/EstimateHint';
 import BranchReceiptModal from './BranchReceiptModal';
 import { ReasonModal } from '../supply/SupplyModals';
@@ -94,7 +96,7 @@ function Tracker({ request }) {
   );
 }
 
-function RequestCard({ request, preview, onEdit, onCancel, onReceive }) {
+function RequestCard({ request, news, onSee, preview, onEdit, onCancel, onReceive }) {
   const editable = BRANCH_EDITABLE.includes(request.status);
   const inTransit = ['dispatched', 'delivered'].includes(request.status) && !request.branch_received_at;
   const d = request.delivery;
@@ -106,10 +108,10 @@ function RequestCard({ request, preview, onEdit, onCancel, onReceive }) {
   const [itemsOpen, setItemsOpen] = useState(true);
   const [open, setOpen] = useState(true);
   return (
-    <article className={CARD_CLASS} data-request={request.request_number}>
+    <article className={CARD_CLASS} data-request={request.request_number} onClick={onSee}>
       <header className="flex flex-wrap items-start justify-between gap-x-3 gap-y-[10px]">
         <div className="min-w-0">
-          <strong className="block text-[#e8ebf3] text-[15px] font-[600] [font-family:ui-monospace,SFMono-Regular,Menlo,monospace] [overflow-wrap:anywhere]">{request.request_number}</strong>
+          <strong className="block text-[#e8ebf3] text-[15px] font-[600] [font-family:ui-monospace,SFMono-Regular,Menlo,monospace] [overflow-wrap:anywhere]"><NewsDot news={news} />{request.request_number}</strong>
           <small className="block mt-[6px] text-[13px] text-[#98a2b8]">Requested {formatDate(request.submitted_at || request.created_at) || '—'} · Delivery {formatDate(date) || '—'}{request.confirmed_delivery_date ? ' (confirmed)' : ''}</small>
           {(request.urgency !== 'normal' || request.parent_request_number) && (
             <div className="mt-[9px] flex flex-wrap gap-[6px]">
@@ -276,6 +278,8 @@ export default function BranchSupplyPanel({ branchQuery = {}, location = null, p
   const updates = useRemote(async () => (preview ? [] : (await api.get('/notifications', { unread_only: 1, per_page: 20 })).data || []), [preview]);
   const reloadUpdates = updates.reload;
   const { reload } = remote;
+  // The blue dot: a step done by Admin or Logistics, until the request is clicked.
+  const { newsOf, see } = useRecordNews('supply_request', remote.data, reload);
   const loadRequests = useCallback(() => reload({ silent: true }), [reload]);
   useEffect(() => {
     const timer = window.setInterval(() => { if (document.visibilityState === 'visible' && !receiveFor && !cancelFor) { void loadRequests(); void reloadUpdates({ silent: true }); } }, 15000);
@@ -558,7 +562,7 @@ export default function BranchSupplyPanel({ branchQuery = {}, location = null, p
           ) : (
             <div className="grid gap-[18px] pb-[4px]">
               {requests.map((request) => (
-                <RequestCard key={request.id} request={request} preview={preview} onEdit={editRequest} onCancel={setCancelFor} onReceive={setReceiveFor} />
+                <RequestCard key={request.id} request={request} news={preview ? null : newsOf(request)} onSee={() => { if (!preview) see(request); }} preview={preview} onEdit={editRequest} onCancel={setCancelFor} onReceive={setReceiveFor} />
               ))}
             </div>
           )}

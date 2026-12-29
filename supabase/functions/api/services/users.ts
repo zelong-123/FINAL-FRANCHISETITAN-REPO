@@ -3,6 +3,7 @@ import type { AppEnv } from '../lib/env.ts';
 import type { Db, Row } from '../lib/db.ts';
 import { fail, manilaToday } from '../lib/http.ts';
 import { applicantJson } from './applicantModel.ts';
+import { noteRole } from './recordNews.ts';
 
 /** $hidden on the User model, plus the Supabase link. */
 export function publicUser(row: Row): Row {
@@ -57,6 +58,7 @@ export async function liftExpiredSuspension(db: Db, user: Row): Promise<boolean>
       `insert into audit_logs (user_id, action, auditable_type, auditable_id, old_values, new_values, created_at) values (null, 'user.auto_restored', 'App\\Models\\User', $1, $2, $3, now())`,
       [user.id, JSON.stringify(old), JSON.stringify({ account_status: 'active', note: 'The suspension end time passed.' })],
     );
+    await noteRole(db, 'admin', 'user', Number(user.id), 'Active again: the suspension ended', Number(user.id));
     Object.assign(user, cleared);
     return true;
   }

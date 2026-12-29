@@ -9,6 +9,7 @@ import { abort, fail, ok } from '../lib/http.ts';
 import { readInput } from '../lib/validate.ts';
 import { barangaysOf, locationReference, readLocation, formatLocation } from '../services/psgc.ts';
 import { notifyRoles } from '../services/notifications.ts';
+import { noteRecord, noteRole } from '../services/recordNews.ts';
 import { assignPublicCode } from '../services/users.ts';
 import { notifyAssignedSales } from '../services/accountability.ts';
 import { logEvent } from '../services/applicantStage.ts';
@@ -111,9 +112,11 @@ publicRoutes.post('/public/inquiries/confirm', async (c) => {
   const token = clean((await readInput(c)).token, 200);
   if (!token) fail('token', 'This confirmation link is incomplete.');
   const [row] = await db.query(
-    `update franchise_inquiries set email_confirmed_at = coalesce(email_confirmed_at, now()) where email_confirm_hash = $1 returning first_name, email`, [await sha256(token)],
+    `update franchise_inquiries i set email_confirmed_at = coalesce(i.email_confirmed_at, now()) from franchise_inquiries old
+     where i.email_confirm_hash = $1 and old.id = i.id returning i.id, i.status, i.first_name, i.email, old.email_confirmed_at is null as first_time`, [await sha256(token)],
   );
   if (!row) abort(404, 'This confirmation link is not valid.');
+  if (row.first_time && ['new', 'endorsed'].includes(row.status)) await noteRole(db, row.status === 'new' ? 'marketing' : 'admin', 'inquiry', row.id, 'Email confirmed');
   await db.query(`update applicants set updated_at = now() where lower(email) = lower($1)`, [row.email]);
   return ok(c, { first_name: row.first_name }, 'Email confirmed.');
 });
@@ -337,6 +340,7 @@ publicRoutes.post('/public/links/:token/id', async (c) => {
        name_matches = excluded.name_matches, document_id = coalesce(excluded.document_id, applicant_ids.document_id)`,
     [a.id, fields.id_type, fields.id_number, fields.last_name, fields.first_name, fields.middle_name, fields.suffix, fields.birthdate, fields.sex, fields.source, matches, doc?.id ?? null],
   );
+  if (matches) await noteRecord(db, [a.assigned_sales_user_id], 'applicant', a.id, 'Valid ID added');
   if (!matches) await notifyAssignedSales(db, a, 'id_name_mismatch', 'ID name does not match', `${a.full_name}: the ID says ${fields.first_name} ${fields.last_name}.`, {});
   return ok(c, { ...fields, name_matches: matches }, matches ? 'ID saved.' : 'ID saved. The name does not match your application; your Sales contact will check it.');
 });

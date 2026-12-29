@@ -3,6 +3,9 @@ import { useLocation } from 'react-router-dom';
 import { FaUserPlus } from 'react-icons/fa6';
 import { api, firstValidationMessage } from '../lib/api';
 import useRemote from '../lib/useRemote';
+import useLiveRefresh from '../lib/useLiveRefresh';
+import useRecordNews from '../lib/useRecordNews';
+import { NewsDot } from '../components/redesign/ui';
 import { formatDate, titleCase } from '../lib/format';
 import { useAuth } from '../context/AuthContext';
 import { EmptyState, Field, Modal, Notice, PageHeader } from '../components/ApiUi';
@@ -77,6 +80,10 @@ export default function Users() {
     search,
     role: tab === 'branch' ? 'franchisee' : (roleFilter || 'staff'),
   }), [page, search, tab, roleFilter]);
+  useLiveRefresh(() => remote.reload({ silent: true }));
+  // The blue dot: a new account, or an answered invite, until the row is clicked.
+  const { newsOf, see } = useRecordNews('user', remote.data, remote.reload);
+  const tabDot = (key) => tab !== key && (remote.data?.meta?.news_tabs ?? []).includes(key) && <NewsDot news="Something new" className="!mr-0 ml-[8px]" />;
   const waiting = remote.loading; // every new list (tab, role, page, search) loads in the shape of the table
   const visibleUsers = waiting ? USERS : (remote.data?.data || []).filter((user) => {
     const userRole = user.role?.name || user.role;
@@ -273,8 +280,8 @@ export default function Users() {
 
       <div className="unified-toolbar-container flex items-center flex-nowrap gap-[10px] w-full [box-sizing:border-box] m-0 p-[10px_14px] border border-[#252b3b] rounded-[14px] [background:#101421] max-[721px]:later:flex-wrap max-[721px]:later:gap-2 max-[721px]:later:p-[8px_10px] max-[721px]:later:rounded-[12px] [.activities-page_&]:m-0">
         <div className="flex items-center flex-[0_1_auto] min-w-0 gap-[2px] p-1 overflow-x-auto border border-[#1f2638] rounded-[10px] [background:#0b0f19] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [&>button]:flex-[0_0_auto] [&>button]:inline-flex [&>button]:items-center [&>button]:justify-center [&>button]:gap-[7px] [&>button]:min-h-[34px] [&>button]:p-[7px_15px] later-2:[&>button]:border later-2:[&>button]:border-transparent later-2:[&>button]:rounded-[8px] [&>button]:[background:transparent] [&>button]:text-[#8a94a6] [&>button]:[font-family:inherit] [&>button]:[font-style:inherit] later-2:[&>button]:text-[13px] later-2:[&>button]:font-[600] later:[&>button]:leading-[1.2] [&>button]:whitespace-nowrap later:[&>button]:cursor-pointer [&>button]:[transition:background_.15s_ease,_color_.15s_ease,_border-color_.15s_ease] [&>button:hover:not(.active):not([aria-selected='true'])]:text-[#d7ddf5] [&>button:hover:not(.active):not([aria-selected='true'])]:[background:rgba(255,_255,_255,_.04)] [&>button:hover:not(.active):not([aria-selected='true'])]:border-transparent [&>button.active]:[background:#252e42] [&>button.active]:text-[#fff] [&>button.active]:font-[600] [&>button.active]:border-transparent [&>button.active]:[box-shadow:none] later:[&>button[aria-selected='true']]:[background:#252e42] [&>button[aria-selected='true']]:text-[#fff] [&>button[aria-selected='true']]:font-[600] [&>button[aria-selected='true']]:border-transparent [&>button[aria-selected='true']]:[box-shadow:none] later:[&>button:focus-visible]:[outline:2px_solid_#8175ff] later:[&>button:focus-visible]:[outline-offset:2px] [&>button_svg]:flex-[0_0_auto] [&>button_svg]:text-[12px] max-[721px]:later:flex-[1_1_100%]" role="tablist" aria-label="User account types">
-          <button type="button" role="tab" aria-selected={tab === 'staff'} className={tab === 'staff' ? 'active' : ''} onClick={() => { setTab('staff'); setPage(1); }}>Staff / Admin</button>
-          <button type="button" role="tab" aria-selected={tab === 'branch'} className={tab === 'branch' ? 'active' : ''} onClick={() => { setTab('branch'); setPage(1); }}>Active Franchisees</button>
+          <button type="button" role="tab" aria-selected={tab === 'staff'} className={tab === 'staff' ? 'active' : ''} onClick={() => { setTab('staff'); setPage(1); }}>Staff / Admin{tabDot('staff')}</button>
+          <button type="button" role="tab" aria-selected={tab === 'branch'} className={tab === 'branch' ? 'active' : ''} onClick={() => { setTab('branch'); setPage(1); }}>Active Franchisees{tabDot('branch')}</button>
         </div>
         <div className="flex-[1_1_160px] min-w-[120px] flex [&_input]:flex-[1_1_auto] [&_input]:w-full [&_input]:min-w-0 [&_input]:h-[44px] [&_input]:[box-sizing:border-box] [&_input]:p-[0_14px] [&_input]:border [&_input]:border-input-line [&_input]:rounded-[10px] [&_input]:[outline:none] [&_input]:text-text [&_input]:[background:var(--input-bg)] [&_input]:text-[13px] [&_input]:[transition:border-color_.18s_ease,_box-shadow_.18s_ease,_background_.18s_ease] [&_input::placeholder]:text-placeholder [&_input:hover]:border-line-strong later:[&_input:focus]:border-accent [&_input:focus]:[box-shadow:0_0_0_4px_color-mix(in_srgb,_var(--accent)_11%,_transparent)] [&_input:focus]:[background:var(--input-focus-bg)] max-[721px]:later:flex-[1_1_100%] max-[721px]:later:[&_input]:h-[42px]">
           <input value={search} onChange={(e) => { setPage(1); setSearch(e.target.value); }} placeholder="Search by name, email or User ID" aria-label="Search users" />
@@ -319,8 +326,8 @@ export default function Users() {
                   const badge = accountBadge(user, presence);
                   const pending = ['invited', 'expired', 'declined'].includes(user.invite_state);
                   return (
-                    <tr key={user.id}>
-                      <td><strong>{user.full_name}</strong><small>{user.email}</small>{user.user_code && <small>{user.user_code}</small>}</td>
+                    <tr key={user.id} onClick={() => see(user)} className={newsOf(user) ? 'cursor-pointer' : undefined}>
+                      <td><strong><NewsDot news={newsOf(user)} />{user.full_name}</strong><small>{user.email}</small>{user.user_code && <small>{user.user_code}</small>}</td>
                       <td>{titleCase(user.role?.name || user.role)}{isSelf && <small>your account</small>}</td>
                       {tab === 'branch' ? <td>{formatDate(user.created_at)}</td> : (
                         <>
@@ -370,7 +377,7 @@ export default function Users() {
             </table>
           </div>
         )}
-        <SlidingPagination meta={waiting ? remote.data?.meta ?? PAGE_META : remote.data?.meta} onPage={setPage} />
+        <SlidingPagination meta={waiting ? remote.data?.meta ?? PAGE_META : remote.data?.meta} onPage={setPage} marks={waiting ? [] : remote.data?.meta?.news_pages} />
         </SkeletonShape>
       </section>
 

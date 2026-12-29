@@ -6,6 +6,7 @@ import type { Db, Row } from '../lib/db.ts';
 import { readInput, validate } from '../lib/validate.ts';
 import { requireFound } from '../lib/middleware.ts';
 import { audit, liftExpiredSuspensions, loadUser, loadUserRelations, publicUser } from '../services/users.ts';
+import { newsOf } from '../services/recordNews.ts';
 import { forUsers } from '../services/presence.ts';
 import { accountAuditValues, cleanOptionalPhone, cleanPersonName } from '../services/credentials.ts';
 import { inviteRedirect, archiveUser, cancelInvite, inviteAccount, inviteDelivery, inviteState, isLastActiveAdmin, resendInvite, restoreUser } from '../services/accounts.ts';
@@ -36,15 +37,25 @@ userRoutes.get('/users', async (c) => {
     where.push(`(u.full_name ilike $${params.length} or u.email ilike $${params.length} or u.user_code ilike $${params.length})`);
   }
 
+  const news = await newsOf(db, c.get('user').id, 'user');
   const page = await paginate(c, db, {
     columns: `u.*, to_jsonb(r) as role`,
     from: 'users u left join roles r on r.id = u.role_id',
-    where, params, orderBy: 'u.full_name', perPage: perPage(c, 20),
-    map: (row: Row) => ({ ...publicUser(row), invite_state: inviteState(row, inviteTtlHours) }),
+    where, params, orderBy: 'u.full_name, u.id', perPage: perPage(c, 20),
+    map: (row: Row) => ({ ...publicUser(row), invite_state: inviteState(row, inviteTtlHours), news: news.get(Number(row.id)) ?? null }),
   });
   const body = await page.json();
   const presence = await forUsers(db, body.data);
   body.data = body.data.map((user: Row) => ({ ...user, presence: presence[user.id] ?? null }));
+  // Where the other dots are: the pages of this list, and the two tabs (staff, branch).
+  body.meta.news_pages = [];
+  body.meta.news_tabs = [];
+  if (news.size) {
+    const order = await db.query(`select u.id from users u left join roles r on r.id = u.role_id where ${where.join(' and ')} order by u.full_name, u.id`, params);
+    body.meta.news_pages = [...new Set(order.flatMap((u, i) => (news.has(Number(u.id)) ? [Math.floor(i / body.meta.per_page) + 1] : [])))];
+    const tabs = await db.query(`select distinct case when r.name = 'franchisee' then 'branch' else 'staff' end as tab from users u join roles r on r.id = u.role_id where u.archived_at is null and u.id = any($1::bigint[])`, [`{${[...news.keys()].join(',')}}`]);
+    body.meta.news_tabs = tabs.map((t) => t.tab);
+  }
   return c.json(body);
 });
 

@@ -529,6 +529,7 @@ activityRoutes.post('/activities/:activity/log', role('sales'), async (c) => {
   const saved = await db.tx(async (tx) => {
     const row = await saveActivity(tx, activity, changes, user);
     await tx.query(`update schedule_session_participants set logged_at = now(), logged_by_user_id = $1 where activity_schedule_id = $2`, [user.id, activity.id]);
+    if (attended) await tx.query(`update activity_schedules set news_kind = 'logged', news_at = now(), news_by_user_id = $2 where id = $1`, [activity.id, user.id]);
     if (attended && type === 'orientation') await tx.query(`update applicants set preferred_brand_id = $1 where id = $2 and brand_locked_at is null`, [changes.selected_brand_id, applicant.id]);
     await logEvent(tx, applicant, attended ? 'activity_completed' : 'activity_no_show', user.id, { activity_id: activity.id, activity_type: type },
       attended ? changes.result_notes : changes.no_show_reason, { step: type, new_values: { status: changes.status, attended, selected_brand_id: changes.selected_brand_id ?? null } });

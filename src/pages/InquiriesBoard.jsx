@@ -10,7 +10,8 @@ import { api } from '../lib/api';
 import useRemote from '../lib/useRemote';
 import useLiveRefresh from '../lib/useLiveRefresh';
 import { useAuth } from '../context/AuthContext';
-import { MetricCard, useDebounced, fmtDateTime, Pager, usePaged } from '../components/redesign/ui';
+import useRecordNews, { newsPages } from '../lib/useRecordNews';
+import { MetricCard, NewsDot, useDebounced, fmtDateTime, Pager, usePaged } from '../components/redesign/ui';
 import { CopyButton, Toast } from '../components/redesign/controls';
 import InquiryPanel from '../components/inquiries/InquiryPanel';
 import ShareForm from '../components/inquiries/ShareForm';
@@ -65,6 +66,10 @@ export default function InquiriesBoard() {
     return [...list].sort((a, b) => { const x = col.value(a); const y = col.value(b); return way * (typeof x === 'number' ? x - y : String(x).localeCompare(String(y))); });
   }, [rows, view, sort]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // The blue dot: new to this user until the lead is opened.
+  const { newsOf, see } = useRecordNews('inquiry', data, reload);
+  const open = (r) => { setPicked(r?.id ?? null); see(r); };
+
   // After an action the lead moves to the top of the table: go back to page 1, where it is.
   const [acted, setActed] = useState(0);
   const paged = usePaged(shown, `${JSON.stringify(query)}|${view}|${sort}|${acted}`);
@@ -100,18 +105,18 @@ export default function InquiriesBoard() {
     say(message || `${row.lead_name} endorsed to Admin.`, view === 'new' ? { label: 'View', run: () => { setView('endorsed'); setPicked(row.id); } } : undefined);
     if (view !== 'new') { refresh(); return; }
     setLeaving(row.id);
-    setTimeout(async () => { setPicked(next?.id ?? null); await reload({ silent: true }); setLeaving(null); }, 190);
+    setTimeout(async () => { open(next); await reload({ silent: true }); setLeaving(null); }, 190);
   };
 
   // ↑ ↓ move in the table (the open details follow); Enter or a click opens and closes a row.
   const table = useRef(null);
   const onRowKey = (e, i) => {
     const rowsOnPage = paged.slice;
-    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setPicked(picked === rowsOnPage[i].id ? null : rowsOnPage[i].id); return; }
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(picked === rowsOnPage[i].id ? null : rowsOnPage[i]); return; }
     const to = { ArrowDown: i + 1, ArrowUp: i - 1, Home: 0, End: rowsOnPage.length - 1 }[e.key];
     if (to === undefined || !rowsOnPage[to]) return;
     e.preventDefault();
-    if (selected) setPicked(rowsOnPage[to].id);
+    if (selected) open(rowsOnPage[to]);
     table.current?.querySelectorAll('[data-row]')[to]?.focus();
   };
   const tabRow = Math.max(0, paged.slice.findIndex((r) => r.id === picked));
@@ -199,14 +204,14 @@ export default function InquiriesBoard() {
               const recent = since < RECENT_MS;
               const age = daysAgo(r.created_at);
               return (
-                <div key={r.id} data-row role="row" aria-selected={on} tabIndex={i === tabRow ? 0 : -1} onClick={() => setPicked(on ? null : r.id)} onKeyDown={(e) => { if (e.target === e.currentTarget) onRowKey(e, i); }}
+                <div key={r.id} data-row role="row" aria-selected={on} tabIndex={i === tabRow ? 0 : -1} onClick={() => open(on ? null : r)} onKeyDown={(e) => { if (e.target === e.currentTarget) onRowKey(e, i); }}
                   className={`group/row relative ${GRID} h-[68px] border-b border-line cursor-pointer text-text transition-colors duration-150 outline-none focus-visible:shadow-[inset_0_0_0_2px_var(--primary-text)] ${leaving === r.id ? 'ui-row-out' : ''} ${on ? 'bg-[color-mix(in_srgb,var(--primary)_11%,transparent)]' : recent ? 'ui-row-new bg-[color-mix(in_srgb,var(--primary)_6%,transparent)] hover:bg-hover' : 'hover:bg-hover'}`}>
                   {on && <span aria-hidden="true" className="absolute left-0 top-0 bottom-0 w-[3px] bg-primary" />}
                   <span role="gridcell" className="flex flex-col gap-[2px] min-w-0">
-                    <span className="text-[14px] font-semibold truncate" title={r.lead_name}>{r.lead_name}</span>
+                    <span className="flex items-center min-w-0 text-[14px] font-semibold"><NewsDot news={newsOf(r)} /><span className="truncate" title={r.lead_name}>{r.lead_name}</span></span>
                     <span className="flex items-center gap-x-[6px] h-[20px] overflow-hidden text-[12px] text-muted">
                       <span className="font-mono whitespace-nowrap">{r.lead_code}</span>
-                      {recent && <span className="text-[11.5px] font-semibold text-primary-text whitespace-nowrap" title="Last action on this lead"><span className="@max-[700px]/table:hidden">Updated </span>{agoText(since)}</span>}
+                      {recent && <span className="text-[11.5px] font-semibold text-primary-text whitespace-nowrap" title="Last action on this lead">{role === 'admin' && r.status === 'endorsed' ? 'Recent endorsed lead' : <><span className="@max-[700px]/table:hidden">Updated </span>{agoText(since)}</>}</span>}
                       {r.lead_code && <CopyButton value={r.lead_code} label="lead code" className="flex-none h-[20px] opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100" />}
                       {r.duplicate_of_inquiry_id && <span className="tone-amber tone-text font-semibold">Possible duplicate</span>}
                     </span>
@@ -225,7 +230,7 @@ export default function InquiriesBoard() {
             })}
             </div>
           </div>
-          {!error && <Pager paged={paged} label="inquiries" />}
+          {!error && <Pager paged={paged} label="inquiries" marks={newsPages(shown, newsOf)} />}
         </div>
         <InquiryPanel row={selected} role={role} onClose={() => setPicked(null)} onEndorsed={onEndorsed} onDone={(m, goTo) => { say(m); refresh(); if (goTo) navigate(goTo); }} />
       </div>

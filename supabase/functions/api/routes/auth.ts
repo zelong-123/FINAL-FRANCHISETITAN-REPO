@@ -7,6 +7,7 @@ import { readInput, validate } from '../lib/validate.ts';
 import { authenticate, roleName } from '../lib/middleware.ts';
 import { audit, clientIp, liftExpiredSuspension, loadUser, loadUserRelations, manilaTimeLabel, publicUser } from '../services/users.ts';
 import * as presence from '../services/presence.ts';
+import { noteRecord, noteRole } from '../services/recordNews.ts';
 import { resolveWorkspace } from '../services/branchAccess.ts';
 import { PASSWORD_MAX, PASSWORD_MIN } from '../services/credentials.ts';
 import { inviteHolder, inviteState } from '../services/accounts.ts';
@@ -151,9 +152,17 @@ authRoutes.post('/invite/accept', async (c) => {
     // (older accounts that had a temporary password were flagged for one).
     await tx.query(`update users set account_status = 'active', invite_accepted_at = now(), must_change_password = false, email_verified_at = coalesce(email_verified_at, now()) where id = $1`, [user.id]);
   });
+  await noteInvite(db, user.id, 'Invite accepted', 'The franchisee accepted the invite');
   await audit(c, db, 'user.invite_accepted', { type: USER_MODEL, id: user.id }, { account_status: 'invited' }, { account_status: 'active' }, user.id);
   return ok(c, { status: 'active', role: user.role?.name }, 'Your account is ready.');
 });
+
+/** A dot beside the account for Admin, and beside the applicant of a franchisee for its Sales user. */
+async function noteInvite(db: Db, userId: number, account: string, franchisee: string) {
+  await noteRole(db, 'admin', 'user', userId, account, userId);
+  const [a] = await db.query(`select id, assigned_sales_user_id from applicants where user_id = $1`, [userId]);
+  if (a) await noteRecord(db, [a.assigned_sales_user_id], 'applicant', a.id, franchisee);
+}
 
 /** The invited person declines: the account cannot sign in; Admin sees "Declined" (and may resend or cancel). */
 authRoutes.post('/invite/decline', async (c) => {
@@ -163,6 +172,7 @@ authRoutes.post('/invite/decline', async (c) => {
   if (user.account_status !== 'invited') fail('link', 'Only a pending invitation can be declined.');
   await db.query(`update users set account_status = 'declined', invite_declined_at = now() where id = $1`, [user.id]);
   if (user.auth_user_id) await auth.revokeAll(user.auth_user_id);
+  await noteInvite(db, user.id, 'Invite declined', 'The franchisee declined the invite');
   await audit(c, db, 'user.invite_declined', { type: USER_MODEL, id: user.id }, { account_status: 'invited' }, { account_status: 'declined' }, user.id);
   return ok(c, { status: 'declined' }, 'You declined the invitation. Nothing was set up.');
 });

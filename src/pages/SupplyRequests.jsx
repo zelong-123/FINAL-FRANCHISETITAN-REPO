@@ -9,6 +9,8 @@ import {
   MdOutlineInventory2, MdOutlineLocalShipping, MdOutlineLock, MdOutlineManageSearch, MdOutlinePauseCircleOutline, MdOutlinePlayCircleOutline, MdOutlineWarningAmber,
 } from 'react-icons/md';
 import { api, firstValidationMessage } from '../lib/api';
+import useRecordNews, { newsPages } from '../lib/useRecordNews';
+import { NewsDot } from '../components/redesign/ui';
 import useRemote from '../lib/useRemote';
 import { setHeaderCrumb } from '../lib/headerCrumbs';
 import { formatDate, formatNumber } from '../lib/format';
@@ -250,6 +252,12 @@ export default function SupplyRequests() {
   const kpis = remote.data?.meta?.kpis || {};
 
   const { reload } = remote;
+  // The blue dot: a step done by somebody else, until this user opens the request.
+  const { newsOf, see } = useRecordNews('supply_request', remote.data, reload);
+  const newsMeta = remote.data?.meta ?? {};
+  const marks = wideList ? newsPages(listRows, newsOf, PAGE_SIZE) : newsMeta.news_pages ?? [];
+  // All shows every open request and Completed the finished ones, so only these two tabs carry a dot.
+  const tabHasNews = (key) => key !== tab && ['all', 'completed'].includes(key) && (newsMeta.news_tabs ?? []).includes(key);
   useEffect(() => {
     const interval = window.setInterval(() => { if (document.visibilityState === 'visible' && !modal) void reload({ silent: true }); }, 10000);
     return () => window.clearInterval(interval);
@@ -258,6 +266,7 @@ export default function SupplyRequests() {
   // A notification opens its request (the bell passes it in the navigation state).
   const focusId = Number(location.state?.focusSupplyRequestId) || null;
   const openId = drawerId ?? focusId;
+  useEffect(() => { if (openId) see(fetchedRows.find((r) => Number(r.id) === Number(openId)) ?? null); }, [openId, Boolean(remote.data)]); // eslint-disable-line react-hooks/exhaustive-deps
   const closeDrawer = () => {
     setDrawerId(null);
     if (focusId) navigate(`${location.pathname}${location.search}`, { replace: true, state: null });
@@ -312,7 +321,7 @@ export default function SupplyRequests() {
       className={`cat-tab whitespace-nowrap ${tab === key && !overdue ? 'is-on' : ''}`}
       onClick={() => update({ tab: key, overdue: '' })}
     >
-      {TabIcon && <TabIcon aria-hidden="true" className="text-[16px] shrink-0" />}{label}{countText(key, countOf(key))}
+      {TabIcon && <TabIcon aria-hidden="true" className="text-[16px] shrink-0" />}{label}{countText(key, countOf(key))}{tabHasNews(key) && <NewsDot news="Something new" className="!mr-0" />}
     </button>
     );
   };
@@ -339,7 +348,7 @@ export default function SupplyRequests() {
           {TABS.filter(([key]) => isMainTab(key)).map(tabButton)}
           {overdue && overdueButton}
           <button type="button" className="cat-tab" aria-expanded={showAllTabs} onClick={() => setShowAllTabs((v) => !v)}>
-            {showAllTabs ? 'Hide' : 'Show all'}
+            {showAllTabs ? 'Hide' : 'Show all'}{!showAllTabs && TABS.some(([key]) => !isMainTab(key) && tabHasNews(key)) && <NewsDot news="Something new" className="!mr-0" />}
           </button>
         </div>
         {isAdmin && (
@@ -420,7 +429,7 @@ export default function SupplyRequests() {
                     return (
                       <tr key={r.id} onClick={() => setDrawerId(r.id)} className={`cursor-pointer hover:[background:var(--hover)] ${r.needs_my_action ? '[&>td:first-child]:[box-shadow:inset_3px_0_var(--accent-2)]' : ''}`}>
                         <td>
-                          <div className="text-text text-[14px] font-[600]">{branchLabel(r.location)}</div>
+                          <div className="text-text text-[14px] font-[600]"><NewsDot news={newsOf(r)} />{branchLabel(r.location)}</div>
                           <div className="text-muted text-[11.5px] [font-family:ui-monospace,monospace]">{r.request_number}</div>
                         </td>
                         <td><span className="text-text text-[13px] whitespace-nowrap">{items.count} item{items.count === 1 ? '' : 's'}</span></td>
@@ -445,7 +454,7 @@ export default function SupplyRequests() {
                   <li key={r.id} role="listitem" className={`p-[13px_14px] border-t border-line first:border-t-0 ${r.needs_my_action ? '[box-shadow:inset_3px_0_var(--accent-2)]' : ''}`}>
                     <button type="button" className="w-full text-left [background:none] border-0 p-0 cursor-pointer" onClick={() => setDrawerId(r.id)}>
                       <div className="flex justify-between gap-2">
-                        <div className="min-w-0"><div className="text-text text-[14px] font-[720]">{branchLabel(r.location)}</div><div className="text-muted text-[11px] [font-family:ui-monospace,monospace]">{r.request_number}</div></div>
+                        <div className="min-w-0"><div className="text-text text-[14px] font-[720]"><NewsDot news={newsOf(r)} />{branchLabel(r.location)}</div><div className="text-muted text-[11px] [font-family:ui-monospace,monospace]">{r.request_number}</div></div>
                         <UrgencyText urgency={r.urgency} />
                       </div>
                       <div className="mt-[8px]"><ProgressCell request={r} /></div>
@@ -461,7 +470,7 @@ export default function SupplyRequests() {
         )}
         <div className="p-[0_14px] [&_nav]:text-[13px] [&_nav_button]:text-[13px] [&_nav_span]:text-[13px]">{waiting
           ? <div className="min-h-[58px] flex items-center justify-between border-t border-t-line" aria-hidden="true"><span className="ui-skeleton w-[130px] h-[14px]" /><span className="ui-skeleton w-[170px] h-[32px]" /></div>
-          : <Pagination meta={meta} onPage={(p) => { setPageDir(p >= (meta?.current_page || 1) ? 1 : -1); update({ page: String(p) }); }} />}</div>
+          : <Pagination meta={meta} marks={marks} onPage={(p) => { setPageDir(p >= (meta?.current_page || 1) ? 1 : -1); update({ page: String(p) }); }} />}</div>
       </section>
 
       {openId && (

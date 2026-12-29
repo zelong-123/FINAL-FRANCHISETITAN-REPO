@@ -13,6 +13,7 @@ import type { AppEnv } from '../lib/env.ts';
 import type { Db, Row } from '../lib/db.ts';
 import { fail } from '../lib/http.ts';
 import { audit, createAccount } from './users.ts';
+import { noteRole } from './recordNews.ts';
 
 const USER = 'App\\Models\\User';
 export const NEVER_ACCEPTED = ['invited', 'declined'];
@@ -49,13 +50,15 @@ export const inviteDelivery = (email: string) => ({
 /** Creates an account as 'invited' and emails the invitation (removed again if anything fails). */
 export async function inviteAccount(c: Context<AppEnv>, fields: Row, role: string, redirectSent?: unknown): Promise<Row> {
   const redirectTo = inviteRedirect(c, role, redirectSent);
-  return createAccount(c, {
+  const user = await createAccount(c, {
     ...fields,
     account_status: 'invited',
     invited_at: new Date(),
     invited_by_user_id: c.get('user')?.id ?? null,
     must_change_password: false,
   }, { invite: { redirectTo, fullName: fields.full_name } });
+  await noteRole(c.get('deps').db, 'admin', 'user', Number(user.id), 'New account'); // also for who made it
+  return user;
 }
 
 /**

@@ -9,6 +9,7 @@ import { requireFound, role, roleName } from '../lib/middleware.ts';
 import { audit, liftExpiredSuspensions } from '../services/users.ts';
 import { restoreUser } from '../services/accounts.ts';
 import { notifyRoles, notifyUser } from '../services/notifications.ts';
+import { markSeen, newsOf, noteRole } from '../services/recordNews.ts';
 import { applyRecordSearch } from '../services/recordSearch.ts';
 import { APPLICANT_MODEL, applicantJson, loadApplicant } from '../services/applicantModel.ts';
 import {
@@ -143,10 +144,11 @@ inquiryRoutes.get('/inquiries', marketingAdminSales, async (c) => {
   else if (mine) order.push('franchise_inquiries.created_at desc', 'franchise_inquiries.id desc');
   else order.push('franchise_inquiries.id asc');
 
+  const news = await newsOf(db, user.id, 'inquiry');
   return paginate(c, db, {
     columns, columnParams, from: 'franchise_inquiries', where: f.clauses, params: f.params,
     orderBy: order.join(', '), orderParams, perPage: perPage(c, 20),
-    map: (row) => ({ ...row, ...inquiryMonitor(row) }),
+    map: (row) => ({ ...row, ...inquiryMonitor(row), news: news.get(Number(row.id)) ?? null }),
   });
 });
 
@@ -190,6 +192,7 @@ inquiryRoutes.post('/inquiries', role('marketing'), async (c) => {
   if (matches.length) {
     await audit(c, db, 'inquiry.duplicate_confirmed', { type: INQUIRY_MODEL, id: inquiry.id }, null, { duplicate_reason: inquiry.duplicate_reason, matches });
   }
+  await noteRole(db, 'marketing', 'inquiry', inquiry.id, 'New lead');
   await notifyRoles(db, ['admin'], 'inquiry_created', 'New inquiry recorded', `${inquiry.lead_name} was added to the Leads & inquiries pipeline.`, { inquiry_id: inquiry.id }, user);
   if (inquiry.email) await sendConfirmation(db, inquiry, originOf(c, input));
   return ok(c, await withRelations(db, inquiry.id), 'Inquiry recorded.', 201);
@@ -299,6 +302,9 @@ inquiryRoutes.post('/inquiries/:inquiry/follow-ups', marketingAdminSales, async 
     await audit(c, tx, 'inquiry.follow_up_logged', { type: INQUIRY_MODEL, id: inquiry.id }, null, row);
     return row;
   });
+  // Everyone in Marketing, also who logged it: a reminder that the lead has a new log.
+  await noteRole(db, 'marketing', 'inquiry', inquiry.id, 'New contact logged');
+  if (inquiry.status === 'endorsed') await noteRole(db, 'admin', 'inquiry', inquiry.id, 'New contact logged');
   return ok(c, { follow_up: followUp, inquiry: await withRelations(db, inquiry.id), follow_ups: await followUpsOf(db, 'inquiry', inquiry.id) }, 'Follow-up logged.', 201);
 });
 
@@ -454,6 +460,7 @@ inquiryRoutes.post('/inquiries/:inquiry/endorse', marketingAdmin, async (c) => {
     status: 'endorsed', endorsed_to_user_id: target.id, endorsed_by_user_id: me.id, remarks: v.remarks ?? inquiry.remarks,
   });
   await notifyRoles(db, ['admin'], 'inquiry_endorsed', 'New inquiry endorsed', `Inquiry from ${inquiry.lead_name} has been endorsed to Admin.`, { inquiry_id: id });
+  await markSeen(db, me.id, 'inquiry', [id]);
   await audit(c, db, 'inquiry.endorsed', { type: INQUIRY_MODEL, id }, inquiry, saved);
   const row = (await db.query(`select f.*, ${PERSON('f', 'endorsed_to_user_id')} as endorsed_to from franchise_inquiries f where f.id = $1`, [id]))[0];
   return ok(c, row, 'Inquiry endorsed to Admin.');
@@ -507,6 +514,8 @@ inquiryRoutes.post('/inquiries/:inquiry/convert', adminOnly, async (c) => {
     return row;
   });
 
+  await markSeen(db, user.id, 'inquiry', [id]);
+  await noteRole(db, 'marketing', 'inquiry', id, 'Now an applicant');
   await audit(c, db, 'inquiry.converted', { type: INQUIRY_MODEL, id }, null, { applicant_id: applicant.id, assigned_sales_user_id: salesUser.id });
   // The assigned Sales user gets the alert (and the red dot on [Update] until the record is opened).
   const message = `${applicant.applicant_code} (${applicant.full_name}) is ready for the qualification assessment. You are the assigned Sales user.`;

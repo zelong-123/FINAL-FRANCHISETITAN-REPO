@@ -156,6 +156,8 @@ export function createApp(deps: Deps, allowedOrigins: string[] = ['*']) {
 
   // SystemController::syncStatus. Panels poll this, so it is one query, not nine.
   app.get('/sync-status', authenticate, async (c) => {
+    // A new dot for this user also refreshes the page it is on.
+    const dots = (type: string) => `(select max(news_at)::text from record_news where user_id = ${Number(c.get('user').id)} and record_type = '${type}')`;
     const [v] = await deps.db.query(`select
       (select coalesce(max(id), 0) from inventory_transactions) as inventory_version,
       concat_ws(':', (select coalesce(max(id), 0) from supply_requests), (select coalesce(max(id), 0) from supply_request_status_histories),
@@ -167,9 +169,9 @@ export function createApp(deps: Deps, allowedOrigins: string[] = ['*']) {
         (select coalesce(max(id), 0) from applicant_stage_histories), coalesce((select max(updated_at)::text from applicant_requirements), ''),
         coalesce((select max(updated_at)::text from activity_schedules), ''), (select coalesce(max(id), 0) from signed_documents),
         coalesce((select max(updated_at)::text from applicant_stage_submissions), ''), coalesce((select max(updated_at)::text from application_forms), ''),
-        (select coalesce(max(id), 0) from applicant_links), (select coalesce(max(id), 0) from follow_ups)) as applicant_version,
+        (select coalesce(max(id), 0) from applicant_links), (select coalesce(max(id), 0) from follow_ups), ${dots('applicant')}) as applicant_version,
       concat_ws(':', (select coalesce(max(id), 0) from franchise_inquiries), (select count(*) from franchise_inquiries),
-        coalesce((select max(updated_at)::text from franchise_inquiries), ''), (select coalesce(max(id), 0) from follow_ups)) as inquiry_version,
+        coalesce((select max(updated_at)::text from franchise_inquiries), ''), (select coalesce(max(id), 0) from follow_ups), ${dots('inquiry')}) as inquiry_version, concat_ws(':', (select count(*) from users), ${dots('user')}) as user_version,
       concat_ws(':', (select coalesce(max(id), 0) from profittrack_operations), coalesce((select max(updated_at)::text from profittrack_production_batches), ''),
         coalesce((select max(updated_at)::text from forecast_closure_periods), ''), (select count(*) from forecast_closure_periods),
         coalesce((select max(updated_at)::text from forecast_week_exclusions), ''), (select count(*) from forecast_week_exclusions),

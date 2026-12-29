@@ -46,7 +46,7 @@ const field = 'min-h-[36px] px-2 rounded-[10px] border border-input-line bg-inpu
 /** Ended, and somebody in it is not logged yet: the blue dot of the assigned Sales user. */
 const toComplete = (s) => s.people.some((p) => ['Needs log', 'Log overdue'].includes(p.live_status));
 /** Set, moved, approved or asked to be changed by somebody else, and not opened yet by this user. */
-const NEWS_LABEL = { new: 'New schedule', moved: 'Schedule moved', approved: 'Schedule approved', change: 'New time to approve', kept: 'New time not approved', rejected: 'Schedule not approved' };
+const NEWS_LABEL = { logged: 'Attendance to verify', new: 'New schedule', moved: 'Schedule moved', approved: 'Schedule approved', change: 'New time to approve', kept: 'New time not approved', rejected: 'Schedule not approved' };
 const hasNews = (s) => s.people.some((p) => p.news);
 /** An applicant in it asked for another schedule, and Sales has not answered yet. */
 const asksToMove = (p) => Boolean(p.request) && p.live_status === 'Scheduled';

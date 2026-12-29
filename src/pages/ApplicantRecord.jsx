@@ -5,6 +5,7 @@
 // Canvas: "Applicant — full record", "Sales view", "7. Branch account & activation".
 import React, { useCallback, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { markNewsSeen } from '../lib/useRecordNews';
 import { Link, useParams } from 'react-router-dom';
 import FormalDocument, { DownloadPdf } from '../components/redesign/FormalDocument';
 import { api, fetchBlob, firstValidationMessage } from '../lib/api';
@@ -46,6 +47,7 @@ function sessionLinks(data, stage) {
 
 export default function ApplicantRecord() {
   const { id } = useParams();
+  useEffect(() => { markNewsSeen('applicant', id).catch(() => {}); }, [id]);
   const { role } = useAuth();
   const [loaded, setData] = useState(null);
   const [error, setError] = useState('');
