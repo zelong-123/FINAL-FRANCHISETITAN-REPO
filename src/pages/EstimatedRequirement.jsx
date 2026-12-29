@@ -43,6 +43,7 @@ import { useSkeleton } from '../lib/skeletonContext';
 import { SkeletonShape } from '../components/SkeletonView';
 import { ESTIMATE, ESTIMATE_DETAIL, FORECAST_SETTINGS } from '../lib/skeletonSamples';
 import BranchCombobox from '../components/BranchCombobox';
+import Clearable from '../components/Clearable';
 
 // Estimated Requirement, daily model. Descriptive = what happened; Predictive = what to order. Estimates are
 // statistical and rule-based (WMA / SES / Croston on past usage), never AI, and never create an order.
@@ -971,6 +972,8 @@ export default function EstimatedRequirement({ embedded = false }) {
           <>
             <Field label="Branch">
               <BranchCombobox
+                required
+                className="w-full text-[13px]!"
                 branches={branches}
                 value={locationId}
                 extra={canExclude ? [{ value: ALL_BRANCHES, label: 'All branches — network view' }] : []}
@@ -982,10 +985,12 @@ export default function EstimatedRequirement({ embedded = false }) {
               />
             </Field>
             <Field label="Brand">
-              <select value={brandId} onChange={(event) => setBrandId(event.target.value)}>
-                <option value="">All brands</option>
-                {(loaded?.brands || []).map((brand) => <option key={brand.id} value={brand.id}>{brand.name}</option>)}
-              </select>
+              <Clearable on={brandId} onClear={() => setBrandId('')} what="brand" className="flex [&>select]:w-full">
+                <select value={brandId} onChange={(event) => setBrandId(event.target.value)}>
+                  <option value="">All brands</option>
+                  {(loaded?.brands || []).map((brand) => <option key={brand.id} value={brand.id}>{brand.name}</option>)}
+                </select>
+              </Clearable>
             </Field>
           </>
         )}
@@ -1024,7 +1029,7 @@ export default function EstimatedRequirement({ embedded = false }) {
 
       <SkeletonShape when={waiting} label="Loading the estimate">
       {!location ? (
-        <EmptyState label="Choose a branch to see its estimated requirement." detail="Franchise accounts are pinned to their own branch." />
+        <EmptyState art="products" label="Choose a *branch*" detail="Pick one above to see its estimated requirement." />
       ) : (
         <>
           {predictive ? <PredictiveCards summary={summary} /> : <DescriptiveCards summary={summary} />}
@@ -1045,12 +1050,16 @@ export default function EstimatedRequirement({ embedded = false }) {
                     <button key={key} type="button" role="tab" aria-selected={view === key} className={`${GHOST} min-h-[34px] ${view === key ? 'later:border-accent! later:text-text! later:[background:var(--hover)]!' : ''}`} onClick={() => switchView(key)}>{label}</button>
                   ))}
                 </div>
-                <input type="search" aria-label="Find an item" className="w-[220px] max-w-full shrink-0 h-[34px] p-[0_12px] text-[13px] rounded-[9px] border border-line-strong [background:var(--bg-elevated)] text-text placeholder:text-placeholder outline-none hover:border-accent focus:border-accent" value={search} placeholder="Find an item…" onChange={(event) => setSearch(event.target.value)} />
+                <Clearable on={search} onClear={() => setSearch('')} what="search" className="inline-flex max-w-full">
+                  <input type="search" aria-label="Find an item" className="w-[220px] max-w-full shrink-0 h-[34px] p-[0_12px] text-[13px] rounded-[9px] border border-line-strong [background:var(--bg-elevated)] text-text placeholder:text-placeholder outline-none hover:border-accent focus:border-accent" value={search} placeholder="Find an item…" onChange={(event) => setSearch(event.target.value)} />
+                </Clearable>
               </div>
             </header>
 
             {sortedItems.length === 0 ? (
-              <EmptyState label="No tracked raw material yet." detail="Add materials and record production for this branch." />
+              (search.trim()
+                ? <EmptyState art="search" label="No *items* found" detail={`Nothing in this branch matches “${search.trim()}”.`} />
+                : <EmptyState art="products" label="No *raw materials* tracked yet" detail="Add materials and record production for this branch." />)
             ) : (
               <div key={`page-${currentPage}-${view}`} className={`overflow-hidden ${pageDir < 0 ? 'animate-cal-slide-from-left' : 'animate-cal-slide-from-right'}`}>
               <div className={TABLE_WRAP}>

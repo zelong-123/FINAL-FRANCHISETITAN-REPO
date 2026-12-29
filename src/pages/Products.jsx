@@ -11,6 +11,8 @@ import { EmptyState, Field, Modal, Notice, StatusBadge } from '../components/Api
 import ProductImage from '../components/ProductImage';
 import SlidingPagination from '../components/SlidingPagination';
 import { PRODUCT_IMAGE_ACCEPT, productImageError } from '../lib/productImage';
+import EmptyArt from '../components/EmptyArt';
+import Clearable from '../components/Clearable';
 
 const EMPTY_FORM = { name: '', brand_id: '', description: '', is_active: false };
 const PAGE_SIZE = 10;
@@ -98,17 +100,21 @@ export default function Products() {
       <section className="data-panel overflow-hidden mb-[18px] border border-line rounded-[19px] [background:color-mix(in_srgb,_var(--panel)_96%,_transparent)] [box-shadow:var(--shadow-sm)] [transition:border-color_.2s_ease,_box-shadow_.2s_ease] hover:border-line-strong hover:[box-shadow:var(--shadow-md)] [.branch-detail-grid_&]:m-0 [.branch-portal-financial>&]:p-[18px] [.branch-portal-financial>section&]:p-[18px] [.branch-portal-financial_&>h2]:m-[0_0_8px] [.branch-portal-financial_&>h2]:text-text [.branch-portal-financial_&>h2]:text-[14px] [.branch-portal-financial_&>h2]:tracking-[-.02em] [.branch-portal-financial_&>p]:m-[0_0_14px] [.branch-portal-financial_&>p]:text-muted [.branch-portal-financial_&>p]:text-[10px] [.branch-portal-financial_&>p]:leading-[1.65]">
         <SkeletonShape when={remote.loading && !remote.data} label="Loading the filters">
         <div className="[.products-page_&]:grid [.products-page_&]:grid-cols-[190px_minmax(0,_1fr)_auto] [.products-page_&]:gap-[10px] [.products-page_&]:items-center [.products-page_&_select]:min-h-[40px] [.products-page_&_select]:w-full [.products-page_&_select]:p-[0_12px] [.products-page_&_select]:border [.products-page_&_select]:border-line [.products-page_&_select]:rounded-[10px] [.products-page_&_select]:text-text [.products-page_&_select]:[background:var(--input-bg,_var(--surface-subtle))] max-[981px]:later:[.products-page_&]:grid-cols-[minmax(0,_1fr)] later:[.products-page_&]:m-0 [.products-page_&]:p-[14px_18px] [.products-page_&]:border-b [.products-page_&]:border-b-line later:[.products-page_&_select]:text-[14px]">
-          <select value={brandId} onChange={(event) => { setBrandId(event.target.value); setPage(1); }} aria-label="Filter by brand">
-            <option value="">All brands</option>
-            {brands.map((brand) => <option key={brand.id} value={brand.id}>{brand.name}</option>)}
-          </select>
-          <input
-            className="[.products-page_&]:min-h-[40px] [.products-page_&]:w-full [.products-page_&]:p-[0_12px] [.products-page_&]:border [.products-page_&]:border-line [.products-page_&]:rounded-[10px] [.products-page_&]:text-text [.products-page_&]:[background:var(--input-bg,_var(--surface-subtle))] [.products-page_&::placeholder]:text-[color:var(--placeholder,_var(--muted))] later:[.products-page_&]:text-[14px]"
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-            placeholder="Search product name or SKU"
-            aria-label="Search products"
-          />
+          <Clearable on={brandId} onClear={() => { setBrandId(''); setPage(1); }} what="brand" className="flex w-full min-w-0">
+            <select value={brandId} onChange={(event) => { setBrandId(event.target.value); setPage(1); }} aria-label="Filter by brand">
+              <option value="">All brands</option>
+              {brands.map((brand) => <option key={brand.id} value={brand.id}>{brand.name}</option>)}
+            </select>
+          </Clearable>
+          <Clearable on={search} onClear={() => setSearch('')} what="search" className="flex w-full min-w-0">
+            <input
+              className="[.products-page_&]:min-h-[40px] [.products-page_&]:w-full [.products-page_&]:p-[0_12px] [.products-page_&]:border [.products-page_&]:border-line [.products-page_&]:rounded-[10px] [.products-page_&]:text-text [.products-page_&]:[background:var(--input-bg,_var(--surface-subtle))] [.products-page_&::placeholder]:text-[color:var(--placeholder,_var(--muted))] later:[.products-page_&]:text-[14px]"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="Search product name or SKU"
+              aria-label="Search products"
+            />
+          </Clearable>
           <button type="button" className="primary-button [-webkit-tap-highlight-color:transparent] min-h-[40px] inline-flex items-center justify-center gap-2 p-[0_16px] border border-transparent rounded-[12px] text-[#fff] [background:linear-gradient(135deg,_var(--accent),_var(--accent-2))] [box-shadow:0_12px_28px_color-mix(in_srgb,_var(--accent)_20%,_transparent)] text-[12px] font-[760] tracking-[.01em] whitespace-nowrap [transition:transform_.18s_ease,_box-shadow_.18s_ease,_filter_.18s_ease] [&:hover:not(:disabled)]:[transform:translateY(-2px)] [&:hover:not(:disabled)]:[box-shadow:0_17px_34px_color-mix(in_srgb,_var(--accent)_27%,_transparent)] [&:hover:not(:disabled)]:[filter:saturate(1.08)]" onClick={() => { setEditing(null); setActionError(''); setNotice(''); setFormOpen(true); }}>
             <FaUtensils aria-hidden="true" /> Add product
           </button>
@@ -117,10 +123,9 @@ export default function Products() {
 
         <SkeletonShape when={waiting} label="Loading products">
         {products.length === 0 ? (
-          <EmptyState
-            label="No products yet."
-            detail="Add a product with a picture and at least one ingredient, then set it active so its brand's branches can produce it."
-          />
+          (query || brandId
+            ? <EmptyState art={query ? 'search' : 'products'} label={query ? 'No *products* found' : 'No *products* for this brand yet'} detail={query ? 'Check the spelling, or try another name or SKU.' : 'Add one, or choose another brand.'} />
+            : <EmptyState art="products" label="No *products* yet" detail="Add a product with a picture and at least one ingredient, then set it active." />)
         ) : (
           <div key={shownKey} className={`table-wrap ${waiting ? '' : 'inv-table-slide'} overflow-x-auto [.data-panel_&_table_tbody_tr[data-applicant-id]_td]:[vertical-align:middle]! later:[.data-panel_&_table_tbody_tr[data-applicant-id]_td]:pt-[14px]! later:[.data-panel_&_table_tbody_tr[data-applicant-id]_td]:pb-[14px]! later-2:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(3)]:text-[0.875rem]! later-2:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(3)]:font-[400]! [.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(3)]:leading-[1.35]! later-2:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(3)_small]:text-[0.8125rem]! [.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(3)_small]:font-[500]! later:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(3)_small]:mt-[3px]! later-2:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(4)]:text-[0.875rem]! later-2:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(4)]:font-[400]! later-3:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(5)]:text-[0.8125rem]! later-3:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(5)]:font-[450]! max-[721px]:later:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(1)_strong]:text-[1rem]! max-[721px]:later-4:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(2)]:text-[0.9375rem]! max-[721px]:later-4:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(3)]:text-[0.9375rem]! max-[721px]:later-4:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(4)]:text-[0.9375rem]! max-[721px]:later-2:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(1)_small]:text-[0.8125rem]! max-[721px]:later-2:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(2)_small]:text-[0.8125rem]! [.data-panel_&_table_tbody_tr.ap-row-readable]:cursor-pointer [.data-panel_&_table_tbody_tr.ap-row-readable]:[transition:background_.15s_ease] [.data-panel_&_table_tbody_tr.ap-row-readable:hover]:[background:rgba(123,_136,_255,_.06)] [.data-panel_&_table_tbody_tr.ap-row-readable.is-selected]:[background:rgba(123,_136,_255,_.12)] [.data-panel_&_table_tbody_tr.ap-row-readable_button]:cursor-pointer readable-list [&_table]:text-[14px] [&_th]:text-[12px] [&_th]:tracking-[.06em] [&_td_strong]:text-[15px] [&_td_strong]:font-[600] [&_td_small]:text-[13px] [&_td_button]:text-[13px]`}>
             <table>
@@ -452,7 +457,7 @@ function ProductFormModal({ product, brands, defaultBrandId, onClose, onSaved })
           <h3 id="pf-recipe">Recipe</h3>
           <div className="grid later:gap-[10px]">
             {rows.length === 0 ? (
-              <p className="m-0 text-muted leading-[1.6] p-[14px] border border-line rounded-[10px] [background:var(--surface-subtle)] later:text-[13px]">No ingredients yet. Add at least one to activate the product.</p>
+              <EmptyArt small art="products" title="No *ingredients* yet" text="Add at least one to activate the product." />
             ) : (
               <div className="grid gap-2 items-center later-2:grid-cols-[minmax(0,_1.6fr)_130px_100px_minmax(90px,_auto)_38px] max-[981px]:later-3:grid-cols-[minmax(0,_1fr)_110px_90px_38px] [&_input]:w-full [&_input]:min-w-0 later:[&_input]:min-h-[40px] later:[&_input]:p-[9px_11px] [&_input]:border [&_input]:border-input-line [&_input]:rounded-[11px] [&_input]:[outline:none] [&_input]:text-text [&_input]:[background:var(--input-bg)] [&_input]:[transition:border-color_.18s_ease,_box-shadow_.18s_ease,_background_.18s_ease] [&_select]:w-full [&_select]:min-w-0 later:[&_select]:min-h-[40px] later:[&_select]:p-[9px_11px] [&_select]:border [&_select]:border-input-line [&_select]:rounded-[11px] [&_select]:[outline:none] [&_select]:text-text [&_select]:[background:var(--input-bg)] [&_select]:[transition:border-color_.18s_ease,_box-shadow_.18s_ease,_background_.18s_ease] [&_input::placeholder]:text-placeholder [&_input:hover]:border-line-strong later:[&_select:hover]:border-line-strong later:[&_input:focus]:border-accent [&_input:focus]:[box-shadow:0_0_0_4px_color-mix(in_srgb,_var(--accent)_11%,_transparent)] [&_input:focus]:[background:var(--input-focus-bg)] later-2:[&_select:focus]:border-accent [&_select:focus]:[box-shadow:0_0_0_4px_color-mix(in_srgb,_var(--accent)_11%,_transparent)] later:[&_select:focus]:[background:var(--input-focus-bg)] text-muted text-[12px] font-[700] max-[981px]:later:hidden" aria-hidden="true">
                 <span>Ingredient</span>

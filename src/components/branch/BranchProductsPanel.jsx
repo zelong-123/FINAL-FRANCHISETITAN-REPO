@@ -6,6 +6,7 @@ import { SkeletonShape } from '../SkeletonView';
 import { BRANCH_PRODUCTS } from '../../lib/skeletonSamples';
 import ProductImage from '../ProductImage';
 import { formatNumber } from '../../lib/format';
+import { ClearButton } from '../Clearable';
 
 /**
  * Products: the published brand products of this branch, with a franchisee-only
@@ -113,7 +114,7 @@ export default function BranchProductsPanel({ branchQuery = {}, role }) {
                   </button>
                 ))}
               </div>
-            <label className="flex items-center gap-2 flex-none w-[240px] max-w-[45%] px-3 py-2 border rounded-[8px] [border-color:var(--branch-accent)] [background:var(--input-bg)] text-muted focus-within:[box-shadow:0_0_0_3px_color-mix(in_srgb,_var(--branch-accent)_17%,_transparent)] max-[640px]:w-full max-[640px]:max-w-none">
+            <label className="filter-box flex items-center gap-2 focus-within:[border-color:var(--branch-accent)]! flex-none w-[240px] max-w-[45%] px-3 py-2 border rounded-[8px] [border-color:var(--branch-accent)] [background:var(--input-bg)] text-muted focus-within:[box-shadow:0_0_0_3px_color-mix(in_srgb,_var(--branch-accent)_17%,_transparent)] max-[640px]:w-full max-[640px]:max-w-none">
               <FaMagnifyingGlass aria-hidden="true" className="flex-none text-[12px]" />
               <input
                 type="search"
@@ -121,8 +122,9 @@ export default function BranchProductsPanel({ branchQuery = {}, role }) {
                 onChange={(event) => setQuery(event.target.value)}
                 placeholder="Search products…"
                 aria-label="Search products"
-                className="w-full min-w-0 bg-transparent border-0 outline-none text-text text-[12px] placeholder:text-placeholder"
+                className="w-full min-w-0 bg-transparent border-0 outline-none text-text text-[12px] placeholder:text-placeholder [&::-webkit-search-cancel-button]:hidden"
               />
+              <ClearButton show={query} onClear={() => setQuery('')} what="search" className="my-[-4px]" />
             </label>
             </div>
           )}
@@ -135,15 +137,11 @@ export default function BranchProductsPanel({ branchQuery = {}, role }) {
               </Notice>
             )}
             {visibleProducts.length === 0 ? (
-              <EmptyState
-                label={products.length === 0
-                  ? (tab === 'archived' ? 'No archived products.' : `No products have been published for ${brandName} yet.`)
-                  : `No products match “${query.trim()}”.`}
-                detail={products.length === 0
-                  ? (tab === 'archived'
-                    ? 'Archive a product from the Active tab and it appears here. Nothing is deleted.'
-                    : isAdmin ? 'Create a product with a picture and recipe in Products, then set it Active.' : 'Ask Admin to publish a product with a picture and recipe for your brand.')
-                  : 'Try a different name or SKU.'}
+              <EmptyState art={products.length ? 'search' : 'products'}
+                label={products.length ? 'No *products* found' : tab === 'archived' ? 'No *archived products*' : 'No *products* yet'}
+                detail={products.length ? `Nothing matches “${query.trim()}”. Try another name or SKU.`
+                  : tab === 'archived' ? 'Products you archive are kept here. Nothing is deleted.'
+                    : isAdmin ? 'Create a product with a picture and recipe in Products, then set it active.' : `Admin has not published a ${brandName} product yet.`}
               />
             ) : (
             <div className="grid grid-cols-[repeat(auto-fill,_minmax(300px,_1fr))] gap-4">
@@ -272,7 +270,7 @@ function ProductModal({ product, onClose, canArchive, archived, busy, onToggleAr
           <h3>Recipe</h3>
           {product.description && <p className="muted-note text-muted text-[8px] leading-[1.6]">{product.description}</p>}
           {(product.ingredients || []).length === 0 ? (
-            <EmptyState label="No recipe configured." detail="Admin adds the ingredients in Products." />
+            <EmptyState small art="products" label="No *recipe* yet" detail="Admin adds the ingredients in Products." />
           ) : (
             <div className="table-wrap overflow-x-auto [.data-panel_&_table_tbody_tr[data-applicant-id]_td]:[vertical-align:middle]! later:[.data-panel_&_table_tbody_tr[data-applicant-id]_td]:pt-[14px]! later:[.data-panel_&_table_tbody_tr[data-applicant-id]_td]:pb-[14px]! later-2:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(3)]:text-[0.875rem]! later-2:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(3)]:font-[400]! [.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(3)]:leading-[1.35]! later-2:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(3)_small]:text-[0.8125rem]! [.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(3)_small]:font-[500]! later:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(3)_small]:mt-[3px]! later-2:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(4)]:text-[0.875rem]! later-2:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(4)]:font-[400]! later-3:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(5)]:text-[0.8125rem]! later-3:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(5)]:font-[450]! max-[721px]:later:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(1)_strong]:text-[1rem]! max-[721px]:later-4:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(2)]:text-[0.9375rem]! max-[721px]:later-4:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(3)]:text-[0.9375rem]! max-[721px]:later-4:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(4)]:text-[0.9375rem]! max-[721px]:later-2:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(1)_small]:text-[0.8125rem]! max-[721px]:later-2:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(2)_small]:text-[0.8125rem]! [.data-panel_&_table_tbody_tr.ap-row-readable]:cursor-pointer [.data-panel_&_table_tbody_tr.ap-row-readable]:[transition:background_.15s_ease] [.data-panel_&_table_tbody_tr.ap-row-readable:hover]:[background:rgba(123,_136,_255,_.06)] [.data-panel_&_table_tbody_tr.ap-row-readable.is-selected]:[background:rgba(123,_136,_255,_.12)] [.data-panel_&_table_tbody_tr.ap-row-readable_button]:cursor-pointer">
               <table>

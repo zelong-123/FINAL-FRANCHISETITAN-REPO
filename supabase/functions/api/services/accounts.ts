@@ -13,6 +13,7 @@ import type { AppEnv } from '../lib/env.ts';
 import type { Db, Row } from '../lib/db.ts';
 import { fail } from '../lib/http.ts';
 import { audit, createAccount } from './users.ts';
+import { noteRole } from './recordNews.ts';
 
 const USER = 'App\\Models\\User';
 export const NEVER_ACCEPTED = ['invited', 'declined'];
@@ -49,13 +50,15 @@ export const inviteDelivery = (email: string) => ({
 /** Creates an account as 'invited' and emails the invitation (removed again if anything fails). */
 export async function inviteAccount(c: Context<AppEnv>, fields: Row, role: string, redirectSent?: unknown): Promise<Row> {
   const redirectTo = inviteRedirect(c, role, redirectSent);
-  return createAccount(c, {
+  const user = await createAccount(c, {
     ...fields,
     account_status: 'invited',
     invited_at: new Date(),
     invited_by_user_id: c.get('user')?.id ?? null,
     must_change_password: false,
   }, { invite: { redirectTo, fullName: fields.full_name } });
+  await noteRole(c.get('deps').db, 'admin', 'user', Number(user.id), 'New account'); // also for who made it
+  return user;
 }
 
 /**
@@ -178,6 +181,34 @@ export async function archiveUser(c: Context<AppEnv>, target: Row, input: { from
   await audit(c, db, 'user.archived', { type: USER, id: target.id },
     { account_status: target.account_status },
     { account_status: saved.account_status, suspended_from: saved.suspended_from, suspended_until: saved.suspended_until, archive_reason: reason, starts_later: !startsNow });
+  return saved;
+}
+
+/**
+ * Suspend an account now, until `until` (none: until an Admin lifts it). It stays in User management,
+ * unlike an archived one, and is active again by itself once the end passes. Suspending a suspended
+ * account changes its end. Refuses yourself and the last active Admin.
+ */
+export async function suspendUser(c: Context<AppEnv>, target: Row, input: { until?: string | null; reason?: string | null }): Promise<Row> {
+  const { db, auth } = c.get('deps');
+  const actor = c.get('user');
+  if (Number(actor.id) === Number(target.id)) fail('user', 'You cannot suspend your own account.');
+  if (target.archived_at) fail('user', 'This account is archived. Restore it first.');
+  if (!['active', 'suspended'].includes(target.account_status)) fail('user', 'Only an active account can be suspended.');
+  if (await isLastActiveAdmin(db, target)) fail('user', 'This is the last active Admin. Make another Admin active first.');
+  const until = input.until ? new Date(input.until) : null;
+  if (until && Number.isNaN(until.getTime())) fail('suspended_until', 'Choose a valid end date.');
+  if (until && until <= new Date()) fail('suspended_until', 'The end must be in the future.');
+  const reason = input.reason ? String(input.reason).trim().slice(0, 2000) || null : null;
+  const [saved] = await db.query(
+    `update users set account_status = 'suspended', suspended_from = case when account_status = 'suspended' then coalesce(suspended_from, now()) else now() end,
+       suspended_until = $2, archive_reason = $3 where id = $1 returning *`,
+    [target.id, until, reason],
+  );
+  if (target.auth_user_id) await auth.revokeAll(target.auth_user_id);
+  await audit(c, db, 'user.suspended', { type: USER, id: target.id },
+    { account_status: target.account_status, suspended_until: target.suspended_until },
+    { account_status: 'suspended', suspended_from: saved.suspended_from, suspended_until: saved.suspended_until, reason });
   return saved;
 }
 

@@ -8,6 +8,8 @@ import { titleCase } from '../lib/format';
 import { SkeletonShape } from '../components/SkeletonView';
 import { HISTORY } from '../lib/skeletonSamples';
 import { FILTER_BOX, FILTER_INPUT } from '../components/inquiries/constants';
+import EmptyArt from '../components/EmptyArt';
+import { ClearButton } from '../components/Clearable';
 
 const PER_PAGE = 10;
 // The server stores Manila times: shown in Manila whatever the viewer's machine says.
@@ -24,7 +26,7 @@ const SOURCE = ['Source', (row) => (row.source ? titleCase(row.source) : '—')]
 const CONCEPT = ['Concept', (row) => row.preferred_brand?.name ?? row.concept ?? '—'];
 const TABS = [
   {
-    key: 'input', label: 'Input Leads', path: '/inquiries', params: { encoded_by_me: 1 }, empty: 'No leads entered yet.',
+    key: 'input', label: 'Input Leads', path: '/inquiries', params: { encoded_by_me: 1 }, empty: ['No *leads* entered yet', 'Leads you add from a walk-in or a call are listed here.'],
     columns: [NAME, ['Encoded by', (row) => (
       <span className="grid gap-[3px]">
         <span className="text-text">{row.encoded_by?.full_name || 'System'}</span>
@@ -33,11 +35,11 @@ const TABS = [
     )], SOURCE, CONCEPT, ['Date & time entered', (row) => when(row.created_at)]],
   },
   {
-    key: 'endorsed', label: 'Endorse History', path: '/inquiries/endorsement-history', params: {}, empty: 'No leads endorsed yet.',
+    key: 'endorsed', label: 'Endorse History', path: '/inquiries/endorsement-history', params: {}, empty: ['No *endorsed leads* yet', 'Leads sent to Admin are listed here.'],
     columns: [NAME, SOURCE, CONCEPT, ['Date & time endorsed', (row) => when(row.endorsed_at)]],
   },
   {
-    key: 'archive', label: 'Archive', path: '/inquiries', params: { archived: 1 }, empty: 'No archived leads.',
+    key: 'archive', label: 'Archive', path: '/inquiries', params: { archived: 1 }, empty: ['No *archived leads*', 'Leads that are archived are kept here.'],
     columns: [NAME, SOURCE, CONCEPT, ['Date & time archived', (row) => when(row.archived_at)]],
   },
 ];
@@ -104,12 +106,14 @@ export default function InquiryHistory() {
         <div className="ml-auto max-[760px]:ml-0 max-[760px]:w-full flex items-center gap-[10px] min-w-0">
           <label className={`flex-1 min-w-0 min-[761px]:w-[340px] ${FILTER_BOX}`}><FaMagnifyingGlass aria-hidden="true" />
             <input value={text} onChange={(event) => setText(event.target.value)} aria-label="Search the history" placeholder="Search name, ID, source, concept" className="flex-1 min-w-0 border-0 bg-transparent text-text text-[14px] outline-none placeholder:text-placeholder" />
+            <ClearButton show={text} onClear={() => setText('')} what="search" />
           </label>
           <label className={FILTER_BOX}>Concept
             <select value={brand} onChange={(event) => setBrand(event.target.value)} className={FILTER_INPUT}>
               <option value="">All concepts</option>
               {brands.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
             </select>
+            <ClearButton show={brand} onClear={() => setBrand('')} what="concept" />
           </label>
         </div>
       </div>
@@ -117,7 +121,7 @@ export default function InquiryHistory() {
       <section key={tab} role="tabpanel" aria-label={view.label} style={{ '--from': `${side * 28}px` }} className="[animation:tab-in_.32s_cubic-bezier(.2,.8,.2,1)_backwards] motion-reduce:[animation:none] border border-line-strong rounded-[14px] bg-panel overflow-hidden">
         <SkeletonShape when={list.loading} label="Loading the list">
           {list.error && !list.loading ? <p role="alert" className="m-0 p-[28px_18px] text-[#f87171] text-[14px]">{list.error}</p>
-            : !rows.length ? <p className="m-0 p-[44px_18px] text-center text-muted text-[14px]">{filtered ? 'No lead matches your search.' : view.empty}</p> : (
+            : !rows.length ? <EmptyArt art={search ? 'search' : 'people'} title={search ? 'No *leads* found' : filtered ? 'No *leads* for this concept' : view.empty[0]} text={search ? 'Check the spelling or try another name.' : filtered ? 'Choose another concept to see more.' : view.empty[1]} /> : (
               <>
                 <div className="overflow-x-auto">
                   <table className="w-full min-w-[720px] border-collapse table-fixed">

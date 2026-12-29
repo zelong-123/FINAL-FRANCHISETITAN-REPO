@@ -10,12 +10,15 @@ import { api } from '../lib/api';
 import useRemote from '../lib/useRemote';
 import useLiveRefresh from '../lib/useLiveRefresh';
 import { useAuth } from '../context/AuthContext';
-import { MetricCard, useDebounced, fmtDateTime, Pager, usePaged } from '../components/redesign/ui';
+import useRecordNews, { newsPages } from '../lib/useRecordNews';
+import { MetricCard, NewsDot, useDebounced, fmtDateTime, Pager, usePaged } from '../components/redesign/ui';
 import { CopyButton, Toast } from '../components/redesign/controls';
 import InquiryPanel from '../components/inquiries/InquiryPanel';
 import ShareForm from '../components/inquiries/ShareForm';
 import WalkInForm from '../components/inquiries/WalkInForm';
 import { FILTER_BOX, FILTER_INPUT, NEEDS_ACTION, NEW_HINT, RECENT_MS, STATUS, ageTone, agoText, brandLabel, daysAgo, locationLabel, sourceLabel } from '../components/inquiries/constants';
+import EmptyArt from '../components/EmptyArt';
+import { ClearButton } from '../components/Clearable';
 
 // A column title sorts the table: first click A to Z, second Z to A, third back to the latest action first.
 const COLUMNS = [
@@ -65,6 +68,10 @@ export default function InquiriesBoard() {
     return [...list].sort((a, b) => { const x = col.value(a); const y = col.value(b); return way * (typeof x === 'number' ? x - y : String(x).localeCompare(String(y))); });
   }, [rows, view, sort]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // The blue dot: new to this user until the lead is opened.
+  const { newsOf, see } = useRecordNews('inquiry', data, reload);
+  const open = (r) => { setPicked(r?.id ?? null); see(r); };
+
   // After an action the lead moves to the top of the table: go back to page 1, where it is.
   const [acted, setActed] = useState(0);
   const paged = usePaged(shown, `${JSON.stringify(query)}|${view}|${sort}|${acted}`);
@@ -100,18 +107,18 @@ export default function InquiriesBoard() {
     say(message || `${row.lead_name} endorsed to Admin.`, view === 'new' ? { label: 'View', run: () => { setView('endorsed'); setPicked(row.id); } } : undefined);
     if (view !== 'new') { refresh(); return; }
     setLeaving(row.id);
-    setTimeout(async () => { setPicked(next?.id ?? null); await reload({ silent: true }); setLeaving(null); }, 190);
+    setTimeout(async () => { open(next); await reload({ silent: true }); setLeaving(null); }, 190);
   };
 
   // ↑ ↓ move in the table (the open details follow); Enter or a click opens and closes a row.
   const table = useRef(null);
   const onRowKey = (e, i) => {
     const rowsOnPage = paged.slice;
-    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setPicked(picked === rowsOnPage[i].id ? null : rowsOnPage[i].id); return; }
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(picked === rowsOnPage[i].id ? null : rowsOnPage[i]); return; }
     const to = { ArrowDown: i + 1, ArrowUp: i - 1, Home: 0, End: rowsOnPage.length - 1 }[e.key];
     if (to === undefined || !rowsOnPage[to]) return;
     e.preventDefault();
-    if (selected) setPicked(rowsOnPage[to].id);
+    if (selected) open(rowsOnPage[to]);
     table.current?.querySelectorAll('[data-row]')[to]?.focus();
   };
   const tabRow = Math.max(0, paged.slice.findIndex((r) => r.id === picked));
@@ -140,9 +147,11 @@ export default function InquiriesBoard() {
         <div className="flex flex-wrap items-center gap-[8px]">
           <label className={`flex-[1_1_240px] ${FILTER_BOX}`}><FaMagnifyingGlass aria-hidden="true" />
             <input aria-label="Search inquiries" placeholder="Search name, code, phone or email" value={search} onChange={(e) => setSearch(e.target.value)} className="flex-1 min-w-0 border-0 bg-transparent text-text text-[14px] outline-none placeholder:text-placeholder" />
+            <ClearButton show={search} onClear={() => setSearch('')} what="search" />
           </label>
           <label className={FILTER_BOX}>Status
             <select value={view} onChange={(e) => setView(e.target.value)} className={FILTER_INPUT}>{views.map(([k, l]) => <option key={k} value={k}>{l}</option>)}<option value="">All statuses</option></select>
+            <ClearButton show={view && view !== needs} onClear={() => setView(needs)} what="status" />
           </label>
           {/* Date range: "To" appears once "From" is set; clearing "From" clears both. */}
           <label className={FILTER_BOX}>From
@@ -151,9 +160,11 @@ export default function InquiriesBoard() {
             <input type="date" aria-label="To date" value={dateTo} min={dateFrom} onChange={(e) => setDateTo(e.target.value)} className={FILTER_INPUT} /></label>}
           <label className={FILTER_BOX}>Brand
             <select value={brandId} onChange={(e) => setBrandId(e.target.value)} className={FILTER_INPUT}><option value="">All brands</option>{brands.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select>
+            <ClearButton show={brandId} onClear={() => setBrandId('')} what="brand" />
           </label>
           <label className={FILTER_BOX}>Source
             <select value={source} onChange={(e) => setSource(e.target.value)} className={FILTER_INPUT}><option value="">Any source</option>{SOURCES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
+            <ClearButton show={source} onClear={() => setSource('')} what="source" />
           </label>
           {filtered && <button type="button" className="ui-btn ui-btn-tertiary" onClick={clearFilters}>Clear filters</button>}
           <button type="button" aria-label={SHORTCUTS} title={SHORTCUTS} className="ui-focus grid place-items-center w-[32px] h-[32px] rounded-full border-0 bg-transparent text-muted text-[15px] cursor-help hover:text-text"><FaCircleQuestion aria-hidden="true" /></button>
@@ -185,13 +196,18 @@ export default function InquiriesBoard() {
             {error ? (
               <div role="alert" className="min-h-[inherit] flex flex-col items-center justify-center gap-3 p-10 text-center text-[13.5px] text-text-secondary">{error}<button type="button" className="ui-btn ui-btn-secondary" onClick={() => reload()}>Try again</button></div>
             ) : loading && !data ? <SkeletonRows /> : shown.length === 0 ? (
-              <div className="min-h-[inherit] flex flex-col items-center justify-center gap-3 p-10 text-center text-[13.5px] text-muted">
-                <span>{filtered ? 'No inquiries match these filters.' : view === 'new' ? 'No new inquiries to work on.' : 'No inquiries here.'}{filtered && elsewhere > 0 ? ` ${elsewhere} in other statuses.` : ''}</span>
-                <span className="flex gap-2">
-                  {filtered && elsewhere > 0 && <button type="button" className="ui-btn ui-btn-secondary" onClick={() => setView('')}>Show all statuses</button>}
-                  {filtered && <button type="button" className="ui-btn ui-btn-tertiary" onClick={clearFilters}>Clear filters</button>}
-                </span>
-              </div>
+              <EmptyArt className="min-h-[inherit] pt-[72px]!" art={search ? 'search' : 'people'}
+                title={search ? 'No *inquiries* found' : filtered ? 'No *leads* match your filters' : view === 'new' ? 'No *new leads* to work on' : view === 'endorsed' ? 'No *endorsed leads* right now' : view ? 'No *inquiries* in this status' : 'No *inquiries* yet'}
+                text={filtered ? `${search ? 'Check the spelling, or try a code, phone number or email.' : 'Try another brand, source or date.'}${elsewhere > 0 ? ` ${elsewhere} ${elsewhere === 1 ? 'match is' : 'matches are'} in other statuses.` : ''}`
+                  : view === 'new' ? 'New leads from the form, walk-ins and calls will show up here.'
+                    : view === 'endorsed' ? 'Leads endorsed by Marketing will show up here.' : 'New leads will show up here as they come in.'}>
+                {filtered && (
+                  <>
+                    {elsewhere > 0 && <button type="button" className="ui-btn ui-btn-secondary" onClick={() => setView('')}>Show all statuses</button>}
+                    <button type="button" className="ui-btn ui-btn-tertiary" onClick={clearFilters}>Clear filters</button>
+                  </>
+                )}
+              </EmptyArt>
             ) : paged.slice.map((r, i) => {
               const on = selected?.id === r.id;
               const [label, tone] = STATUS[r.status];
@@ -199,14 +215,14 @@ export default function InquiriesBoard() {
               const recent = since < RECENT_MS;
               const age = daysAgo(r.created_at);
               return (
-                <div key={r.id} data-row role="row" aria-selected={on} tabIndex={i === tabRow ? 0 : -1} onClick={() => setPicked(on ? null : r.id)} onKeyDown={(e) => { if (e.target === e.currentTarget) onRowKey(e, i); }}
+                <div key={r.id} data-row role="row" aria-selected={on} tabIndex={i === tabRow ? 0 : -1} onClick={() => open(on ? null : r)} onKeyDown={(e) => { if (e.target === e.currentTarget) onRowKey(e, i); }}
                   className={`group/row relative ${GRID} h-[68px] border-b border-line cursor-pointer text-text transition-colors duration-150 outline-none focus-visible:shadow-[inset_0_0_0_2px_var(--primary-text)] ${leaving === r.id ? 'ui-row-out' : ''} ${on ? 'bg-[color-mix(in_srgb,var(--primary)_11%,transparent)]' : recent ? 'ui-row-new bg-[color-mix(in_srgb,var(--primary)_6%,transparent)] hover:bg-hover' : 'hover:bg-hover'}`}>
                   {on && <span aria-hidden="true" className="absolute left-0 top-0 bottom-0 w-[3px] bg-primary" />}
                   <span role="gridcell" className="flex flex-col gap-[2px] min-w-0">
-                    <span className="text-[14px] font-semibold truncate" title={r.lead_name}>{r.lead_name}</span>
+                    <span className="flex items-center min-w-0 text-[14px] font-semibold"><NewsDot news={newsOf(r)} /><span className="truncate" title={r.lead_name}>{r.lead_name}</span></span>
                     <span className="flex items-center gap-x-[6px] h-[20px] overflow-hidden text-[12px] text-muted">
                       <span className="font-mono whitespace-nowrap">{r.lead_code}</span>
-                      {recent && <span className="text-[11.5px] font-semibold text-primary-text whitespace-nowrap" title="Last action on this lead"><span className="@max-[700px]/table:hidden">Updated </span>{agoText(since)}</span>}
+                      {recent && <span className="text-[11.5px] font-semibold text-primary-text whitespace-nowrap" title="Last action on this lead">{role === 'admin' && r.status === 'endorsed' ? 'Recent endorsed lead' : <><span className="@max-[700px]/table:hidden">Updated </span>{agoText(since)}</>}</span>}
                       {r.lead_code && <CopyButton value={r.lead_code} label="lead code" className="flex-none h-[20px] opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100" />}
                       {r.duplicate_of_inquiry_id && <span className="tone-amber tone-text font-semibold">Possible duplicate</span>}
                     </span>
@@ -225,7 +241,7 @@ export default function InquiriesBoard() {
             })}
             </div>
           </div>
-          {!error && <Pager paged={paged} label="inquiries" />}
+          {!error && <Pager paged={paged} label="inquiries" marks={newsPages(shown, newsOf)} />}
         </div>
         <InquiryPanel row={selected} role={role} onClose={() => setPicked(null)} onEndorsed={onEndorsed} onDone={(m, goTo) => { say(m); refresh(); if (goTo) navigate(goTo); }} />
       </div>

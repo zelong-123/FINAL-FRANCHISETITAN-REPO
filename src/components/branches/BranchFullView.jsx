@@ -64,8 +64,8 @@ function HealthRing({ counts, total }) {
 function Card({ label, value, caption, color, icon: Icon, on, onClick }) {
   return (
     <button type="button" data-sk-open="" aria-pressed={on} onClick={onClick} title={on ? 'Click to show every material' : `Show: ${label.toLowerCase()}`}
-      className="ui-focus flex items-center justify-between gap-2 min-w-0 p-[10px_14px] rounded-metric border text-left cursor-pointer transition-[border-color,box-shadow] duration-150"
-      style={{ borderColor: `color-mix(in srgb, ${color} ${on ? 85 : 30}%, transparent)`, background: `linear-gradient(135deg, color-mix(in srgb, ${color} 14%, var(--panel)), color-mix(in srgb, ${color} 4%, var(--panel)))`, boxShadow: on ? `0 0 0 3px color-mix(in srgb, ${color} 18%, transparent)` : 'none' }}>
+      className="ui-focus flex items-center justify-between gap-2 min-w-0 p-[10px_14px] rounded-metric border border-line bg-panel hover:border-line-strong text-left cursor-pointer transition-[border-color] duration-150"
+      style={on ? { borderColor: color } : undefined}>
       <span className="flex flex-col gap-[1px] min-w-0">
         <span className="text-[12px] font-semibold text-text-secondary whitespace-nowrap">{label}</span>
         <strong className="text-[21px] leading-[1.15] font-bold tabular-nums" style={{ color }}>{formatNumber(value)}</strong>

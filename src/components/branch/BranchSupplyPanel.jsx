@@ -15,11 +15,15 @@ import { SUPPLY_REQUESTS } from '../../lib/skeletonSamples';
 import { formatDate, formatNumber } from '../../lib/format';
 import { estimateNotice } from '../../lib/supplyEstimate';
 import useRemote from '../../lib/useRemote';
+import useRecordNews from '../../lib/useRecordNews';
+import { NewsDot } from '../redesign/ui';
 import EstimateHint from '../supply/EstimateHint';
 import BranchReceiptModal from './BranchReceiptModal';
 import { ReasonModal } from '../supply/SupplyModals';
 import { Callout, Chip, UrgencyText } from '../supply/supplyUi';
 import { BTN_GHOST, BTN_SMALL, qty } from '../supply/supplyStyles';
+import EmptyArt from '../EmptyArt';
+import Clearable from '../Clearable';
 
 const NO_PICK = { product_id: '', quantity: '' };
 const STATUS_FILTERS = [['', 'All requests'], ['open', 'Open'], ['returned', 'Returned'], ['draft', 'Drafts'], ['in_transit', 'On the way'], ['done', 'Received'], ['closed', 'Cancelled or rejected']];
@@ -94,7 +98,7 @@ function Tracker({ request }) {
   );
 }
 
-function RequestCard({ request, preview, onEdit, onCancel, onReceive }) {
+function RequestCard({ request, news, onSee, preview, onEdit, onCancel, onReceive }) {
   const editable = BRANCH_EDITABLE.includes(request.status);
   const inTransit = ['dispatched', 'delivered'].includes(request.status) && !request.branch_received_at;
   const d = request.delivery;
@@ -106,10 +110,10 @@ function RequestCard({ request, preview, onEdit, onCancel, onReceive }) {
   const [itemsOpen, setItemsOpen] = useState(true);
   const [open, setOpen] = useState(true);
   return (
-    <article className={CARD_CLASS} data-request={request.request_number}>
+    <article className={CARD_CLASS} data-request={request.request_number} onClick={onSee}>
       <header className="flex flex-wrap items-start justify-between gap-x-3 gap-y-[10px]">
         <div className="min-w-0">
-          <strong className="block text-[#e8ebf3] text-[15px] font-[600] [font-family:ui-monospace,SFMono-Regular,Menlo,monospace] [overflow-wrap:anywhere]">{request.request_number}</strong>
+          <strong className="block text-[#e8ebf3] text-[15px] font-[600] [font-family:ui-monospace,SFMono-Regular,Menlo,monospace] [overflow-wrap:anywhere]"><NewsDot news={news} />{request.request_number}</strong>
           <small className="block mt-[6px] text-[13px] text-[#98a2b8]">Requested {formatDate(request.submitted_at || request.created_at) || '—'} · Delivery {formatDate(date) || '—'}{request.confirmed_delivery_date ? ' (confirmed)' : ''}</small>
           {(request.urgency !== 'normal' || request.parent_request_number) && (
             <div className="mt-[9px] flex flex-wrap gap-[6px]">
@@ -276,6 +280,8 @@ export default function BranchSupplyPanel({ branchQuery = {}, location = null, p
   const updates = useRemote(async () => (preview ? [] : (await api.get('/notifications', { unread_only: 1, per_page: 20 })).data || []), [preview]);
   const reloadUpdates = updates.reload;
   const { reload } = remote;
+  // The blue dot: a step done by Admin or Logistics, until the request is clicked.
+  const { newsOf, see } = useRecordNews('supply_request', remote.data, reload);
   const loadRequests = useCallback(() => reload({ silent: true }), [reload]);
   useEffect(() => {
     const timer = window.setInterval(() => { if (document.visibilityState === 'visible' && !receiveFor && !cancelFor) { void loadRequests(); void reloadUpdates({ silent: true }); } }, 15000);
@@ -388,7 +394,7 @@ export default function BranchSupplyPanel({ branchQuery = {}, location = null, p
             {editing?.status === 'returned' && <Callout><b>Admin returned it:</b> {editing.returned_reason}</Callout>}
             <SkeletonShape when={loadingProducts} label="Loading warehouse items">
             {!loadingProducts && products.length === 0 ? (
-              <EmptyState label="No warehouse items are available for this brand yet." detail="Admin adds warehouse products per brand." />
+              <EmptyState art="products" label="No *warehouse items* yet" detail="Admin has not added items for this brand." />
             ) : (
               <div className="grid gap-[16px] mt-[2px]">
                 <form onSubmit={addToList} className="grid grid-cols-[minmax(0,_1.9fr)_minmax(0,_1fr)_auto] items-end gap-[10px] max-[700px]:grid-cols-1">
@@ -428,7 +434,7 @@ export default function BranchSupplyPanel({ branchQuery = {}, location = null, p
                     {lines.length > 0 && <span className="text-muted text-[12.5px]">· {lines.length}</span>}
                   </div>
                   {lines.length === 0 ? (
-                    <p className="m-0 p-[20px_14px] border border-input-line rounded-[11px] text-muted [background:var(--input-bg)] text-[13px] text-center">No items yet. Choose an item and a quantity, then Add to list.</p>
+                    <EmptyArt small art="supply" className="border border-input-line rounded-[11px] [background:var(--input-bg)]" title="Your list is *empty*" text="Choose an item and a quantity, then Add to list." />
                   ) : (
                     <ul className="m-0 p-0 [list-style:none] grid gap-[8px]">
                       {lines.map((line) => {
@@ -538,9 +544,11 @@ export default function BranchSupplyPanel({ branchQuery = {}, location = null, p
         <section className={REQUESTS_PANEL}>
           <header className={REQUESTS_HEAD}>
             <h2 className="m-0 text-[#e8ebf3] text-[20px] font-[700]">My requests</h2>
-            <select aria-label="Show" className={GHOST_FILTER} value={filter} onChange={(e) => setFilter(e.target.value)}>
-              {STATUS_FILTERS.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-            </select>
+            <Clearable on={filter} onClear={() => setFilter('')} what="view" className="inline-flex max-[640px]:w-full">
+              <select aria-label="Show" className={GHOST_FILTER} value={filter} onChange={(e) => setFilter(e.target.value)}>
+                {STATUS_FILTERS.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+              </select>
+            </Clearable>
           </header>
           {remote.error && (
             <div className="p-[12px_16px_0]">
@@ -551,14 +559,11 @@ export default function BranchSupplyPanel({ branchQuery = {}, location = null, p
           {!preview && <SupplyUpdates updates={updates} requests={waiting ? [] : requests} onShow={showRequest} />}
           <SkeletonShape when={waiting} label="Loading requests">
           {requests.length === 0 ? (
-            <div className="py-[48px] flex flex-col items-center justify-center gap-[6px] text-center text-[#98a2b8]">
-              <p className="m-0 text-[15px] font-[500]">{filter ? 'No requests in this view.' : 'No requests yet.'}</p>
-              <p className="m-0 text-[13px]">{filter ? 'Choose another view.' : 'Submitted requests will appear here.'}</p>
-            </div>
+            <EmptyArt art="supply" title={filter ? 'No *requests* in this view' : 'No *requests* yet'} text={filter ? 'Choose another view to see the rest.' : 'Requests you submit will be listed here.'} />
           ) : (
             <div className="grid gap-[18px] pb-[4px]">
               {requests.map((request) => (
-                <RequestCard key={request.id} request={request} preview={preview} onEdit={editRequest} onCancel={setCancelFor} onReceive={setReceiveFor} />
+                <RequestCard key={request.id} request={request} news={preview ? null : newsOf(request)} onSee={() => { if (!preview) see(request); }} preview={preview} onEdit={editRequest} onCancel={setCancelFor} onReceive={setReceiveFor} />
               ))}
             </div>
           )}

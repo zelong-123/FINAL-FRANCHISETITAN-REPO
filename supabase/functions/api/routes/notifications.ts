@@ -4,6 +4,7 @@ import type { AppEnv } from '../lib/env.ts';
 import { abort, boolParam, ok, paginate, perPage, routeId } from '../lib/http.ts';
 import { readInput, validate } from '../lib/validate.ts';
 import { requireFound } from '../lib/middleware.ts';
+import { markSeen, NEWS_TYPES, type NewsType } from '../services/recordNews.ts';
 import { deliverDueReminders } from '../services/monitoring.ts';
 import { FOLLOW_UP_NOTIFICATION_TYPES, runFollowUpAlertsQuietly } from '../services/followUp.ts';
 
@@ -52,6 +53,14 @@ notificationRoutes.post('/mark-seen', async (c) => {
     [c.get('user').id, v.record_id],
   );
   return ok(c, { marked: marked.length }, 'Record marked as seen.');
+});
+
+/** Opening a record: its blue dot goes away for this user, whatever they do next. */
+notificationRoutes.post('/news-seen', async (c) => {
+  const { db } = c.get('deps');
+  const v = await validate(db, await readInput(c), { record_type: ['required', `in:${NEWS_TYPES.join(',')}`], record_id: ['required', 'integer', 'min:1'] });
+  await markSeen(db, c.get('user').id, v.record_type as NewsType, [v.record_id]);
+  return ok(c, null);
 });
 
 notificationRoutes.patch('/read-all', async (c) => {

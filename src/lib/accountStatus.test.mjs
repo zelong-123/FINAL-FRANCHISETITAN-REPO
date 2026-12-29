@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { accountBadge, localDateTimeInput } from './accountStatus.js';
+import { accountBadge, localDateTimeInput, suspensionEnd } from './accountStatus.js';
 import { linkKind, passwordChecks, passwordProblem, passwordStrength } from './passwordRules.js';
 
 test('status badges: invitation states, suspension window, online/offline', () => {
@@ -9,10 +9,10 @@ test('status badges: invitation states, suspension window, online/offline', () =
   assert.equal(accountBadge({ invite_state: 'declined', account_status: 'declined' }).label, 'Declined');
   const suspended = accountBadge({ account_status: 'suspended', suspended_from: '2026-11-17T01:00:00Z', suspended_until: null });
   assert.equal(suspended.label, 'Suspended');
-  assert.match(suspended.detail, /until restored$/);
-  assert.equal(accountBadge({ account_status: 'active' }, { is_online: true }).label, 'Active');
-  assert.equal(accountBadge({ account_status: 'active' }, {}).label, 'InActive');
-  assert.equal(accountBadge({ account_status: 'inactive' }).label, 'Deactivated');
+  assert.match(suspended.detail, /until an admin lifts it$/i);
+  assert.equal(accountBadge({ account_status: 'active' }, { is_online: true }).detail, 'Online now');
+  assert.equal(accountBadge({ account_status: 'active' }, {}).label, 'Active');
+  assert.equal(accountBadge({ account_status: 'inactive' }).label, 'Inactive');
   assert.match(localDateTimeInput(new Date()), /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/);
 });
 
@@ -35,4 +35,10 @@ test('the setup link: invite or recovery from the Supabase redirect; expired and
   assert.equal(linkKind('#access_token=a&refresh_token=r&type=recovery').kind, 'recovery');
   assert.deepEqual(linkKind('#error=access_denied&error_code=otp_expired&error_description=Email+link+is+invalid+or+has+expired'), { kind: 'error', expired: true });
   assert.deepEqual(linkKind(''), { kind: 'error', expired: false });
+});
+
+test('the end of a suspension in days, weeks and months', () => {
+  const from = new Date(2027, 0, 31, 9, 0);
+  assert.deepEqual([suspensionEnd(3, 'days', from), suspensionEnd(2, 'weeks', from), suspensionEnd(1, 'months', from)],
+    [new Date(2027, 1, 3, 9, 0), new Date(2027, 1, 14, 9, 0), new Date(2027, 1, 28, 9, 0)]);
 });

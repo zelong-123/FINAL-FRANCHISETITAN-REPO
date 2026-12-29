@@ -17,6 +17,7 @@ import SectionTabs from '../components/redesign/SectionTabs';
 import PaymentStage from '../components/redesign/PaymentStage';
 import HistoryCard from '../components/redesign/HistoryCard';
 import { SignedRow } from './ApplicantRecord';
+import EmptyArt from '../components/EmptyArt';
 
 const SOURCE_LABEL = { gmail: 'Email', walk_in: 'Walk-in', call: 'SMS / call', other: 'Other', facebook: 'Facebook', viber: 'Viber', referral: 'Referral', instagram: 'Instagram', telegram: 'Telegram' };
 const TABS = [
@@ -247,7 +248,7 @@ export default function ApplicationDetailPage() {
           </div>
           {/* one stage: what was recorded, its files and signed documents */}
           <>
-              {!shown.groups.length && !(shown.signed ?? []).length && <Card><span className="text-[13px] text-muted">Nothing recorded for this stage{stateOf(shown.key) === 'locked' ? ' yet' : ''}.</span></Card>}
+              {!shown.groups.length && !(shown.signed ?? []).length && <Card><EmptyArt small art="people" title="Nothing *recorded* here yet" text={stateOf(shown.key) === 'locked' ? 'The applicant has not reached this stage.' : 'Details show up here as this stage is worked on.'} /></Card>}
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-[14px] items-start">
                 {shown.groups.map((g) => (
                   <Card key={g.title}>

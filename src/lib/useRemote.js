@@ -28,7 +28,8 @@ export default function useRemote(loader, dependencies = []) {
       if (mounted.current && currentRequest === requestId.current) setError(firstValidationMessage(requestError));
       return null;
     } finally {
-      if (mounted.current && currentRequest === requestId.current && !silent) setLoading(false);
+      // A silent refresh may replace a load that was still running: it ends that loading view too.
+      if (mounted.current && currentRequest === requestId.current) setLoading(false);
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, dependencies);

@@ -5,7 +5,7 @@
  */
 const WINDOW = 4;
 
-export default function SlidingPagination({ meta, onPage }) {
+export default function SlidingPagination({ meta, onPage, marks = [] }) {
   const total = Number(meta?.total ?? 0);
   if (!total) return null;
 
@@ -34,7 +34,7 @@ export default function SlidingPagination({ meta, onPage }) {
             aria-current={number === current ? 'page' : undefined}
             onClick={() => onPage(number)}
           >
-            {number}
+            {number}{marks.includes(number) && number !== current && <span aria-hidden="true" className="session-dot !mr-0 ml-[6px]" />}
           </button>
         ))}
         <button type="button" className="page-step" onClick={() => onPage(current + 1)} disabled={current >= last}>

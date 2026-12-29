@@ -6,9 +6,10 @@ import type { Db, Row } from '../lib/db.ts';
 import { readInput, validate } from '../lib/validate.ts';
 import { requireFound } from '../lib/middleware.ts';
 import { audit, liftExpiredSuspensions, loadUser, loadUserRelations, publicUser } from '../services/users.ts';
+import { newsOf } from '../services/recordNews.ts';
 import { forUsers } from '../services/presence.ts';
 import { accountAuditValues, cleanOptionalPhone, cleanPersonName } from '../services/credentials.ts';
-import { inviteRedirect, archiveUser, cancelInvite, inviteAccount, inviteDelivery, inviteState, isLastActiveAdmin, resendInvite, restoreUser } from '../services/accounts.ts';
+import { inviteRedirect, archiveUser, cancelInvite, inviteAccount, inviteDelivery, inviteState, isLastActiveAdmin, resendInvite, restoreUser, suspendUser } from '../services/accounts.ts';
 
 export const userRoutes = new Hono<AppEnv>();
 const USER = 'App\\Models\\User';
@@ -36,15 +37,25 @@ userRoutes.get('/users', async (c) => {
     where.push(`(u.full_name ilike $${params.length} or u.email ilike $${params.length} or u.user_code ilike $${params.length})`);
   }
 
+  const news = await newsOf(db, c.get('user').id, 'user');
   const page = await paginate(c, db, {
     columns: `u.*, to_jsonb(r) as role`,
     from: 'users u left join roles r on r.id = u.role_id',
-    where, params, orderBy: 'u.full_name', perPage: perPage(c, 20),
-    map: (row: Row) => ({ ...publicUser(row), invite_state: inviteState(row, inviteTtlHours) }),
+    where, params, orderBy: 'u.full_name, u.id', perPage: perPage(c, 20),
+    map: (row: Row) => ({ ...publicUser(row), invite_state: inviteState(row, inviteTtlHours), news: news.get(Number(row.id)) ?? null }),
   });
   const body = await page.json();
   const presence = await forUsers(db, body.data);
   body.data = body.data.map((user: Row) => ({ ...user, presence: presence[user.id] ?? null }));
+  // Where the other dots are: the pages of this list, and the two tabs (staff, branch).
+  body.meta.news_pages = [];
+  body.meta.news_tabs = [];
+  if (news.size) {
+    const order = await db.query(`select u.id from users u left join roles r on r.id = u.role_id where ${where.join(' and ')} order by u.full_name, u.id`, params);
+    body.meta.news_pages = [...new Set(order.flatMap((u, i) => (news.has(Number(u.id)) ? [Math.floor(i / body.meta.per_page) + 1] : [])))];
+    const tabs = await db.query(`select distinct case when r.name = 'franchisee' then 'branch' else 'staff' end as tab from users u join roles r on r.id = u.role_id where u.archived_at is null and u.id = any($1::bigint[])`, [`{${[...news.keys()].join(',')}}`]);
+    body.meta.news_tabs = tabs.map((t) => t.tab);
+  }
   return c.json(body);
 });
 
@@ -126,7 +137,16 @@ userRoutes.post('/users/:user/archive', async (c) => {
   return ok(c, await loadUser(db, target.id), `${target.full_name} was archived.`);
 });
 
-/** Restore (unarchive) at once: the account is active again. */
+/** Suspend now until a date (or until an Admin lifts it with /restore). The account stays in the list. */
+userRoutes.post('/users/:user/suspend', async (c) => {
+  const { db } = c.get('deps');
+  const target = await loadTarget(db, routeId(c, 'user'));
+  const v = await validate(db, await readInput(c), { suspended_until: ['nullable', 'date'], reason: ['nullable', 'string', 'max:2000'] });
+  await suspendUser(c, target, { until: v.suspended_until, reason: v.reason });
+  return ok(c, await loadUser(db, target.id), `${target.full_name} was suspended.`);
+});
+
+/** Restore (unarchive, or lift a suspension) at once: the account is active again. */
 userRoutes.post('/users/:user/restore', async (c) => {
   const { db } = c.get('deps');
   const target = await loadTarget(db, routeId(c, 'user'));
@@ -170,9 +190,9 @@ userRoutes.on(['PUT', 'PATCH'], '/users/:user', async (c) => {
   if ('password' in input || 'confirm_password' in input) {
     fail('password', 'Passwords are set by the person from their email link. Use "Resend invite" for an account that was not set up yet.');
   }
-  // Suspension is "Archive (suspend)" (POST /users/:id/archive), with its own window and audit.
+  // Suspension has its own action (POST /users/:id/suspend), with its end and audit.
   if (input.account_status === 'suspended' || 'suspended_from' in input || 'suspended_until' in input) {
-    fail('account_status', 'Use "Archive (suspend)" to suspend an account.');
+    fail('account_status', 'Use "Suspend" to suspend an account.');
   }
   // An invitation becomes active only when the person accepts it and sets a password.
   if (['invited', 'declined'].includes(target.account_status) && 'account_status' in input) {

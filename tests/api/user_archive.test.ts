@@ -98,7 +98,7 @@ test('rules: Admin only, not yourself, not the last active Admin, sensible dates
   assert.equal((await call('POST', `/users/${other}/archive`, { token: admin, body: {} })).status, 200, 'allowed while another Admin stays active');
   const past = new Date(Date.now() - 3600e3).toISOString();
   assert.match(firstError(await call('POST', `/users/${target}/archive`, { token: admin, body: { suspended_until: past } })), /end after it starts|in the future/);
-  assert.match(firstError(await call('PUT', `/users/${target}`, { token: admin, body: { account_status: 'suspended' } })), /Archive \(suspend\)/);
+  assert.match(firstError(await call('PUT', `/users/${target}`, { token: admin, body: { account_status: 'suspended' } })), /Use "Suspend"/);
 });
 
 test('cancel an invitation nobody accepted: the account and its pending sign-in are removed; not for used accounts', async () => {
@@ -125,4 +125,26 @@ test('cancel an invitation nobody accepted: the account and its pending sign-in 
   assert.equal((await call('DELETE', `/users/${portal.json.data.id}/invite`, { token: admin })).status, 200);
   assert.equal((await q(`select user_id from applicants where id = $1`, [a.id]))[0].user_id, null, 'the applicant can be invited again');
   assert.ok(auth.invites.some((i) => i.email === 'cancel.branch@example.test'));
+});
+
+test('suspend: stays in the list, sign-in refused, the end can be changed, lifted by an Admin or by itself', async () => {
+  const token = await createStaff(call, admin, { full_name: 'Only Suspended', email: 'only.suspended@example.test', role: 'sales' });
+  const id = await idOf('only.suspended@example.test');
+  const suspend = (body: any, who = id) => call('POST', `/users/${who}/suspend`, { token: admin, body });
+  const inDays = (n: number) => new Date(Date.now() + n * 86400e3).toISOString();
+  assert.equal((await suspend({ suspended_until: inDays(-1) })).status, 422, 'the end must be later');
+  const res = await suspend({ suspended_until: inDays(7), reason: 'On leave' });
+  assert.equal(res.status, 200, JSON.stringify(res.json));
+  assert.deepEqual([res.json.data.account_status, res.json.data.archived_at], ['suspended', null]);
+  assert.equal((await call('GET', '/auth/me', { token })).status, 401);
+  assert.equal((await signIn('only.suspended@example.test')).status, 403);
+  assert.equal(await inList('Only Suspended'), true, 'still in User management');
+  assert.equal((await archiveItems()).some((u: any) => u.id === id), false, 'not in the Archive');
+  assert.equal((await suspend({})).json.data.suspended_until, null, 'changed: until an Admin lifts it');
+  assert.equal((await call('POST', `/users/${id}/restore`, { token: admin })).json.data.account_status, 'active');
+  assert.equal((await signIn('only.suspended@example.test')).status, 200);
+  await suspend({ suspended_until: inDays(1) });
+  await q(`update users set suspended_until = now() - interval '1 minute' where id = $1`, [id]);
+  assert.equal((await signIn('only.suspended@example.test')).status, 200, 'active again by itself');
+  assert.equal((await suspend({}, await idOf(ADMIN))).status, 422, 'not yourself');
 });

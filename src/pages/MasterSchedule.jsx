@@ -17,6 +17,7 @@ import SessionDetail from '../components/schedule/SessionDetail';
 import { SkeletonShape } from '../components/SkeletonView';
 import DropDialog from '../components/schedule/DropDialog';
 import { ACTIVITY_TYPES, SESSION_STATUSES, STATUS_COLORS, activityLabel, formatSessionRange, sessionDidNotAttend, sessionPhase, statusLabel } from '../lib/scheduleSessions';
+import Clearable from '../components/Clearable';
 
 /*
  * Master Schedule — every Orientation/Tasting and Training session on
@@ -443,21 +444,27 @@ export default function MasterSchedule({ embedded = false, refreshKey = 0, sessi
               </button>
             ))}
           </div>
-          <select className={TOOL_SELECT} value={filters.activity_type} onChange={(event) => setFilters({ ...filters, activity_type: event.target.value, brand_id: '' })} aria-label="Filter by activity">
-            <option value="">All activities</option>
-            {ACTIVITY_TYPES.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
-          </select>
-          {filters.activity_type === 'training' && (
-            <select className={TOOL_SELECT} value={filters.brand_id} onChange={(event) => setFilters({ ...filters, brand_id: event.target.value })} aria-label="Filter by brand">
-              <option value="">All brands</option>
-              {brands.map((brand) => <option key={brand.id} value={brand.id}>{brand.name}</option>)}
+          <Clearable on={filters.activity_type} onClear={() => setFilters({ ...filters, activity_type: '', brand_id: '' })} what="activity">
+            <select className={TOOL_SELECT} value={filters.activity_type} onChange={(event) => setFilters({ ...filters, activity_type: event.target.value, brand_id: '' })} aria-label="Filter by activity">
+              <option value="">All activities</option>
+              {ACTIVITY_TYPES.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
             </select>
+          </Clearable>
+          {filters.activity_type === 'training' && (
+            <Clearable on={filters.brand_id} onClear={() => setFilters({ ...filters, brand_id: '' })} what="brand">
+              <select className={TOOL_SELECT} value={filters.brand_id} onChange={(event) => setFilters({ ...filters, brand_id: event.target.value })} aria-label="Filter by brand">
+                <option value="">All brands</option>
+                {brands.map((brand) => <option key={brand.id} value={brand.id}>{brand.name}</option>)}
+              </select>
+            </Clearable>
           )}
-          <select className={TOOL_SELECT} value={filters.handler_id} onChange={(event) => setFilters({ ...filters, handler_id: event.target.value })} aria-label="Filter by handler">
-            <option value="">All handlers</option>
-            {/* Filter only: admins are not listed here (the session form still uses every handler). */}
-            {handlers.filter((user) => user.role !== 'admin').map((user) => <option key={user.id} value={user.id}>{user.full_name}</option>)}
-          </select>
+          <Clearable on={filters.handler_id} onClear={() => setFilters({ ...filters, handler_id: '' })} what="handler">
+            <select className={TOOL_SELECT} value={filters.handler_id} onChange={(event) => setFilters({ ...filters, handler_id: event.target.value })} aria-label="Filter by handler">
+              <option value="">All handlers</option>
+              {/* Filter only: admins are not listed here (the session form still uses every handler). */}
+              {handlers.filter((user) => user.role !== 'admin').map((user) => <option key={user.id} value={user.id}>{user.full_name}</option>)}
+            </select>
+          </Clearable>
           <div className="relative" ref={pinnedRef}>
             <button
               type="button"

@@ -3,6 +3,8 @@
 import React, { useMemo, useState } from 'react';
 import { FaChevronDown } from 'react-icons/fa6';
 import { Card, fmtDate } from './ui';
+import EmptyArt from '../EmptyArt';
+import Clearable from '../Clearable';
 
 export const EVENT_LABEL = {
   stage_entered: 'Moved to the next stage', stage_submitted: 'Stage submitted for review', stage_approved: 'Stage approved', stage_returned: 'Stage returned to Sales',
@@ -58,13 +60,15 @@ export default function HistoryCard({ items = [], defaultOpen = false, title = '
           <div className="flex flex-wrap gap-2 items-center">
             <label className="flex items-center gap-[6px] text-[12px] text-muted">From<input type="date" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} className={field} /></label>
             <label className="flex items-center gap-[6px] text-[12px] text-muted">To<input type="date" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} className={field} /></label>
-            <select aria-label="Stage" value={stage} onChange={(e) => setStage(e.target.value)} className={field}>
-              <option value="">All stages</option>
-              {STAGE_FILTERS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-            </select>
+            <Clearable on={stage} onClear={() => setStage('')} what="stage">
+              <select aria-label="Stage" value={stage} onChange={(e) => setStage(e.target.value)} className={field}>
+                <option value="">All stages</option>
+                {STAGE_FILTERS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+              </select>
+            </Clearable>
             {filtered && <button type="button" onClick={() => { setFrom(''); setTo(''); setStage(''); }} className="bg-transparent border-0 text-[12px] font-semibold text-accent cursor-pointer">Clear</button>}
           </div>
-          {!shown.length ? <span className="text-[12.5px] text-muted">{filtered ? 'Nothing in this range or stage.' : 'Nothing recorded yet.'}</span> : (
+          {!shown.length ? <EmptyArt small art="people" title={filtered ? 'No *entries* here' : 'No *history* yet'} text={filtered ? 'Nothing was recorded in this range or stage.' : 'Every step of this applicant is listed here.'} /> : (
             <ol className="m-0 p-0 list-none flex flex-col gap-[10px] max-h-[460px] overflow-y-auto pr-1">
               {shown.map((h) => {
                 const what = h.action ?? EVENT_LABEL[h.event] ?? String(h.event ?? '').replace(/_/g, ' ');

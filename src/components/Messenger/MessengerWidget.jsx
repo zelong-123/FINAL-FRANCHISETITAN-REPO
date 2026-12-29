@@ -23,6 +23,7 @@ import {
 } from 'react-icons/fa6';
 import { useAuth } from '../../context/AuthContext';
 import { useChat } from '../../context/ChatContext';
+import Clearable from '../Clearable';
 
 const QUICK_REACTIONS = ['👍', '❤️', '👏', '🎉', '🚀', '📦', '💡', '🔥'];
 
@@ -497,17 +498,19 @@ export default function MessengerWidget() {
                   </div>
 
                   <div className="p-[4px_14px_10px]">
-                    <input
-                      type="text"
-                      className="w-full p-[8px_12px] [background:var(--input-bg)] border border-input-line rounded-[10px] text-text text-[12px] later:[outline:none] [transition:border-color_0.15s_ease] focus:border-accent"
-                      placeholder={
-                        activeTab === 'chats'
-                          ? 'Search department channels…'
-                          : 'Search staff by name or role…'
-                      }
-                      value={searchQuery}
-                      onChange={(e) => setSearchQuery(e.target.value)}
-                    />
+                    <Clearable on={searchQuery} onClear={() => setSearchQuery('')} what="search" className="flex w-full">
+                      <input
+                        type="text"
+                        className="w-full p-[8px_12px] [background:var(--input-bg)] border border-input-line rounded-[10px] text-text text-[12px] later:[outline:none] [transition:border-color_0.15s_ease] focus:border-accent"
+                        placeholder={
+                          activeTab === 'chats'
+                            ? 'Search department channels…'
+                            : 'Search staff by name or role…'
+                        }
+                        value={searchQuery}
+                        onChange={(e) => setSearchQuery(e.target.value)}
+                      />
+                    </Clearable>
                   </div>
 
                   {activeTab === 'chats' ? (
@@ -553,6 +556,7 @@ export default function MessengerWidget() {
                         })}
 
                       {/* Direct Messages Section */}
+                      {searchQuery.trim() && !filteredChannels.length && <p className="m-0 p-[14px_16px] text-muted text-[13px]">No channel matches your search.</p>}
                       {filteredChannels.some((c) => c.type === 'direct') && (
                         <>
                           <div className="p-[8px_16px_4px] text-[11px] font-[700] uppercase tracking-[0.05em] text-muted" style={{ marginTop: '12px' }}>
@@ -595,6 +599,7 @@ export default function MessengerWidget() {
                     /* Directory Tab */
                     <div>
                       <div className="p-[8px_16px_4px] text-[11px] font-[700] uppercase tracking-[0.05em] text-muted">All Team Members</div>
+                      {searchQuery.trim() && !filteredDirectory.length && <p className="m-0 p-[14px_16px] text-muted text-[13px]">No one matches your search.</p>}
                       {filteredDirectory.map((colleague) => (
                         <div key={colleague.id} className="flex items-center justify-between gap-[10px] p-[10px_16px] [transition:background_0.15s_ease] hover:[background:var(--surface-subtle)]">
                           <div className="flex items-center gap-3 min-w-0">

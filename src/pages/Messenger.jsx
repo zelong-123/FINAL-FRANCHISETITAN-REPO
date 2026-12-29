@@ -24,6 +24,8 @@ import {
   getDeptMeta,
   getInitials,
 } from '../components/Messenger/MessengerWidget';
+import EmptyArt from '../components/EmptyArt';
+import Clearable from '../components/Clearable';
 
 const QUICK_REACTIONS = ['👍', '❤️', '👏', '🎉', '🚀', '📦', '💡', '🔥'];
 
@@ -133,13 +135,15 @@ export default function Messenger() {
 
           {/* Search bar */}
           <div className="p-[4px_14px_10px]">
-            <input
-              type="text"
-              className="w-full p-[8px_12px] [background:var(--input-bg)] border border-input-line rounded-[10px] text-text text-[12px] later:[outline:none] [transition:border-color_0.15s_ease] focus:border-accent"
-              placeholder={activeTab === 'chats' ? 'Search channels…' : 'Search colleagues…'}
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-            />
+            <Clearable on={searchQuery} onClear={() => setSearchQuery('')} what="search" className="flex w-full">
+              <input
+                type="text"
+                className="w-full p-[8px_12px] [background:var(--input-bg)] border border-input-line rounded-[10px] text-text text-[12px] later:[outline:none] [transition:border-color_0.15s_ease] focus:border-accent"
+                placeholder={activeTab === 'chats' ? 'Search channels…' : 'Search colleagues…'}
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+              />
+            </Clearable>
           </div>
 
           {/* List area */}
@@ -187,6 +191,7 @@ export default function Messenger() {
                     );
                   })}
 
+                {searchQuery.trim() && !filteredChannels.length && <EmptyArt small art="search" title="No *channels* found" text="Try another name." />}
                 {filteredChannels.some((c) => c.type === 'direct') && (
                   <>
                     <div className="p-[8px_16px_4px] text-[11px] font-[700] uppercase tracking-[0.05em] text-muted" style={{ marginTop: '16px' }}>
@@ -232,6 +237,7 @@ export default function Messenger() {
               /* Directory View */
               <div>
                 <div className="p-[8px_16px_4px] text-[11px] font-[700] uppercase tracking-[0.05em] text-muted">Franchise Titan Directory</div>
+                {searchQuery.trim() && !filteredDirectory.length && <EmptyArt small art="search" title="No *colleagues* found" text="Try another name or email." />}
                 {filteredDirectory.map((colleague) => (
                   <div key={colleague.id} className="flex items-center justify-between gap-[10px] p-[10px_16px] [transition:background_0.15s_ease] hover:[background:var(--surface-subtle)]">
                     <div className="flex items-center gap-3 min-w-0">

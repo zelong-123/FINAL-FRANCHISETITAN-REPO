@@ -8,6 +8,7 @@ import {
   FaXmark,
 } from 'react-icons/fa6';
 import AppIconImg from '../assets/icon.png.png';
+import EmptyArt from './EmptyArt';
 
 const noticeIcons = {
   error: FaTriangleExclamation,
@@ -80,7 +81,9 @@ export function LoadingState({ label = 'Loading data…' }) {
   );
 }
 
-export function EmptyState({ label = 'No records found.', detail = 'Try changing the filters or add a new record.' }) {
+/** With `art` (EmptyArt.jsx) it shows the drawing and `*word*` in the label is coloured; without, a plain icon. */
+export function EmptyState({ label = 'No records found.', detail = 'Try changing the filters or add a new record.', art, small }) {
+  if (art) return <EmptyArt art={art} title={label} text={detail} small={small} />;
   return (
     <div className="panel-state min-h-[210px] flex items-center justify-center p-[26px] text-muted text-center flex-col later:gap-2 [&_strong]:text-text-secondary later-2:[&_strong]:text-[11px] [&_small]:max-w-[360px] [&_small]:text-muted later:[&_small]:text-[9px] [&_small]:leading-[1.5] [.branch-portal-page_&]:min-h-[180px] [.branch-portal-page_&]:m-0 [.branch-portal-page_&]:p-6 [.branch-portal-page_&]:[border:1px_dashed_color-mix(in_srgb,_var(--branch-accent)_25%,_var(--border))] [.branch-portal-page_&]:rounded-[15px] [.branch-portal-page_&]:[background:color-mix(in_srgb,_var(--branch-accent)_3%,_var(--surface-subtle))] [.branch-production-empty_&]:w-full [.branch-recent-body>&]:flex-1 later:[.branch-recent-body>&]:min-h-0 later:[.branch-recent-body>&]:border-0 later:[.branch-recent-body>&]:[background:transparent] max-[981px]:later-2:[.branch-recent-body>&]:min-h-[180px]">
       <span className="w-[48px] h-[48px] grid place-items-center mb-[3px] border border-line rounded-[16px] text-muted [background:var(--surface-subtle)] text-[18px] [.branch-portal-page_&]:text-[color:var(--branch-accent)] [.branch-portal-page_&]:border-[color:color-mix(in_srgb,_var(--branch-accent)_20%,_var(--border))] [.branch-portal-page_&]:[background:color-mix(in_srgb,_var(--branch-accent)_8%,_var(--panel))]"><FaInbox aria-hidden="true" /></span>
@@ -178,17 +181,20 @@ export function Modal({ title, onClose, children, footer, size = 'normal', sched
   );
 }
 
-export function Pagination({ meta, onPage, className = '' }) {
+/** `marks`: pages that hold something new (a blue dot on the button that leads there). */
+export function Pagination({ meta, onPage, className = '', marks = [] }) {
   if (!meta || meta.last_page <= 1) return null;
+  const before = marks.some((n) => n < meta.current_page);
+  const after = marks.some((n) => n > meta.current_page);
   const firstRecord = ((meta.current_page - 1) * meta.per_page) + 1;
   const lastRecord = Math.min(meta.current_page * meta.per_page, meta.total);
   return (
     <nav className={`later:[&_button]:min-h-[34px] later:[&_button]:p-[0_10px] later-2:[&_button]:border later-2:[&_button]:border-line later-2:[&_button]:rounded-[9px] later:[&_button]:text-text-secondary later-2:[&_button]:[background:var(--surface-subtle)] later-2:[&_button]:text-[9px] later-2:[&_button]:font-[700] later:[&_button]:[transition:color_.16s_ease,_background_.16s_ease,_border-color_.16s_ease,_transform_.16s_ease] [&_button:hover:not(:disabled)]:text-text [&_button:hover:not(:disabled)]:border-line-strong [&_button:hover:not(:disabled)]:[background:var(--hover)] later-2:[&_button:hover:not(:disabled)]:[transform:translateY(-1px)] min-h-[58px] flex items-center justify-between gap-[14px] p-[11px_15px] border-t border-t-line text-muted text-[8px] max-[681px]:later:items-stretch max-[681px]:flex-col ${className}`} aria-label="Pagination">
       <span className="pagination-summary">Showing {firstRecord}–{lastRecord} of {meta.total}</span>
       <div className="flex items-center gap-[9px] [&>span]:min-w-[100px] [&>span]:text-center max-[681px]:justify-between max-[681px]:[&_button]:flex-1">
-        <button type="button" disabled={meta.current_page <= 1} onClick={() => onPage(meta.current_page - 1)}>Previous</button>
+        <button type="button" disabled={meta.current_page <= 1} onClick={() => onPage(meta.current_page - 1)}>Previous{before && <span aria-hidden="true" className="session-dot !mr-0 ml-[7px]" />}</button>
         <span>Page {meta.current_page} of {meta.last_page}</span>
-        <button type="button" disabled={meta.current_page >= meta.last_page} onClick={() => onPage(meta.current_page + 1)}>Next</button>
+        <button type="button" disabled={meta.current_page >= meta.last_page} onClick={() => onPage(meta.current_page + 1)}>Next{after && <span aria-hidden="true" className="session-dot !mr-0 ml-[7px]" />}</button>
       </div>
     </nav>
   );

@@ -9,6 +9,8 @@ import {
   MdOutlineInventory2, MdOutlineLocalShipping, MdOutlineLock, MdOutlineManageSearch, MdOutlinePauseCircleOutline, MdOutlinePlayCircleOutline, MdOutlineWarningAmber,
 } from 'react-icons/md';
 import { api, firstValidationMessage } from '../lib/api';
+import useRecordNews, { newsPages } from '../lib/useRecordNews';
+import { NewsDot } from '../components/redesign/ui';
 import useRemote from '../lib/useRemote';
 import { setHeaderCrumb } from '../lib/headerCrumbs';
 import { formatDate, formatNumber } from '../lib/format';
@@ -29,6 +31,7 @@ import {
 import { Chip, StatusChip, Stepper, UrgencyText } from '../components/supply/supplyUi';
 import { BTN_GHOST, BTN_PRIMARY, BTN_SMALL, TOOL, PANEL, branchLabel, waitingText } from '../components/supply/supplyStyles';
 import { useAuth } from '../context/AuthContext';
+import Clearable from '../components/Clearable';
 
 /** Icon shown before a row action label; labels without a match stay text-only. */
 const ACTION_ICONS = {
@@ -60,6 +63,8 @@ const TABS = [
   ['scheduled_preparing', 'Scheduled / Preparing'], ['dispatched', 'Dispatched'], ['discrepancy', 'Discrepancy'],
   ['completed', 'Completed'], ['closed', 'Closed'],
 ];
+/** An empty list here is good news: a check instead of a drawing. */
+const DONE_TABS = ['needs_action', 'discrepancy', 'overdue'];
 /** Rows per page in the list. */
 const PAGE_SIZE = 7;
 /** One full lap of the action button's loading ring — kept in step with the CSS animation. */
@@ -80,16 +85,16 @@ const SORTS = [['activity', 'Recent activity'], ['priority', 'Priority'], ['newe
 const EMPTY_FILTERS = { search: '', brand_id: '', urgency: '', from: '', to: '', sort: 'activity' };
 /** What an empty tab means, in words. */
 const EMPTY = {
-  needs_action: ['Nothing is waiting for you.', 'New requests and steps for your role appear here.'],
-  all: ['No supply requests yet.', 'Branches create requests in their portal.'],
-  under_review: ['Nothing to review.', 'Submitted and returned requests appear here.'],
-  on_hold: ['Nothing is on hold.', 'Requests held for a restock appear here.'],
-  scheduled_preparing: ['Nothing to schedule or prepare.', 'Endorsed requests appear here.'],
-  dispatched: ['Nothing is on the road.', 'Dispatched and delivered requests appear here until the branch confirms.'],
-  discrepancy: ['No discrepancies.', 'Receipts with damaged or short items appear here.'],
-  completed: ['Nothing completed yet.', 'Finished requests appear here.'],
-  closed: ['Nothing rejected or cancelled.', 'Closed requests appear here.'],
-  overdue: ['Nothing is overdue.', 'Every request is within its working-day deadline.'],
+  needs_action: ['Nothing is *waiting for you*', 'New requests and steps for your role appear here.'],
+  all: ['No *supply requests* yet', 'Branches create requests in their portal.'],
+  under_review: ['Nothing to *review*', 'Submitted and returned requests appear here.'],
+  on_hold: ['Nothing is *on hold*', 'Requests held for a restock appear here.'],
+  scheduled_preparing: ['Nothing to *schedule or prepare*', 'Endorsed requests appear here.'],
+  dispatched: ['Nothing is *on the road*', 'Dispatched and delivered requests appear here until the branch confirms.'],
+  discrepancy: ['No *discrepancies*', 'Receipts with damaged or short items appear here.'],
+  completed: ['Nothing *completed* yet', 'Finished requests appear here.'],
+  closed: ['Nothing *rejected or cancelled*', 'Closed requests appear here.'],
+  overdue: ['Nothing is *overdue*', 'Every request is within its working-day deadline.'],
 };
 
 function itemsSummary(request) {
@@ -250,6 +255,12 @@ export default function SupplyRequests() {
   const kpis = remote.data?.meta?.kpis || {};
 
   const { reload } = remote;
+  // The blue dot: a step done by somebody else, until this user opens the request.
+  const { newsOf, see } = useRecordNews('supply_request', remote.data, reload);
+  const newsMeta = remote.data?.meta ?? {};
+  const marks = wideList ? newsPages(listRows, newsOf, PAGE_SIZE) : newsMeta.news_pages ?? [];
+  // All shows every open request and Completed the finished ones, so only these two tabs carry a dot.
+  const tabHasNews = (key) => key !== tab && ['all', 'completed'].includes(key) && (newsMeta.news_tabs ?? []).includes(key);
   useEffect(() => {
     const interval = window.setInterval(() => { if (document.visibilityState === 'visible' && !modal) void reload({ silent: true }); }, 10000);
     return () => window.clearInterval(interval);
@@ -258,6 +269,7 @@ export default function SupplyRequests() {
   // A notification opens its request (the bell passes it in the navigation state).
   const focusId = Number(location.state?.focusSupplyRequestId) || null;
   const openId = drawerId ?? focusId;
+  useEffect(() => { if (openId) see(fetchedRows.find((r) => Number(r.id) === Number(openId)) ?? null); }, [openId, Boolean(remote.data)]); // eslint-disable-line react-hooks/exhaustive-deps
   const closeDrawer = () => {
     setDrawerId(null);
     if (focusId) navigate(`${location.pathname}${location.search}`, { replace: true, state: null });
@@ -312,7 +324,7 @@ export default function SupplyRequests() {
       className={`cat-tab whitespace-nowrap ${tab === key && !overdue ? 'is-on' : ''}`}
       onClick={() => update({ tab: key, overdue: '' })}
     >
-      {TabIcon && <TabIcon aria-hidden="true" className="text-[16px] shrink-0" />}{label}{countText(key, countOf(key))}
+      {TabIcon && <TabIcon aria-hidden="true" className="text-[16px] shrink-0" />}{label}{countText(key, countOf(key))}{tabHasNews(key) && <NewsDot news="Something new" className="!mr-0" />}
     </button>
     );
   };
@@ -323,7 +335,7 @@ export default function SupplyRequests() {
   );
 
   const isAdmin = role === 'admin';
-  const filtersOn = Object.entries(filters).some(([k, v]) => v !== EMPTY_FILTERS[k]) || Boolean(locationId);
+  const filtersOn = Object.entries(filters).some(([k, v]) => k !== 'sort' && v !== EMPTY_FILTERS[k]) || Boolean(locationId); // a sort hides nothing
   return (
     <div className="page-container w-full m-[0_auto] p-[clamp(10px,_1.2vw,_16px)] max-[861px]:p-[22px_14px_30px]">
       <Notice type={notice.type || 'info'}>{notice.text}</Notice>
@@ -339,7 +351,7 @@ export default function SupplyRequests() {
           {TABS.filter(([key]) => isMainTab(key)).map(tabButton)}
           {overdue && overdueButton}
           <button type="button" className="cat-tab" aria-expanded={showAllTabs} onClick={() => setShowAllTabs((v) => !v)}>
-            {showAllTabs ? 'Hide' : 'Show all'}
+            {showAllTabs ? 'Hide' : 'Show all'}{!showAllTabs && TABS.some(([key]) => !isMainTab(key) && tabHasNews(key)) && <NewsDot news="Something new" className="!mr-0" />}
           </button>
         </div>
         {isAdmin && (
@@ -366,18 +378,24 @@ export default function SupplyRequests() {
             onChange={(next) => update({ location_id: next })}
           />
         </div>
-        <select aria-label="Brand" className={`${TOOL}`} value={filters.brand_id} onChange={(e) => setFilter('brand_id', e.target.value)}>
-          <option value="">All brands</option>
-          {brands.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-        </select>
-        <select aria-label="Urgency" className={`${TOOL}`} value={filters.urgency} onChange={(e) => setFilter('urgency', e.target.value)}>
-          <option value="">All urgency</option><option value="critical">Critical</option><option value="urgent">Urgent</option><option value="normal">Normal</option>
-        </select>
+        <Clearable on={filters.brand_id} onClear={() => setFilter('brand_id', '')} what="brand">
+          <select aria-label="Brand" className={`${TOOL}`} value={filters.brand_id} onChange={(e) => setFilter('brand_id', e.target.value)}>
+            <option value="">All brands</option>
+            {brands.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+          </select>
+        </Clearable>
+        <Clearable on={filters.urgency} onClear={() => setFilter('urgency', '')} what="urgency">
+          <select aria-label="Urgency" className={`${TOOL}`} value={filters.urgency} onChange={(e) => setFilter('urgency', e.target.value)}>
+            <option value="">All urgency</option><option value="critical">Critical</option><option value="urgent">Urgent</option><option value="normal">Normal</option>
+          </select>
+        </Clearable>
         <label className="flex items-center gap-[6px] text-muted text-[11.5px]">From <DatePickerField ariaLabel="Requested from" value={filters.from} onChange={(next) => setFilter('from', next)} inputClassName={`${TOOL} w-[150px] min-w-0!`} /></label>
         <label className="flex items-center gap-[6px] text-muted text-[11.5px]">To <DatePickerField ariaLabel="Requested to" value={filters.to} min={filters.from || undefined} onChange={(next) => setFilter('to', next)} inputClassName={`${TOOL} w-[150px] min-w-0!`} /></label>
-        <select aria-label="Sort" className={`${TOOL}`} value={filters.sort} onChange={(e) => setFilter('sort', e.target.value)}>
-          {SORTS.map(([key, label]) => <option key={key} value={key}>Sort: {label}</option>)}
-        </select>
+        <Clearable on={filters.sort !== 'activity'} onClear={() => setFilter('sort', 'activity')} what="sort">
+          <select aria-label="Sort" className={`${TOOL}`} value={filters.sort} onChange={(e) => setFilter('sort', e.target.value)}>
+            {SORTS.map(([key, label]) => <option key={key} value={key}>Sort: {label}</option>)}
+          </select>
+        </Clearable>
         {(Object.entries(filters).some(([k, v]) => v !== EMPTY_FILTERS[k]) || locationId) && (
           <button type="button" className={BTN_GHOST} onClick={() => { setFilters(EMPTY_FILTERS); setSearch(''); update({ ...Object.fromEntries(Object.keys(EMPTY_FILTERS).map((k) => [k, ''])), location_id: '' }); }}>Clear filters</button>
         )}
@@ -393,10 +411,11 @@ export default function SupplyRequests() {
         {remote.error && !remote.data ? (
           <EmptyState label="The list is not available right now." detail="Check the connection, then press Retry above." />
         ) : !rows.length ? (
-          <EmptyState
-            label={stage ? `No requests are at the ${supplyStatusLabel(stage).toLowerCase()} stage right now.` : (EMPTY[overdue ? 'overdue' : tab]?.[0] || 'No requests in this view.')}
-            detail={stage ? 'Clear the stage chip to see the whole tab.' : (filtersOn ? 'Nothing matches these filters. Clear them to see more.' : (EMPTY[overdue ? 'overdue' : tab]?.[1] || 'Choose another tab.'))}
-          />
+          (filtersOn
+            ? <EmptyState art={filters.search ? 'search' : 'supply'} label={filters.search ? 'No *requests* found' : 'No *requests* match your filters'} detail={filters.search ? 'Check the spelling or clear the search.' : 'Try another branch, brand, urgency or date.'} />
+            : stage
+              ? <EmptyState art="supply" label={`No requests at *${supplyStatusLabel(stage)}*`} detail="Clear the stage chip to see the whole tab." />
+              : <EmptyState art={DONE_TABS.includes(overdue ? 'overdue' : tab) ? 'done' : 'supply'} label={EMPTY[overdue ? 'overdue' : tab]?.[0] || 'No *requests* in this view'} detail={EMPTY[overdue ? 'overdue' : tab]?.[1] || 'Choose another tab.'} />)
         ) : (
           <TableShape {...(waiting ? { label: 'Loading supply requests' } : {})}>
           <div key={waiting ? 'waiting' : `page-${allPage}-${tab}-${page}`} className={waiting ? '' : `supply-page-slide ${pageDir < 0 ? 'animate-cal-slide-from-left' : 'animate-cal-slide-from-right'}`}>
@@ -420,7 +439,7 @@ export default function SupplyRequests() {
                     return (
                       <tr key={r.id} onClick={() => setDrawerId(r.id)} className={`cursor-pointer hover:[background:var(--hover)] ${r.needs_my_action ? '[&>td:first-child]:[box-shadow:inset_3px_0_var(--accent-2)]' : ''}`}>
                         <td>
-                          <div className="text-text text-[14px] font-[600]">{branchLabel(r.location)}</div>
+                          <div className="text-text text-[14px] font-[600]"><NewsDot news={newsOf(r)} />{branchLabel(r.location)}</div>
                           <div className="text-muted text-[11.5px] [font-family:ui-monospace,monospace]">{r.request_number}</div>
                         </td>
                         <td><span className="text-text text-[13px] whitespace-nowrap">{items.count} item{items.count === 1 ? '' : 's'}</span></td>
@@ -445,7 +464,7 @@ export default function SupplyRequests() {
                   <li key={r.id} role="listitem" className={`p-[13px_14px] border-t border-line first:border-t-0 ${r.needs_my_action ? '[box-shadow:inset_3px_0_var(--accent-2)]' : ''}`}>
                     <button type="button" className="w-full text-left [background:none] border-0 p-0 cursor-pointer" onClick={() => setDrawerId(r.id)}>
                       <div className="flex justify-between gap-2">
-                        <div className="min-w-0"><div className="text-text text-[14px] font-[720]">{branchLabel(r.location)}</div><div className="text-muted text-[11px] [font-family:ui-monospace,monospace]">{r.request_number}</div></div>
+                        <div className="min-w-0"><div className="text-text text-[14px] font-[720]"><NewsDot news={newsOf(r)} />{branchLabel(r.location)}</div><div className="text-muted text-[11px] [font-family:ui-monospace,monospace]">{r.request_number}</div></div>
                         <UrgencyText urgency={r.urgency} />
                       </div>
                       <div className="mt-[8px]"><ProgressCell request={r} /></div>
@@ -461,7 +480,7 @@ export default function SupplyRequests() {
         )}
         <div className="p-[0_14px] [&_nav]:text-[13px] [&_nav_button]:text-[13px] [&_nav_span]:text-[13px]">{waiting
           ? <div className="min-h-[58px] flex items-center justify-between border-t border-t-line" aria-hidden="true"><span className="ui-skeleton w-[130px] h-[14px]" /><span className="ui-skeleton w-[170px] h-[32px]" /></div>
-          : <Pagination meta={meta} onPage={(p) => { setPageDir(p >= (meta?.current_page || 1) ? 1 : -1); update({ page: String(p) }); }} />}</div>
+          : <Pagination meta={meta} marks={marks} onPage={(p) => { setPageDir(p >= (meta?.current_page || 1) ? 1 : -1); update({ page: String(p) }); }} />}</div>
       </section>
 
       {openId && (

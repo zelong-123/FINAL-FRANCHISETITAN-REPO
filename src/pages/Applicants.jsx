@@ -39,6 +39,7 @@ import { RECORD_FOLDERS } from '../lib/recordFolders';
 import { loiHalves, qualificationFill } from '../lib/stepperProgress';
 import { brandColor } from '../lib/brandColors';
 import SectionTabs from '../components/redesign/SectionTabs';
+import Clearable, { ClearButton } from '../components/Clearable';
 
 const statuses = [
   'converted', 'qualified', 'scheduled', 'loi_submitted',
@@ -107,9 +108,9 @@ function readPipelineColumns() {
 }
 
 const DETAIL_EMPTY = {
-  active: { label: 'No active applicants.', detail: 'Applicants still moving through the pipeline appear here.' },
-  approved: { label: 'No approved applicants yet.', detail: 'Every applicant that finishes the pipeline gets a permanent record here.' },
-  rejected: { label: 'No rejected applicants.', detail: 'Rejected applicants keep their record here.' },
+  active: { label: 'No *active applicants*', detail: 'Applicants still moving through the pipeline appear here.' },
+  approved: { label: 'No *approved applicants* yet', detail: 'Every applicant that finishes the pipeline gets a permanent record here.' },
+  rejected: { label: 'No *rejected applicants*', detail: 'Rejected applicants keep their record here.' },
 };
 
 function readDetailView() {
@@ -3990,26 +3991,32 @@ export default function Applicants() {
           <DatePickerField aria-label="From" placeholder="From" pickerOnly clearable inputClassName="w-[140px]! min-w-[140px]!" value={filters.from} max={filters.to} onChange={(next) => { setPage(1); setFilters({ ...filters, from: next }); }} />
           <DatePickerField aria-label="To" placeholder="To" pickerOnly clearable inputClassName="w-[140px]! min-w-[140px]!" value={filters.to} min={filters.from} onChange={(next) => { setPage(1); setFilters({ ...filters, to: next }); }} />
           <label><span className="sr-only">Date basis</span>
-            <select aria-label="Date basis" value={filters.date_basis} onChange={(e) => { setPage(1); setFilters({ ...filters, date_basis: e.target.value }); }}>
-              <option value="applied">Date applied</option>
-              <option value="approved">Approved</option>
-              <option value="rejected">Rejected</option>
-              <option value="updated">Last Updated</option>
-            </select>
+            <Clearable on={filters.date_basis !== 'applied'} onClear={() => { setPage(1); setFilters({ ...filters, date_basis: 'applied' }); }} what="date basis">
+              <select aria-label="Date basis" value={filters.date_basis} onChange={(e) => { setPage(1); setFilters({ ...filters, date_basis: e.target.value }); }}>
+                <option value="applied">Date applied</option>
+                <option value="approved">Approved</option>
+                <option value="rejected">Rejected</option>
+                <option value="updated">Last Updated</option>
+              </select>
+            </Clearable>
           </label>
           <label><span className="sr-only">Brand</span>
-            <select aria-label="Brand" value={filters.brand_id} onChange={(e) => { setPage(1); setFilters({ ...filters, brand_id: e.target.value }); }}>
-              <option value="">Brand</option>
-              {(remote.data?.brands || []).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-            </select>
+            <Clearable on={filters.brand_id} onClear={() => { setPage(1); setFilters({ ...filters, brand_id: '' }); }} what="brand">
+              <select aria-label="Brand" value={filters.brand_id} onChange={(e) => { setPage(1); setFilters({ ...filters, brand_id: e.target.value }); }}>
+                <option value="">Brand</option>
+                {(remote.data?.brands || []).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+              </select>
+            </Clearable>
           </label>
           <label><span className="sr-only">Assigned Sales</span>
-            <select aria-label="Assigned Sales" value={filters.assigned_sales_user_id} onChange={(e) => { setPage(1); setFilters({ ...filters, assigned_sales_user_id: e.target.value }); }}>
-              <option value="">Assigned Sales</option>
-              {role === 'sales' && user?.id && <option value={user.id}>Assigned to me</option>}
-              {salesChoices.map((u) => <option key={u.id} value={u.id}>{u.full_name}</option>)}
-              <option value="unassigned">Unassigned</option>
-            </select>
+            <Clearable on={filters.assigned_sales_user_id} onClear={() => { setPage(1); setFilters({ ...filters, assigned_sales_user_id: '' }); }} what="assigned Sales">
+              <select aria-label="Assigned Sales" value={filters.assigned_sales_user_id} onChange={(e) => { setPage(1); setFilters({ ...filters, assigned_sales_user_id: e.target.value }); }}>
+                <option value="">Assigned Sales</option>
+                {role === 'sales' && user?.id && <option value={user.id}>Assigned to me</option>}
+                {salesChoices.map((u) => <option key={u.id} value={u.id}>{u.full_name}</option>)}
+                <option value="unassigned">Unassigned</option>
+              </select>
+            </Clearable>
           </label>
           {tab === 'pipeline' && (
             <div className="relative" ref={pipelineColumnsRef}>
@@ -4051,6 +4058,7 @@ export default function Applicants() {
             aria-label="Search applicants"
             className="flex-1 min-w-0 h-auto! p-0! border-0! bg-transparent! text-text text-[14px] outline-none shadow-none!"
           />
+          <ClearButton show={search} onClear={() => { setPage(1); setSearch(''); }} what="search" />
         </label>
         {tab !== 'franchisees' && (
           <label className="flex items-center gap-[6px] min-h-[40px] px-3 border border-input-line rounded-[10px] bg-input-bg text-muted text-[12.5px]">Status
@@ -4068,6 +4076,7 @@ export default function Applicants() {
                 </optgroup>
               )}
             </select>
+            <ClearButton show={status} onClear={() => { setPage(1); setStatus(''); }} what="status" />
           </label>
         )}
       </div>
@@ -4075,7 +4084,9 @@ export default function Applicants() {
       {tab === 'franchisees' ? (
         <section className="data-panel overflow-hidden mb-[18px] border border-line rounded-[19px] [background:color-mix(in_srgb,_var(--panel)_96%,_transparent)] [box-shadow:var(--shadow-sm)] [transition:border-color_.2s_ease,_box-shadow_.2s_ease] hover:border-line-strong hover:[box-shadow:var(--shadow-md)] [.branch-detail-grid_&]:m-0 [.branch-portal-financial>&]:p-[18px] [.branch-portal-financial>section&]:p-[18px] [.branch-portal-financial_&>h2]:m-[0_0_8px] [.branch-portal-financial_&>h2]:text-text [.branch-portal-financial_&>h2]:text-[14px] [.branch-portal-financial_&>h2]:tracking-[-.02em] [.branch-portal-financial_&>p]:m-[0_0_14px] [.branch-portal-financial_&>p]:text-muted [.branch-portal-financial_&>p]:text-[10px] [.branch-portal-financial_&>p]:leading-[1.65]">
           {!franchisees.length ? (
-            <EmptyState label="No active franchisees yet." detail="Approved applicants appear here once activated." />
+            (search.trim()
+              ? <EmptyState art="search" label="No *franchisees* found" detail="Nothing matches your search." />
+              : <EmptyState art="people" label="No *active franchisees* yet" detail="Approved applicants appear here once their branch is activated." />)
           ) : (
             <LoadingShape><div className="table-wrap franchisees-table overflow-x-auto [.data-panel_&_table_tbody_tr[data-applicant-id]_td]:[vertical-align:middle]! later:[.data-panel_&_table_tbody_tr[data-applicant-id]_td]:pt-[14px]! later:[.data-panel_&_table_tbody_tr[data-applicant-id]_td]:pb-[14px]! later-2:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(3)]:text-[0.875rem]! later-2:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(3)]:font-[400]! [.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(3)]:leading-[1.35]! later-2:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(3)_small]:text-[0.8125rem]! [.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(3)_small]:font-[500]! later:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(3)_small]:mt-[3px]! later-2:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(4)]:text-[0.875rem]! later-2:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(4)]:font-[400]! later-3:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(5)]:text-[0.8125rem]! later-3:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(5)]:font-[450]! max-[721px]:later:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(1)_strong]:text-[1rem]! max-[721px]:later-4:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(2)]:text-[0.9375rem]! max-[721px]:later-4:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(3)]:text-[0.9375rem]! max-[721px]:later-4:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(4)]:text-[0.9375rem]! max-[721px]:later-2:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(1)_small]:text-[0.8125rem]! max-[721px]:later-2:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(2)_small]:text-[0.8125rem]! [.data-panel_&_table_tbody_tr.ap-row-readable]:cursor-pointer [.data-panel_&_table_tbody_tr.ap-row-readable]:[transition:background_.15s_ease] [.data-panel_&_table_tbody_tr.ap-row-readable:hover]:[background:rgba(123,_136,_255,_.06)] [.data-panel_&_table_tbody_tr.ap-row-readable.is-selected]:[background:rgba(123,_136,_255,_.12)] [.data-panel_&_table_tbody_tr.ap-row-readable_button]:cursor-pointer">
               <table>
@@ -4162,7 +4173,9 @@ export default function Applicants() {
               detail="The list failed to load — see the error above, then refresh to try again."
             />
           ) : !detailRows.length ? (
-            <EmptyState {...DETAIL_EMPTY[detailFolder]} />
+            (search.trim() || status || Object.keys(filterParams).length
+              ? <EmptyState art={search.trim() ? 'search' : 'people'} label={search.trim() ? 'No *records* found' : 'No *records* match your filters'} detail={search.trim() ? 'Check the spelling, or try an ID, email or phone number.' : 'Try another status, brand or date.'} />
+              : <EmptyState art="people" {...DETAIL_EMPTY[detailFolder]} />)
           ) : detailView === 'list' ? (
             <LoadingShape><RecordFolderTable folder={detailFolder} rows={detailRows} onOpen={(id) => navigate(`/applicants/${id}/detail`)} /></LoadingShape>
           ) : (
@@ -4182,10 +4195,9 @@ export default function Applicants() {
       ) : (
         <section className="data-panel overflow-hidden mb-[18px] border border-line rounded-[13px] [background:color-mix(in_srgb,_var(--panel)_96%,_transparent)] [box-shadow:var(--shadow-sm)] [transition:border-color_.2s_ease,_box-shadow_.2s_ease] hover:border-line-strong hover:[box-shadow:var(--shadow-md)] [.branch-detail-grid_&]:m-0 [.branch-portal-financial>&]:p-[18px] [.branch-portal-financial>section&]:p-[18px] [.branch-portal-financial_&>h2]:m-[0_0_8px] [.branch-portal-financial_&>h2]:text-text [.branch-portal-financial_&>h2]:text-[14px] [.branch-portal-financial_&>h2]:tracking-[-.02em] [.branch-portal-financial_&>p]:m-[0_0_14px] [.branch-portal-financial_&>p]:text-muted [.branch-portal-financial_&>p]:text-[10px] [.branch-portal-financial_&>p]:leading-[1.65]">
           {!rows.length ? (
-            <EmptyState
-              label={tab === 'archived' ? 'No archived applicants.' : 'No applicants match these filters.'}
-              detail={tab === 'archived' ? 'Archived candidates can be restored from Admin Settings > Archive.' : 'Adjust the filters to see more applicants.'}
-            />
+            (tab === 'archived' && !search.trim() && !status && !Object.keys(filterParams).length
+              ? <EmptyState art="people" label="No *archived applicants*" detail="Archived applicants are kept here and can be restored in Admin settings." />
+              : <EmptyState art={search.trim() ? 'search' : 'people'} label={search.trim() ? 'No *applicants* found' : 'No *applicants* match your filters'} detail={search.trim() ? 'Check the spelling, or try an ID, email or phone number.' : 'Try another status, brand or date.'} />)
           ) : (
             <LoadingShape><div className="table-wrap overflow-x-auto [.data-panel_&_table_tbody_tr[data-applicant-id]_td]:[vertical-align:middle]! later:[.data-panel_&_table_tbody_tr[data-applicant-id]_td]:pt-[14px]! later:[.data-panel_&_table_tbody_tr[data-applicant-id]_td]:pb-[14px]! later-2:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(3)]:text-[0.875rem]! later-2:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(3)]:font-[400]! [.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(3)]:leading-[1.35]! later-2:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(3)_small]:text-[0.8125rem]! [.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(3)_small]:font-[500]! later:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(3)_small]:mt-[3px]! later-2:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(4)]:text-[0.875rem]! later-2:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(4)]:font-[400]! later-3:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(5)]:text-[0.8125rem]! later-3:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(5)]:font-[450]! max-[721px]:later:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(1)_strong]:text-[1rem]! max-[721px]:later-4:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(2)]:text-[0.9375rem]! max-[721px]:later-4:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(3)]:text-[0.9375rem]! max-[721px]:later-4:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(4)]:text-[0.9375rem]! max-[721px]:later-2:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(1)_small]:text-[0.8125rem]! max-[721px]:later-2:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(2)_small]:text-[0.8125rem]! [.data-panel_&_table_tbody_tr.ap-row-readable]:cursor-pointer [.data-panel_&_table_tbody_tr.ap-row-readable]:[transition:background_.15s_ease] [.data-panel_&_table_tbody_tr.ap-row-readable:hover]:[background:rgba(123,_136,_255,_.06)] [.data-panel_&_table_tbody_tr.ap-row-readable.is-selected]:[background:rgba(123,_136,_255,_.12)] [.data-panel_&_table_tbody_tr.ap-row-readable_button]:cursor-pointer">
               <table>

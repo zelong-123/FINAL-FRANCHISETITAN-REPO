@@ -68,7 +68,7 @@ export function AuthProvider({ children }) {
 
   // Live presence: the account is Active while this tab keeps beating (see
   // App\Services\UserPresence). Closing the tab, hiding it for good or signing out
-  // tells the server at once so the User Management list turns InActive.
+  // tells the server at once so the User Management list shows them offline.
   useEffect(() => {
     if (!user) return undefined;
 

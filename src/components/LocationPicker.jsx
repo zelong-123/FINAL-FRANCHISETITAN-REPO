@@ -2,6 +2,7 @@ import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import useLocationReference from '../lib/useLocationReference';
 import { chooseCity, chooseProvince, cityOptions, provinceOptions } from '../lib/locations';
 import { Field } from './ApiUi';
+import { ClearButton } from './Clearable';
 
 /** A text input that filters a list as you type; Enter/arrow keys/Escape work, × clears. */
 function SearchSelect({ value, options, onQuery, onPick, placeholder, disabled, required, invalid, label }) {
@@ -39,10 +40,7 @@ function SearchSelect({ value, options, onQuery, onPick, placeholder, disabled, 
         onChange={(e) => { setQuery(e.target.value); setOpen(true); setActive(0); }}
         onKeyDown={onKeyDown}
       />
-      {value && !disabled && (
-        <button type="button" aria-label={`Clear ${label}`} className="absolute right-[8px] top-1/2 -translate-y-1/2 border-0 bg-transparent text-muted cursor-pointer text-[15px] leading-none p-[4px]"
-          onMouseDown={(e) => e.preventDefault()} onClick={() => pick(null)}>×</button>
-      )}
+      <ClearButton show={!disabled && ((open && query) || value)} onClear={() => { if (open && query) { setQuery(''); setActive(0); } else pick(null); }} what={label} className="absolute! right-[8px] top-1/2 -translate-y-1/2" />
       {open && (
         <ul id={listId} ref={listRef} role="listbox" aria-label={label}
           className="absolute top-[calc(100%_+_4px)] left-0 right-0 z-30 m-0 p-1 [list-style:none] max-h-[232px] overflow-y-auto [background:var(--panel)] border border-[color:var(--border-strong)] rounded-[10px] [box-shadow:var(--shadow-md)]">

@@ -11,8 +11,11 @@ import useRemote from '../lib/useRemote';
 import useLiveRefresh from '../lib/useLiveRefresh';
 import { useAuth } from '../context/AuthContext';
 import { Notice } from '../components/ApiUi';
-import { Button, MetricCard, Pager, StageBar, WaitingChip, WHO_STYLE, usePaged, PANEL_STICKY, usePanelInView } from '../components/redesign/ui';
+import useRecordNews, { newsPages } from '../lib/useRecordNews';
+import { Button, MetricCard, NewsDot, Pager, StageBar, WaitingChip, WHO_STYLE, usePaged, PANEL_STICKY, usePanelInView } from '../components/redesign/ui';
 import { FaCalendarDay, FaChevronDown, FaCircleCheck, FaCircleExclamation, FaRegCircle, FaTriangleExclamation, FaUserClock } from 'react-icons/fa6';
+import EmptyArt from '../components/EmptyArt';
+import { ClearButton } from '../components/Clearable';
 
 const FLAG = { Overdue: 'text-[#d97706]', Stalled: 'text-[#ef4444]' };
 const days = (n) => `${n} day${n === 1 ? '' : 's'}`;
@@ -47,6 +50,8 @@ export default function PipelineApplicants() {
   const loading = remote.loading && !known;
   const data = known ?? (loading ? APPLICANTS : null); // samples: the shape of the loading view
   useLiveRefresh(() => remote.reload({ silent: true }));
+  // The blue dot: something changed in the applicant until this user opens it.
+  const { newsOf, see } = useRecordNews('applicant', data, remote.reload);
   const everyone = useMemo(() => data?.rows ?? [], [data]);
   const brands = useMemo(() => [...new Map(everyone.filter((r) => r.brand_id).map((r) => [String(r.brand_id), r.brand])).entries()].sort((a, b) => a[1].localeCompare(b[1])), [everyone]);
   // The search and the brand narrow the cards and the tab counts too; the stage, "Waiting on" and "Follow-up" only the table.
@@ -110,35 +115,40 @@ export default function PipelineApplicants() {
       <div className="flex flex-wrap gap-2">
         <label className="filter-box flex-[1_1_260px] flex items-center gap-2 min-h-[40px] px-3 border border-input-line rounded-[10px] bg-input-bg text-muted text-[13px]">Search
           <input aria-label="Search applicants" placeholder="Name, code, phone, email" value={query} onChange={(e) => setQuery(e.target.value)} className="flex-1 min-w-0 border-0 bg-transparent text-text text-[14px] outline-none" />
+          <ClearButton show={query} onClear={() => setQuery('')} what="search" />
         </label>
         <label className="filter-box flex items-center gap-[6px] min-h-[40px] px-3 border border-input-line rounded-[10px] bg-input-bg text-muted text-[12.5px]">Brand
           <select value={brand} onChange={(e) => setBrand(e.target.value)} className="border-0 bg-transparent text-text text-[13px] font-semibold"><option value="">All brands</option>{brands.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select>
+          <ClearButton show={brand} onClear={() => setBrand('')} what="brand" />
         </label>
         <label className="filter-box flex items-center gap-[6px] min-h-[40px] px-3 border border-input-line rounded-[10px] bg-input-bg text-muted text-[12.5px]">Waiting on
           <select value={waiting} onChange={(e) => setWaiting(e.target.value)} className="border-0 bg-transparent text-text text-[13px] font-semibold"><option value="">Anyone</option><option>Admin</option><option>Sales</option><option>Applicant</option></select>
+          <ClearButton show={waiting} onClear={() => setWaiting('')} what="waiting on" />
         </label>
         <label className="filter-box flex items-center gap-[6px] min-h-[40px] px-3 border border-input-line rounded-[10px] bg-input-bg text-muted text-[12.5px]">Follow-up
           <select value={flag} onChange={(e) => setFlag(e.target.value)} className="border-0 bg-transparent text-text text-[13px] font-semibold"><option value="">Any</option><option value="overdue">Overdue</option><option value="stalled">Stalled</option></select>
+          <ClearButton show={flag} onClear={() => setFlag('')} what="follow-up" />
         </label>
       </div>
 
       {error && <Notice type="error">{error}</Notice>}
-      {board ? <StageBoard data={data} rows={rows} onOpen={(id) => navigate(`/applicants/${id}`)} /> : (
+      {board ? <StageBoard data={data} rows={rows} newsOf={newsOf} onOpen={(id) => navigate(`/applicants/${id}`)} /> : (
       <div className="flex flex-wrap gap-4 items-start">
         <div className="flex-[999_1_640px] min-w-0 border border-line rounded-[8px] bg-panel overflow-x-auto">
           <div className="min-w-[620px]">
             <div className={`grid ${cols} gap-x-8 px-5 py-3 border-b border-line text-[11px] font-bold tracking-[.08em] uppercase text-muted`}>
               <span>Applicant</span><button type="button" aria-expanded={showBars} title={showBars ? 'Hide the progress bars' : 'Show the progress bars'} onClick={() => setShowBars(!showBars)} className="ui-focus justify-self-start inline-flex items-center gap-[7px] p-0 border-0 bg-transparent [font:inherit] tracking-[.08em] uppercase text-muted cursor-pointer hover:text-text">Stage <FaChevronDown aria-hidden="true" className={`text-[10px] transition-transform duration-150 ${showBars ? 'rotate-180' : ''}`} /></button><span>Waiting on</span>{showSales && <span>Sales</span>}
             </div>
-            {rows.length === 0 ? (
-              <div className="p-6 text-[14px] text-muted">{query || brand || waiting || flag ? 'No applicant matches these filters.' : 'No applicants here. New applicants appear when Admin creates them from endorsed inquiries.'}</div>
+            {rows.length === 0 ? (query || brand || waiting || flag
+                ? <EmptyArt art={query ? 'search' : 'people'} title={query ? 'No *applicants* found' : 'No *applicants* match your filters'} text={query ? 'Check the spelling, or try a code, phone number or email.' : 'Try another brand, stage or follow-up.'} />
+                : <EmptyArt art="people" title={stage === 'all' ? 'No *applicants* yet' : 'No *applicants* in this stage'} text={stage === 'all' ? 'Admin creates applicants from endorsed inquiries. They will show up here.' : 'Choose another stage to see the rest.'} />
             ) : paged.slice.map((r) => {
               const on = selected?.id === r.id;
               return (
-                <button key={r.id} data-sk-open="" type="button" aria-pressed={on} onClick={() => setPicked(on ? null : r.id)} onDoubleClick={() => navigate(`/applicants/${r.id}`)}
+                <button key={r.id} data-sk-open="" type="button" aria-pressed={on} onClick={() => { setPicked(on ? null : r.id); if (!on) see(r); }} onDoubleClick={() => navigate(`/applicants/${r.id}`)}
                   className={`w-full text-left grid ${cols} gap-x-8 items-center px-5 py-[14px] border-0 border-b border-line cursor-pointer text-text ${on ? 'bg-surface-strong' : 'bg-transparent hover:bg-hover'}`}
                   style={{ borderLeft: `3px solid ${on ? '#6366f1' : 'transparent'}` }}>
-                  <span className="flex flex-col gap-[2px] min-w-0"><span className="text-[15px] font-bold truncate">{r.name}</span><span className="text-[12.5px] text-muted">{r.code} · {r.brand ?? 'No brand yet'}</span></span>
+                  <span className="flex flex-col gap-[2px] min-w-0"><span className="flex items-center min-w-0 text-[15px] font-bold"><NewsDot news={newsOf(r)} /><span className="truncate">{r.name}</span></span><span className="text-[12.5px] text-muted">{r.code} · {r.brand ?? 'No brand yet'}</span></span>
                   <span className="flex flex-col gap-[6px] min-w-0 max-w-[270px]">
                     <span className="flex items-baseline gap-2"><span className="text-[13px] font-semibold text-text-secondary truncate">{r.stage_number ? `${r.stage_number}. ` : ''}{r.stage_short}</span>{r.flag && <span className={`flex-none text-[12px] font-semibold ${FLAG[r.flag]}`}>{r.flag}</span>}</span>
                     {showBars && <span className="ui-fade"><StageBar index={r.stage_index} height={4} /></span>}
@@ -150,7 +160,7 @@ export default function PipelineApplicants() {
               );
             })}
           </div>
-          <Pager paged={paged} label="applicants" />
+          <Pager paged={paged} label="applicants" marks={newsPages(rows, newsOf)} />
         </div>
 
         {selected && <SidePanel key={selected.id} row={selected} role={role} onClose={() => setPicked(null)} onOpen={() => navigate(`/applicants/${selected.id}`)} />}
@@ -182,7 +192,7 @@ const GOALS = {
 };
 const WHO_CHIP = { Admin: WHO_STYLE.Admin, Sales: WHO_STYLE.Sales, Marketing: WHO_STYLE.Marketing, Applicant: WHO_STYLE.Applicant };
 
-function StageBoard({ data, rows, onOpen }) {
+function StageBoard({ data, rows, newsOf, onOpen }) {
   const cols = (data?.stages ?? []).filter((s) => s.key !== 'active');
   return (
     <div className="overflow-x-auto pb-[6px]">
@@ -203,7 +213,7 @@ function StageBoard({ data, rows, onOpen }) {
                   <button key={c.id} data-sk-open="" type="button" onClick={() => onOpen(c.id)}
                     className="text-left flex flex-col gap-[6px] p-[11px_12px] rounded-[6px] border border-line bg-panel cursor-pointer hover:bg-hover text-text"
                     style={{ borderLeft: `3px solid ${edge}` }}>
-                    <span className="flex justify-between gap-[6px]"><span className="text-[13.5px] font-bold">{c.name}</span><span className="text-[11px] text-muted whitespace-nowrap" title={stageDays(c)}>{c.days_in_stage} d</span></span>
+                    <span className="flex justify-between gap-[6px]"><span className="text-[13.5px] font-bold"><NewsDot news={newsOf(c)} />{c.name}</span><span className="text-[11px] text-muted whitespace-nowrap" title={stageDays(c)}>{c.days_in_stage} d</span></span>
                     <span className="text-[11.5px] text-muted">{c.brand ?? 'No brand yet'} · {c.sales ?? 'Unassigned'}</span>
                     <span className="text-[12px] text-text">{c.next_action}</span>
                     <span className="flex gap-[6px] flex-wrap">

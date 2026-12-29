@@ -13,6 +13,7 @@ import { audit } from '../services/users.ts';
 import { notifyAssignedSales } from '../services/accountability.ts';
 import { assertAssignedSales } from '../services/accountability.ts';
 import { notifyRoles } from '../services/notifications.ts';
+import { newsOf as recordNewsOf, noteRecord } from '../services/recordNews.ts';
 import { APPLICANT_MODEL } from '../services/applicantModel.ts';
 import { followUpSettings } from '../services/followUp.ts';
 import { readLocation, formatLocation, branchNameFromSite } from '../services/psgc.ts';
@@ -84,7 +85,8 @@ redesignRoutes.get('/pipeline/applicants', staff, async (c) => {
   if (q.q) { params.push(`%${String(q.q).trim()}%`); where.push(`(a.full_name ilike $${params.length} or a.applicant_code ilike $${params.length} or a.email ilike $${params.length} or a.phone ilike $${params.length})`); }
   const rows = await db.query(`${LIST_SQL} where ${where.join(' and ')} order by a.stage_entered_at asc nulls last, a.id`, params);
   const thresholds = await followUpSettings(db);
-  const all = await summaries(db, rows, thresholds);
+  const news = await recordNewsOf(db, c.get('user').id, 'applicant');
+  const all = (await summaries(db, rows, thresholds)).map((r) => ({ ...r, news: news.get(Number(r.id)) ?? null }) as Row);
   // Active franchisees live in the Franchisees view; "All" is everyone still in the pipeline.
   const counts: Row = { all: all.filter((r) => r.stage !== 'active').length };
   for (const s of STAGES) counts[s] = all.filter((r) => r.stage === s).length;
@@ -380,6 +382,7 @@ redesignRoutes.post('/pipeline/applicants/:applicant/countersign', admin, async 
   if (!row) fail('countersign', 'This agreement is already signed for Franchise Titan.');
   await db.query(`insert into signed_document_views (signed_document_id, user_id) values ($1, $2) on conflict do nothing`, [agreement!.id, user.id]);
   await logEvent(db, a, 'agreement_countersigned', user.id, {}, null);
+  if (Number(a.assigned_sales_user_id) !== Number(user.id)) await noteRecord(db, [a.assigned_sales_user_id], 'applicant', a.id, 'Agreement signed for Franchise Titan');
   await audit(c, db, 'applicant.agreement_countersigned', { type: APPLICANT_MODEL, id: a.id }, null, { signed_document_id: agreement!.id });
   return ok(c, row, 'Signed for Franchise Titan.');
 });
@@ -514,7 +517,8 @@ async function sessionRows(c: Context<AppEnv>, completed: { from: string; to: st
      order by s.starts_at ${completed ? 'desc' : ''}, s.id`, params,
   );
   // News matters while the session is still ahead; the request of an applicant is for its Sales user.
-  const newsOf = (r: Row, status: string) => (['Scheduled', 'Awaiting approval', 'Not approved'].includes(status) && (r.news !== 'request' || roleName(c) === 'sales') ? r.news : null);
+  // A logged attendance is news for Admin, who verifies it.
+  const newsOf = (r: Row, status: string) => (r.news === 'logged' ? (status === 'Waiting for Admin' && roleName(c) === 'admin' ? r.news : null) : ['Scheduled', 'Awaiting approval', 'Not approved'].includes(status) && (r.news !== 'request' || roleName(c) === 'sales') ? r.news : null);
   const out = rows.map((r) => ({ ...r, news: newsOf(r, SESSION_STATUS(r)), live_status: SESSION_STATUS(r), late_log: isLateLog(r), type_label: r.activity_type === 'orientation' ? 'Orientation & Tasting' : 'Crew training' }));
   return completed ? out : out.filter((r) => r.live_status !== 'Verified');
 }

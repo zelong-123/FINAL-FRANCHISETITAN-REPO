@@ -24,6 +24,8 @@ import { SkeletonShape } from '../components/SkeletonView';
 import { SESSIONS } from '../lib/skeletonSamples';
 import { Button, MetricCard, Pager, usePaged, PANEL_STICKY, usePanelInView } from '../components/redesign/ui';
 import { FaBan, FaCalendarDay, FaCalendarCheck, FaClipboardList, FaClock, FaHourglassHalf, FaRightLeft, FaTriangleExclamation } from 'react-icons/fa6';
+import EmptyArt from '../components/EmptyArt';
+import { ClearButton } from '../components/Clearable';
 
 const TYPE_COLOR = ACTIVITY_COLORS;
 /** Status as coloured text, no background. */
@@ -46,7 +48,7 @@ const field = 'min-h-[36px] px-2 rounded-[10px] border border-input-line bg-inpu
 /** Ended, and somebody in it is not logged yet: the blue dot of the assigned Sales user. */
 const toComplete = (s) => s.people.some((p) => ['Needs log', 'Log overdue'].includes(p.live_status));
 /** Set, moved, approved or asked to be changed by somebody else, and not opened yet by this user. */
-const NEWS_LABEL = { new: 'New schedule', moved: 'Schedule moved', approved: 'Schedule approved', change: 'New time to approve', kept: 'New time not approved', rejected: 'Schedule not approved' };
+const NEWS_LABEL = { logged: 'Attendance to verify', new: 'New schedule', moved: 'Schedule moved', approved: 'Schedule approved', change: 'New time to approve', kept: 'New time not approved', rejected: 'Schedule not approved' };
 const hasNews = (s) => s.people.some((p) => p.news);
 /** An applicant in it asked for another schedule, and Sales has not answered yet. */
 const asksToMove = (p) => Boolean(p.request) && p.live_status === 'Scheduled';
@@ -173,8 +175,9 @@ export default function SessionsBoard() {
           </span>
         )}
         {focusApplicant && <span className="inline-flex items-center gap-2 ml-2 text-[12.5px] text-muted">Showing one applicant only<Link to="/activities" onClick={() => setPicked(null)} className="font-semibold text-accent">Show everyone</Link></span>}
-        <label className="ml-auto flex-[0_1_420px] min-w-[240px] flex items-center gap-2 min-h-[38px] px-3 border border-input-line rounded-[10px] bg-input-bg text-muted text-[13px]">Search
+        <label className="filter-box ml-auto flex-[0_1_420px] min-w-[240px] flex items-center gap-2 min-h-[38px] px-3 border border-input-line rounded-[10px] bg-input-bg text-muted text-[13px]">Search
           <input aria-label="Search sessions" placeholder="Applicant, code, handler, place" value={searchText} onChange={(e) => setSearchText(e.target.value)} className="flex-1 min-w-0 border-0 bg-transparent text-text text-[14px] outline-none" />
+          <ClearButton show={searchText} onClear={() => setSearchText('')} what="search" />
         </label>
       </div>
       {(error || done.error) && <Notice type="error">{error || done.error}</Notice>}
@@ -187,7 +190,9 @@ export default function SessionsBoard() {
             <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,1.8fr)_minmax(0,1.5fr)_minmax(0,1.4fr)] gap-x-5 px-5 py-3 border-b border-line text-[11px] font-bold tracking-[.08em] uppercase text-muted">
               <span>Applicants</span><span>Session</span><span>Date</span><span>Status</span>
             </div>
-            {groups.length === 0 ? <div className="p-6 text-[14px] text-muted">{showDone ? 'No completed sessions in this period.' : 'No sessions here.'}</div> : groups.map((g) => (
+            {groups.length === 0 ? (needle || type !== 'all' || queue || focusApplicant
+              ? <EmptyArt art={needle ? 'search' : 'schedule'} title={needle ? 'No *sessions* found' : showDone ? 'No *completed sessions* of this kind' : 'No *sessions* of this kind'} text={needle ? 'Check the spelling, or try a code, handler or place.' : 'Choose All or another filter to see more.'} />
+              : <EmptyArt art="schedule" title={showDone ? 'No *completed sessions*' : 'No *upcoming sessions*'} text={showDone ? 'Nothing was completed in this period. Try another month or day.' : 'Booked orientations, tastings and trainings will show up here.'} />) : groups.map((g) => (
               <div key={g.label}>
                 <div className="px-4 py-2 bg-surface-subtle text-[11.5px] font-extrabold text-text-secondary tracking-[.06em] uppercase border-b border-line">{g.label}</div>
                 {g.items.map((s) => {
