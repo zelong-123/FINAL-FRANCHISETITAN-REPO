@@ -1,19 +1,19 @@
 import React, { useEffect, useState } from 'react';
 import { useLocation } from 'react-router-dom';
-import { FaUserPlus } from 'react-icons/fa6';
+import { FaBan, FaMagnifyingGlass, FaPen, FaRegCircleCheck, FaShieldHalved, FaUserPlus } from 'react-icons/fa6';
 import { api, firstValidationMessage } from '../lib/api';
 import useRemote from '../lib/useRemote';
 import useLiveRefresh from '../lib/useLiveRefresh';
 import useRecordNews from '../lib/useRecordNews';
-import { NewsDot } from '../components/redesign/ui';
+import { NewsDot, Pager } from '../components/redesign/ui';
 import { formatDate, titleCase } from '../lib/format';
 import { useAuth } from '../context/AuthContext';
-import { EmptyState, Field, Modal, Notice, PageHeader } from '../components/ApiUi';
+import { EmptyState, Field, Modal, Notice } from '../components/ApiUi';
 import { SkeletonShape } from '../components/SkeletonView';
 import { PAGE_META, USERS } from '../lib/skeletonSamples';
-import SlidingPagination from '../components/SlidingPagination';
 import { accountBadge, localDateTimeInput } from '../lib/accountStatus';
-import Clearable from '../components/Clearable';
+import { ClearButton } from '../components/Clearable';
+import { FILTER_BOX, FILTER_INPUT } from '../components/inquiries/constants';
 
 const blank = { full_name: '', email: '', phone: '', role: 'marketing', applicant_id: '' };
 
@@ -29,7 +29,7 @@ const CREATE_ROLES = [
 const cleanPhone = (value) => String(value || '').replace(/\D/g, '').slice(0, 11);
 
 const PRIMARY = 'primary-button [-webkit-tap-highlight-color:transparent] min-h-[42px] inline-flex items-center justify-center gap-2 p-[0_16px] border border-transparent rounded-[12px] text-[#fff] [background:linear-gradient(135deg,_var(--accent),_var(--accent-2))] [box-shadow:0_12px_28px_color-mix(in_srgb,_var(--accent)_20%,_transparent)] text-[12px] font-[760] tracking-[.01em] [transition:transform_.18s_ease,_box-shadow_.18s_ease,_filter_.18s_ease] [&:hover:not(:disabled)]:[transform:translateY(-2px)] [&:hover:not(:disabled)]:[box-shadow:0_17px_34px_color-mix(in_srgb,_var(--accent)_27%,_transparent)] [&:hover:not(:disabled)]:[filter:saturate(1.08)] later:[&:active:not(:disabled)]:[transform:translateY(0)]';
-const DANGER = 'min-h-[42px] inline-flex items-center justify-center gap-2 p-[0_16px] border border-transparent rounded-[12px] text-[#fff] [background:linear-gradient(135deg,_#ef596b,_#c9374a)] text-[12px] font-[760] disabled:opacity-60';
+const DANGER = 'min-h-[42px] inline-flex items-center justify-center gap-2 p-[0_16px] border border-transparent! rounded-[12px] text-[#fff]! bg-[#c9374a]! hover:bg-[#b52f41]! text-[12px] font-[760] disabled:opacity-60';
 const FORM_GRID = 'form-grid grid grid-cols-[repeat(2,_minmax(0,_1fr))] gap-[14px] max-[681px]:later:grid-cols-[1fr]';
 
 // Same rules as the API (services/credentials.ts).
@@ -51,6 +51,20 @@ const clock = (value) => {
   if (Number.isNaN(date.getTime())) return '—';
   return new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' }).format(date);
 };
+
+const initials = (name) => String(name || '').trim().split(/\s+/).filter(Boolean).map((word) => word[0]).filter((_, i, all) => i === 0 || i === all.length - 1).join('').toUpperCase() || '?';
+
+const TABS = [['staff', 'Staff / Admin'], ['branch', 'Active Franchisees']];
+const PILL = 'inline-flex items-center gap-[6px] min-h-[24px] px-[11px] rounded-full border text-[12px] font-semibold whitespace-nowrap';
+const PILL_TONE = {
+  active: 'border-[#2b6d97] bg-[#143a56] text-[#d3ecfb] light:border-[#a5d0ea] light:bg-[#e3f2fb] light:text-[#10527a]',
+  inactive: 'border-[#a32c39] bg-[#6d101b] text-[#ffdfe2] light:border-[#efb4ba] light:bg-[#fdeaec] light:text-[#a11d2b]',
+  suspended: 'border-[#a32c39] bg-[#6d101b] text-[#ffdfe2] light:border-[#efb4ba] light:bg-[#fdeaec] light:text-[#a11d2b]',
+};
+const ROW_BUTTON = 'ui-focus inline-flex items-center justify-center gap-[7px] min-h-[32px] px-[12px] rounded-[8px] border text-[12.5px] font-semibold whitespace-nowrap cursor-pointer transition-colors duration-150 disabled:opacity-50 disabled:cursor-default';
+const ROW_PLAIN = `${ROW_BUTTON} border-line bg-surface-strong text-text hover:border-line-strong`;
+const ROW_QUIET = `${ROW_BUTTON} border-line bg-surface-strong text-muted hover:border-line-strong hover:text-text`;
+const ROW_ACCENT = `${ROW_BUTTON} border-[#433f94] bg-[#2b2768] text-[#e4e2ff] hover:bg-[#363181] light:border-[#c3c0f5] light:bg-[#eceafe] light:text-[#3f37b8] light:hover:bg-[#dfdcfd]`;
 
 export default function Users() {
   const location = useLocation();
@@ -75,6 +89,9 @@ export default function Users() {
   const [archiveError, setArchiveError] = useState('');
   const [busy, setBusy] = useState(false);
   const [cancelTarget, setCancelTarget] = useState(null);
+  const [editing, setEditing] = useState(null); // { user, full_name, email, phone, role }
+  const [editError, setEditError] = useState('');
+  const [offTarget, setOffTarget] = useState(null); // the account to deactivate
   const remote = useRemote(async () => api.get('/users', {
     page,
     per_page: 8,
@@ -266,125 +283,160 @@ export default function Users() {
     }
   };
 
-  const onUpdate = (user, action) => {
-    if (action === 'archive') openArchive(user);
-    else if (action === 'resend') void resend(user);
-    else if (action === 'reset') void resend(user, 'send-password-reset');
-    else if (action === 'cancel') { setActionError(''); setSuccess(''); setCancelTarget(user); }
+  const roleOf = (user) => user.role?.name || user.role;
+  const openEdit = (user) => {
+    setActionError('');
+    setSuccess('');
+    setEditError('');
+    setEditing({ user, full_name: user.full_name || '', email: user.email || '', phone: user.phone || '', role: roleOf(user) });
   };
 
-  return (
-    <div className="page-container w-full m-[0_auto] p-[clamp(10px,_1.2vw,_16px)] max-[861px]:later:p-[22px_17px_30px] [--sr-accent:var(--accent,_#2f7de1)] [--sr-accent-soft:rgba(47,_125,_225,_0.18)] [--sr-text:var(--text,_#f4f4f5)] [--sr-muted:var(--text-muted,_#a1a1aa)] [--sr-border:var(--border,_#2e2e33)] [--sr-border-strong:var(--border-strong,_#3f3f46)] [--sr-surface-hover:var(--surface-hover,_rgba(255,_255,_255,_0.04))] [--sr-danger:var(--danger-text,_#f87171)] [--sr-success:var(--success-text,_#4ade80)] [--sr-todo:#3a3a40] users-page [&.page-container]:flex! [&.page-container]:flex-col! [&.page-container]:justify-start! [&.page-container]:gap-3! [&.page-container]:pt-[14px]! later:[&>:empty]:hidden! [&_.unified-toolbar-container]:m-0 [&_.data-panel]:m-0 [&_.table-wrap_table]:text-[12px] [&_.table-wrap_table_tbody_td]:text-[12px] [&_.table-wrap_table_tbody_td]:leading-[1.5] [&_.table-wrap_table_tbody_td]:pt-3 [&_.table-wrap_table_tbody_td]:pb-3 [&_.table-wrap_table_tbody_td_strong]:text-[15px] [&_.table-wrap_table_tbody_td_small]:text-[11px]">
-      <PageHeader title="User management" subtitle="Accounts and role-based access" />
-      <Notice type="success">{success}</Notice>
-      <Notice type="error">{actionError || remote.error}</Notice>
+  const saveEdit = async (event) => {
+    event.preventDefault();
+    const { user } = editing;
+    const next = { full_name: editing.full_name.trim(), email: editing.email.trim(), phone: editing.phone, role: editing.role };
+    const problem = nameProblem(next.full_name)
+      || (!EMAIL_PATTERN.test(next.email) ? 'Enter a valid email address.' : '')
+      || (next.phone !== (user.phone || '') && !/^[0-9]{11}$/.test(next.phone) ? 'Phone / Contact must be exactly 11 digits.' : '');
+    if (problem) { setEditError(problem); return; }
+    // Only what was changed is sent.
+    const before = { full_name: user.full_name || '', email: user.email || '', phone: user.phone || '', role: roleOf(user) };
+    const changes = Object.fromEntries(Object.entries(next).filter(([key, value]) => value !== before[key]));
+    if (!Object.keys(changes).length) { setEditing(null); return; }
+    setBusy(true);
+    setEditError('');
+    try {
+      await api.put(`/users/${user.id}`, changes);
+      setEditing(null);
+      setSuccess(`${next.full_name} was updated.`);
+      await remote.reload();
+    } catch (error) {
+      setEditError(firstValidationMessage(error));
+    } finally {
+      setBusy(false);
+    }
+  };
 
-      <div className="unified-toolbar-container flex items-center flex-nowrap gap-[10px] w-full [box-sizing:border-box] m-0 p-[10px_14px] border border-[#252b3b] rounded-[14px] [background:#101421] max-[721px]:later:flex-wrap max-[721px]:later:gap-2 max-[721px]:later:p-[8px_10px] max-[721px]:later:rounded-[12px] [.activities-page_&]:m-0">
-        <div className="flex items-center flex-[0_1_auto] min-w-0 gap-[2px] p-1 overflow-x-auto border border-[#1f2638] rounded-[10px] [background:#0b0f19] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [&>button]:flex-[0_0_auto] [&>button]:inline-flex [&>button]:items-center [&>button]:justify-center [&>button]:gap-[7px] [&>button]:min-h-[34px] [&>button]:p-[7px_15px] later-2:[&>button]:border later-2:[&>button]:border-transparent later-2:[&>button]:rounded-[8px] [&>button]:[background:transparent] [&>button]:text-[#8a94a6] [&>button]:[font-family:inherit] [&>button]:[font-style:inherit] later-2:[&>button]:text-[13px] later-2:[&>button]:font-[600] later:[&>button]:leading-[1.2] [&>button]:whitespace-nowrap later:[&>button]:cursor-pointer [&>button]:[transition:background_.15s_ease,_color_.15s_ease,_border-color_.15s_ease] [&>button:hover:not(.active):not([aria-selected='true'])]:text-[#d7ddf5] [&>button:hover:not(.active):not([aria-selected='true'])]:[background:rgba(255,_255,_255,_.04)] [&>button:hover:not(.active):not([aria-selected='true'])]:border-transparent [&>button.active]:[background:#252e42] [&>button.active]:text-[#fff] [&>button.active]:font-[600] [&>button.active]:border-transparent [&>button.active]:[box-shadow:none] later:[&>button[aria-selected='true']]:[background:#252e42] [&>button[aria-selected='true']]:text-[#fff] [&>button[aria-selected='true']]:font-[600] [&>button[aria-selected='true']]:border-transparent [&>button[aria-selected='true']]:[box-shadow:none] later:[&>button:focus-visible]:[outline:2px_solid_#8175ff] later:[&>button:focus-visible]:[outline-offset:2px] [&>button_svg]:flex-[0_0_auto] [&>button_svg]:text-[12px] max-[721px]:later:flex-[1_1_100%]" role="tablist" aria-label="User account types">
-          <button type="button" role="tab" aria-selected={tab === 'staff'} className={tab === 'staff' ? 'active' : ''} onClick={() => { setTab('staff'); setPage(1); }}>Staff / Admin{tabDot('staff')}</button>
-          <button type="button" role="tab" aria-selected={tab === 'branch'} className={tab === 'branch' ? 'active' : ''} onClick={() => { setTab('branch'); setPage(1); }}>Active Franchisees{tabDot('branch')}</button>
+  /** Deactivate: signed out and blocked until activated again. Nothing is deleted. */
+  const setAccess = async (user, active) => {
+    setActionError('');
+    setSuccess('');
+    setBusy(true);
+    try {
+      if (active) await api.put(`/users/${user.id}`, { account_status: 'active' });
+      else await api.delete(`/users/${user.id}`);
+      setSuccess(active ? `${user.full_name} was activated and can sign in again.` : `${user.full_name} was deactivated and can no longer sign in.`);
+      await remote.reload();
+    } catch (error) {
+      setActionError(firstValidationMessage(error));
+    } finally {
+      setOffTarget(null);
+      setBusy(false);
+    }
+  };
+
+  const meta = waiting ? remote.data?.meta ?? PAGE_META : remote.data?.meta;
+  const paged = { page: meta?.current_page ?? 1, pages: meta?.last_page ?? 1, total: meta?.total ?? 0, perPage: meta?.per_page ?? 8, setPage };
+  const cols = tab === 'branch'
+    ? 'grid-cols-[minmax(230px,2.4fr)_minmax(110px,1fr)_minmax(120px,1fr)_minmax(150px,1.4fr)_minmax(200px,1.6fr)]'
+    : 'grid-cols-[minmax(230px,2.4fr)_minmax(100px,1fr)_minmax(80px,.7fr)_minmax(80px,.7fr)_minmax(150px,1.4fr)_minmax(200px,1.6fr)]';
+
+  return (
+    <div className="page-container w-full max-w-[1680px] mx-auto box-border px-[14px] min-[861px]:pl-[34px] min-[861px]:pr-[20px] pt-[18px] pb-[24px] flex flex-col gap-[18px]">
+      <div className="flex flex-col gap-[6px]">
+        <h1 className="m-0 text-[26px] leading-tight font-extrabold text-text uppercase tracking-[.02em]">User management</h1>
+        <div role="tablist" aria-label="User account types" className="flex flex-wrap items-center gap-1 border-b border-line">
+          {TABS.map(([key, label]) => (
+            <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => { setTab(key); setPage(1); }}
+              className={`ui-focus px-[14px] py-[10px] -mb-px bg-transparent border-0 border-b-2 border-solid text-[14px] font-semibold cursor-pointer ${tab === key ? 'border-[#6366f1] text-text' : 'border-transparent text-muted hover:text-text'}`}>
+              {label}{tabDot(key)}
+            </button>
+          ))}
         </div>
-        <div className="flex-[1_1_160px] min-w-[120px] flex [&_input]:flex-[1_1_auto] [&_input]:w-full [&_input]:min-w-0 [&_input]:h-[44px] [&_input]:[box-sizing:border-box] [&_input]:p-[0_14px] [&_input]:border [&_input]:border-input-line [&_input]:rounded-[10px] [&_input]:[outline:none] [&_input]:text-text [&_input]:[background:var(--input-bg)] [&_input]:text-[13px] [&_input]:[transition:border-color_.18s_ease,_box-shadow_.18s_ease,_background_.18s_ease] [&_input::placeholder]:text-placeholder [&_input:hover]:border-line-strong later:[&_input:focus]:border-accent [&_input:focus]:[box-shadow:0_0_0_4px_color-mix(in_srgb,_var(--accent)_11%,_transparent)] [&_input:focus]:[background:var(--input-focus-bg)] max-[721px]:later:flex-[1_1_100%] max-[721px]:later:[&_input]:h-[42px]">
-          <Clearable on={search} onClear={() => { setPage(1); setSearch(''); }} what="search" className="flex flex-1 min-w-0">
-            <input value={search} onChange={(e) => { setPage(1); setSearch(e.target.value); }} placeholder="Search by name, email or User ID" aria-label="Search users" />
-          </Clearable>
-        </div>
-        {tab === 'staff' && (
-          <div className="flex-[0_0_180px] flex [&_select]:w-full [&_select]:h-[44px] [&_select]:[box-sizing:border-box] [&_select]:p-[0_12px] [&_select]:border [&_select]:border-input-line [&_select]:rounded-[10px] [&_select]:[outline:none] [&_select]:text-text [&_select]:[background:var(--input-bg)] [&_select]:text-[13px] [&_select]:[transition:border-color_.18s_ease,_box-shadow_.18s_ease,_background_.18s_ease] [&_select:hover]:border-line-strong later:[&_select:focus]:border-accent [&_select:focus]:[box-shadow:0_0_0_4px_color-mix(in_srgb,_var(--accent)_11%,_transparent)] [&_select:focus]:[background:var(--input-focus-bg)] max-[721px]:later:flex-[1_1_100%] max-[721px]:later:[&_select]:h-[42px]">
-            <Clearable on={roleFilter} onClear={() => { setPage(1); setRoleFilter(''); }} what="role" className="flex w-full">
-              <select value={roleFilter} onChange={(e) => { setPage(1); setRoleFilter(e.target.value); }} aria-label="Filter by role">
-                <option value="">All roles</option>
-                {['admin', 'marketing', 'sales', 'logistics'].map((item) => <option key={item} value={item}>{titleCase(item)}</option>)}
-              </select>
-            </Clearable>
-          </div>
-        )}
-        <button
-          type="button"
-          className={`${PRIMARY} [.unified-toolbar-container_&]:flex-[0_0_auto] [.unified-toolbar-container_&]:h-[44px] [.unified-toolbar-container_&]:min-h-[44px] [.unified-toolbar-container_&]:p-[0_18px] [.unified-toolbar-container_&]:rounded-[10px] [.unified-toolbar-container_&]:text-[13px] [.unified-toolbar-container_&]:font-[700] max-[721px]:later:[.unified-toolbar-container_&]:flex-[1_1_100%]`}
-          onClick={openCreate}
-        >
-          <FaUserPlus aria-hidden="true" /> New user
-        </button>
       </div>
 
-      <section className="data-panel overflow-hidden mb-[18px] border border-line rounded-[10px] [background:color-mix(in_srgb,_var(--panel)_96%,_transparent)] [box-shadow:var(--shadow-sm)] [transition:border-color_.2s_ease,_box-shadow_.2s_ease] hover:border-line-strong hover:[box-shadow:var(--shadow-md)]">
+      {success && <Notice type="success">{success}</Notice>}
+      {(actionError || remote.error) && <Notice type="error">{actionError || remote.error}</Notice>}
+
+      <div className="flex flex-wrap gap-2">
+        <label className={`flex-[1_1_260px] ${FILTER_BOX}`}><FaMagnifyingGlass aria-hidden="true" />
+          <input value={search} onChange={(e) => { setPage(1); setSearch(e.target.value); }} placeholder="Search by name, email or User ID" aria-label="Search users" className="flex-1 min-w-0 border-0 bg-transparent text-text text-[14px] outline-none placeholder:text-placeholder" />
+          <ClearButton show={search} onClear={() => { setPage(1); setSearch(''); }} what="search" />
+        </label>
+        {tab === 'staff' && (
+          <label className={FILTER_BOX}>Role
+            <select value={roleFilter} onChange={(e) => { setPage(1); setRoleFilter(e.target.value); }} aria-label="Filter by role" className={FILTER_INPUT}>
+              <option value="">All roles</option>
+              {['admin', 'marketing', 'sales', 'logistics'].map((item) => <option key={item} value={item}>{titleCase(item)}</option>)}
+            </select>
+            <ClearButton show={roleFilter} onClear={() => { setPage(1); setRoleFilter(''); }} what="role" />
+          </label>
+        )}
+        <button type="button" className="ui-btn ui-btn-primary" onClick={openCreate}><FaUserPlus aria-hidden="true" /> New user</button>
+      </div>
+
+      <section className="border border-line rounded-[10px] bg-panel overflow-hidden">
         <SkeletonShape when={waiting} label="Loading users">
         {!visibleUsers.length ? (
           (tab === 'branch' && !search.trim()
             ? <EmptyState art="people" label="No *franchisee accounts* yet" detail="Create one for an approved applicant. Archived accounts are in Admin settings." />
             : <EmptyState art={search.trim() ? 'search' : 'people'} label={search.trim() ? 'No *users* found' : 'No *users* with this role'} detail={search.trim() ? 'Check the spelling. Archived users are in Admin settings.' : 'Choose another role. Archived users are in Admin settings.'} />)
         ) : (
-          <div className="table-wrap overflow-x-auto">
-            <table>
-              <thead>
-                <tr>
-                  <th>User</th>
-                  <th>Role</th>
-                  {tab === 'branch' ? <th>Created</th> : <><th>Time in</th><th>Time out</th></>}
-                  <th>Status</th>
-                  <th>Update</th>
-                </tr>
-              </thead>
-              <tbody>
-                {visibleUsers.map((user) => {
-                  const presence = user.presence || {};
-                  const isSelf = String(user.id) === String(currentUser?.id);
-                  const badge = accountBadge(user, presence);
-                  const pending = ['invited', 'expired', 'declined'].includes(user.invite_state);
-                  return (
-                    <tr key={user.id} onClick={() => see(user)} className={newsOf(user) ? 'cursor-pointer' : undefined}>
-                      <td><strong><NewsDot news={newsOf(user)} />{user.full_name}</strong><small>{user.email}</small>{user.user_code && <small>{user.user_code}</small>}</td>
-                      <td>{titleCase(user.role?.name || user.role)}{isSelf && <small>your account</small>}</td>
-                      {tab === 'branch' ? <td>{formatDate(user.created_at)}</td> : (
-                        <>
-                          <td>{clock(presence.time_in)}</td>
-                          <td>{clock(presence.time_out)}</td>
-                        </>
-                      )}
-                      <td>
-                        <span
-                          className={`status-pill min-h-[24px] inline-flex items-center gap-[6px] p-[4px_9px] border border-line rounded-[999px] text-text-secondary [background:var(--surface-subtle)] text-[8px] font-[720] capitalize whitespace-nowrap status-${badge.key}`}
-                          style={badge.style}
-                        >
-                          <span className="w-[6px] h-[6px] rounded-[50%] [background:currentColor] [box-shadow:0_0_0_3px_color-mix(in_srgb,_currentColor_11%,_transparent)]" aria-hidden="true" />
-                          {badge.label}
-                        </span>
-                        {badge.detail && <small>{badge.detail}</small>}
-                      </td>
-                      <td>
-                        {isSelf ? (
-                          <span className="muted-note text-muted text-[8px] leading-[1.6]">Your account</span>
-                        ) : (
-                          <select
-                            className="border border-input-line rounded-[11px] later:[outline:none] text-text [background:var(--input-bg)] [transition:border-color_.18s_ease,_box-shadow_.18s_ease,_background_.18s_ease] hover:border-line-strong later:focus:border-accent focus:[box-shadow:0_0_0_4px_color-mix(in_srgb,_var(--accent)_11%,_transparent)] focus:[background:var(--input-focus-bg)] w-[min(180px,_100%)] later:min-h-[34px] later:p-[6px_8px] text-[8px]"
-                            value=""
-                            aria-label={`Update ${user.full_name}`}
-                            onChange={(e) => onUpdate(user, e.target.value)}
-                          >
-                            <option value="">Update</option>
-                            {pending ? (
-                              <>
-                                <option value="resend">Resend invite</option>
-                                <option value="cancel">Cancel invite</option>
-                              </>
-                            ) : (
-                              <>
-                                {user.account_status === 'active' && <option value="reset">Send password reset</option>}
-                                <option value="archive">Archive (suspend)</option>
-                              </>
-                            )}
-                          </select>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+          <div role="table" aria-label={tab === 'branch' ? 'Franchisee accounts' : 'Staff accounts'} className="overflow-x-auto">
+            <div role="row" className={`grid ${cols} gap-x-5 items-center min-w-[880px] px-5 min-h-[46px] border-b border-line bg-panel-2 text-[11.5px] font-bold uppercase tracking-[.06em] text-muted`}>
+              {['User', 'Role', ...(tab === 'branch' ? ['Created'] : ['Time in', 'Time out']), 'Status'].map((head) => <span key={head} role="columnheader">{head}</span>)}
+              <span role="columnheader" className="text-right">Actions</span>
+            </div>
+            {visibleUsers.map((user) => {
+              const presence = user.presence || {};
+              const isSelf = String(user.id) === String(currentUser?.id);
+              const badge = accountBadge(user, presence);
+              const pending = ['invited', 'expired', 'declined'].includes(user.invite_state);
+              const role = roleOf(user);
+              return (
+                <div role="row" key={user.id} onClick={() => see(user)} className={`grid ${cols} gap-x-5 items-center min-w-[880px] px-5 py-[13px] border-b border-line text-[13.5px] text-text ${newsOf(user) ? 'cursor-pointer hover:bg-hover' : ''}`}>
+                  <span role="cell" className="flex items-center gap-[13px] min-w-0">
+                    <span aria-hidden="true" className={`flex-none grid place-items-center w-[38px] h-[38px] rounded-full border text-[12.5px] font-bold ${isSelf ? 'border-[#6366f1] bg-[#4f46e5] text-white' : badge.key === 'active' ? 'border-[#433f94] bg-[#2b2768] text-[#e4e2ff] light:border-[#c3c0f5] light:bg-[#eceafe] light:text-[#3f37b8]' : 'border-line-strong bg-surface-strong text-text-secondary'}`}>{initials(user.full_name)}</span>
+                    <span className="flex flex-col gap-[2px] min-w-0">
+                      <span className="flex items-center min-w-0 text-[15px] font-bold"><NewsDot news={newsOf(user)} /><span className="truncate">{user.full_name}</span></span>
+                      <span className="text-[12.5px] text-muted truncate">{user.email}</span>
+                      {user.user_code && <span className="font-mono text-[11.5px] text-text-secondary">{user.user_code}</span>}
+                    </span>
+                  </span>
+                  <span role="cell"><span className={`${PILL} ${role === 'admin' ? 'border-[#433f94] bg-[#2b2768] text-[#e4e2ff] light:border-[#c3c0f5] light:bg-[#eceafe] light:text-[#3f37b8]' : 'border-line-strong bg-input-bg text-text'}`}>{titleCase(role)}</span></span>
+                  {tab === 'branch' ? <span role="cell">{formatDate(user.created_at)}</span> : (
+                    <>
+                      <span role="cell" className="tabular-nums">{clock(presence.time_in)}</span>
+                      <span role="cell" className="tabular-nums">{clock(presence.time_out)}</span>
+                    </>
+                  )}
+                  <span role="cell" className="flex flex-col items-start gap-[4px] min-w-0">
+                    <span className={`${PILL} ${PILL_TONE[badge.key] ?? ''}`} style={badge.style}><span aria-hidden="true" className={`w-[7px] h-[7px] rounded-full ${badge.key === 'active' ? 'bg-[#38bdf8]' : 'bg-current'}`} />{badge.label}</span>
+                    {badge.detail && <span className="text-[11.5px] text-muted">{badge.detail}</span>}
+                  </span>
+                  <span role="cell" className="flex justify-end gap-2">
+                    {isSelf ? (
+                      <span className={`${PILL} min-h-[28px] border-line-strong bg-input-bg text-text-secondary`}><FaShieldHalved aria-hidden="true" className="text-[11px]" />Your account</span>
+                    ) : pending ? (
+                      <>
+                        <button type="button" className={ROW_PLAIN} aria-label={`Resend the invite to ${user.full_name}`} onClick={() => void resend(user)}>Resend invite</button>
+                        <button type="button" className={ROW_QUIET} aria-label={`Cancel the invite of ${user.full_name}`} onClick={() => { setActionError(''); setSuccess(''); setCancelTarget(user); }}>Cancel</button>
+                      </>
+                    ) : (
+                      <>
+                        <button type="button" className={ROW_PLAIN} aria-label={`Edit ${user.full_name}`} onClick={() => openEdit(user)}><FaPen aria-hidden="true" className="text-[11px]" />Edit</button>
+                        {user.account_status === 'active'
+                          ? <button type="button" className={ROW_QUIET} aria-label={`Deactivate ${user.full_name}`} onClick={() => { setActionError(''); setSuccess(''); setOffTarget(user); }}><FaBan aria-hidden="true" className="text-[12px]" />Deactivate</button>
+                          : <button type="button" className={ROW_ACCENT} disabled={busy} aria-label={`Activate ${user.full_name}`} onClick={() => void setAccess(user, true)}><FaRegCircleCheck aria-hidden="true" className="text-[13px]" />Activate</button>}
+                      </>
+                    )}
+                  </span>
+                </div>
+              );
+            })}
           </div>
         )}
-        <SlidingPagination meta={waiting ? remote.data?.meta ?? PAGE_META : remote.data?.meta} onPage={setPage} marks={waiting ? [] : remote.data?.meta?.news_pages} />
+        <div className="-mt-px"><Pager paged={paged} label="users" marks={waiting ? [] : remote.data?.meta?.news_pages ?? []} /></div>
         </SkeletonShape>
       </section>
 
@@ -447,6 +499,61 @@ export default function Users() {
               {isFranchisee ? ' An Approved applicant becomes Active Franchisee when they accept.' : ''}
             </p>
           </form>
+        </Modal>
+      )}
+
+      {editing && (
+        <Modal
+          title={`Edit ${editing.user.full_name}`}
+          onClose={() => setEditing(null)}
+          footer={(
+            <>
+              <button type="button" onClick={() => setEditing(null)}>{roleOf(editing.user) === 'franchisee' ? 'Close' : 'Cancel'}</button>
+              {roleOf(editing.user) !== 'franchisee' && <button className={PRIMARY} form="edit-user-form" disabled={busy}>{busy ? 'Saving…' : 'Save changes'}</button>}
+            </>
+          )}
+        >
+          <Notice type="error">{editError}</Notice>
+          {roleOf(editing.user) === 'franchisee' ? (
+            <p className="m-0 text-[14px] leading-[1.6]">The name, email and phone of a branch account come from its applicant record. Change them there.</p>
+          ) : (
+            <form id="edit-user-form" className={FORM_GRID} onSubmit={saveEdit}>
+              <Field label="Full name" required>
+                <input required value={editing.full_name} maxLength={255} autoComplete="off" onChange={(e) => setEditing({ ...editing, full_name: e.target.value })} />
+              </Field>
+              <Field label="Role" required hint={roleOf(editing.user) === 'admin' ? 'The Admin role cannot be changed.' : undefined}>
+                <select value={editing.role} disabled={roleOf(editing.user) === 'admin'} onChange={(e) => setEditing({ ...editing, role: e.target.value })} aria-label="Role">
+                  {(roleOf(editing.user) === 'admin' ? ['admin'] : ['marketing', 'sales', 'logistics']).map((role) => <option key={role} value={role}>{titleCase(role)}</option>)}
+                </select>
+              </Field>
+              <Field label="Email (their username)" required>
+                <input required type="email" maxLength={255} value={editing.email} onChange={(e) => setEditing({ ...editing, email: e.target.value })} />
+              </Field>
+              <Field label="Phone / Contact" hint="Exactly 11 digits, e.g. 09123456789.">
+                <input inputMode="numeric" maxLength={11} value={editing.phone} onChange={(e) => setEditing({ ...editing, phone: cleanPhone(e.target.value) })} />
+              </Field>
+            </form>
+          )}
+          <div className="flex flex-wrap items-center gap-2 mt-[18px] pt-[16px] border-t border-line">
+            {editing.user.account_status === 'active' && <button type="button" className={ROW_PLAIN} onClick={() => { const { user } = editing; setEditing(null); void resend(user, 'send-password-reset'); }}>Send password reset</button>}
+            <button type="button" className={ROW_PLAIN} onClick={() => { const { user } = editing; setEditing(null); openArchive(user); }}>Archive (suspend)</button>
+          </div>
+        </Modal>
+      )}
+
+      {offTarget && (
+        <Modal
+          title={`Deactivate ${offTarget.full_name}?`}
+          size="small"
+          onClose={() => setOffTarget(null)}
+          footer={(
+            <>
+              <button type="button" onClick={() => setOffTarget(null)}>Cancel</button>
+              <button type="button" className={DANGER} disabled={busy} onClick={() => void setAccess(offTarget, false)}>{busy ? 'Deactivating…' : 'Deactivate'}</button>
+            </>
+          )}
+        >
+          <p className="m-0 text-[14px] leading-[1.6]">They are signed out now and cannot sign in until an Admin activates the account again. Their records stay.</p>
         </Modal>
       )}
 

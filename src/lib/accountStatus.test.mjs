@@ -10,9 +10,9 @@ test('status badges: invitation states, suspension window, online/offline', () =
   const suspended = accountBadge({ account_status: 'suspended', suspended_from: '2026-11-17T01:00:00Z', suspended_until: null });
   assert.equal(suspended.label, 'Suspended');
   assert.match(suspended.detail, /until restored$/);
-  assert.equal(accountBadge({ account_status: 'active' }, { is_online: true }).label, 'Active');
-  assert.equal(accountBadge({ account_status: 'active' }, {}).label, 'InActive');
-  assert.equal(accountBadge({ account_status: 'inactive' }).label, 'Deactivated');
+  assert.equal(accountBadge({ account_status: 'active' }, { is_online: true }).detail, 'Online now');
+  assert.equal(accountBadge({ account_status: 'active' }, {}).label, 'Active');
+  assert.equal(accountBadge({ account_status: 'inactive' }).label, 'Inactive');
   assert.match(localDateTimeInput(new Date()), /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/);
 });
 

@@ -8,9 +8,13 @@ const STYLES = {
 
 const when = (value) => new Date(value).toLocaleString(undefined, { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
 
+/** The year only when it is not this year. */
+const seenAt = (value) => new Date(value).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', ...(new Date(value).getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }) });
+
 /**
  * { key, label, detail, style }: an invitation nobody accepted shows Invited / Expired / Declined;
- * a suspension shows its window; otherwise online (Active) or offline (InActive).
+ * a suspension shows its window; otherwise the account itself: Active (may sign in, with its last activity) or
+ * Inactive (deactivated by an Admin).
  */
 export function accountBadge(user, presence = {}) {
   const state = user.invite_state;
@@ -20,9 +24,9 @@ export function accountBadge(user, presence = {}) {
   if (user.account_status === 'suspended') {
     return { key: 'suspended', label: 'Suspended', detail: `${user.suspended_from ? when(user.suspended_from) : 'Now'} – ${user.suspended_until ? when(user.suspended_until) : 'until restored'}`, style: undefined };
   }
-  if (user.account_status === 'inactive') return { key: 'inactive', label: 'Deactivated', detail: null, style: undefined };
-  if (presence.is_online) return { key: 'active', label: 'Active', detail: null, style: undefined };
-  return { key: 'inactive', label: 'InActive', detail: presence.last_active ? `Last active ${when(presence.last_active)}` : null, style: undefined };
+  if (user.account_status === 'inactive') return { key: 'inactive', label: 'Inactive', detail: null, style: undefined };
+  const seen = presence.is_online ? 'Online now' : presence.last_active ? `Last active ${seenAt(presence.last_active)}` : null;
+  return { key: 'active', label: 'Active', detail: seen, style: undefined };
 }
 
 /** "YYYY-MM-DDTHH:MM" in the browser's own time, for <input type="datetime-local">. */
