@@ -22,6 +22,7 @@ import BranchReceiptModal from './BranchReceiptModal';
 import { ReasonModal } from '../supply/SupplyModals';
 import { Callout, Chip, UrgencyText } from '../supply/supplyUi';
 import { BTN_GHOST, BTN_SMALL, qty } from '../supply/supplyStyles';
+import EmptyArt from '../EmptyArt';
 
 const NO_PICK = { product_id: '', quantity: '' };
 const STATUS_FILTERS = [['', 'All requests'], ['open', 'Open'], ['returned', 'Returned'], ['draft', 'Drafts'], ['in_transit', 'On the way'], ['done', 'Received'], ['closed', 'Cancelled or rejected']];
@@ -392,7 +393,7 @@ export default function BranchSupplyPanel({ branchQuery = {}, location = null, p
             {editing?.status === 'returned' && <Callout><b>Admin returned it:</b> {editing.returned_reason}</Callout>}
             <SkeletonShape when={loadingProducts} label="Loading warehouse items">
             {!loadingProducts && products.length === 0 ? (
-              <EmptyState label="No warehouse items are available for this brand yet." detail="Admin adds warehouse products per brand." />
+              <EmptyState art="products" label="No *warehouse items* yet" detail="Admin has not added items for this brand." />
             ) : (
               <div className="grid gap-[16px] mt-[2px]">
                 <form onSubmit={addToList} className="grid grid-cols-[minmax(0,_1.9fr)_minmax(0,_1fr)_auto] items-end gap-[10px] max-[700px]:grid-cols-1">
@@ -432,7 +433,7 @@ export default function BranchSupplyPanel({ branchQuery = {}, location = null, p
                     {lines.length > 0 && <span className="text-muted text-[12.5px]">· {lines.length}</span>}
                   </div>
                   {lines.length === 0 ? (
-                    <p className="m-0 p-[20px_14px] border border-input-line rounded-[11px] text-muted [background:var(--input-bg)] text-[13px] text-center">No items yet. Choose an item and a quantity, then Add to list.</p>
+                    <EmptyArt small art="supply" className="border border-input-line rounded-[11px] [background:var(--input-bg)]" title="Your list is *empty*" text="Choose an item and a quantity, then Add to list." />
                   ) : (
                     <ul className="m-0 p-0 [list-style:none] grid gap-[8px]">
                       {lines.map((line) => {
@@ -555,10 +556,7 @@ export default function BranchSupplyPanel({ branchQuery = {}, location = null, p
           {!preview && <SupplyUpdates updates={updates} requests={waiting ? [] : requests} onShow={showRequest} />}
           <SkeletonShape when={waiting} label="Loading requests">
           {requests.length === 0 ? (
-            <div className="py-[48px] flex flex-col items-center justify-center gap-[6px] text-center text-[#98a2b8]">
-              <p className="m-0 text-[15px] font-[500]">{filter ? 'No requests in this view.' : 'No requests yet.'}</p>
-              <p className="m-0 text-[13px]">{filter ? 'Choose another view.' : 'Submitted requests will appear here.'}</p>
-            </div>
+            <EmptyArt art={filter ? 'search' : 'supply'} title={filter ? 'No *requests* in this view' : 'No *requests* yet'} text={filter ? 'Choose another view to see the rest.' : 'Requests you submit will be listed here.'} />
           ) : (
             <div className="grid gap-[18px] pb-[4px]">
               {requests.map((request) => (

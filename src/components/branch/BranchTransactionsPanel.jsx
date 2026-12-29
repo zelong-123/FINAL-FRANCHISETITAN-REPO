@@ -100,7 +100,9 @@ export default function BranchTransactionsPanel({ branchQuery = {} }) {
         <div className="flex-1 min-w-0 flex flex-col p-[16px_20px_20px] max-[761px]:later:p-[14px_16px_16px]">
           <SkeletonShape when={waiting} label="Loading transactions">
           {visible.length === 0 ? (
-            <EmptyState label={rangeActive ? 'No transactions in this date range.' : 'No transactions yet.'} detail={rangeActive ? 'Adjust the dates or clear the range.' : 'Record production and it appears here.'} />
+            (rangeActive
+              ? <EmptyState art="search" label="No *transactions* found" detail="Nothing was recorded between these dates." />
+              : <EmptyState art="search" label="No *transactions* yet" detail="Production you record will be listed here." />)
           ) : (
             <>
               <div className="table-wrap overflow-x-auto [.data-panel_&_table_tbody_tr[data-applicant-id]_td]:[vertical-align:middle]! later:[.data-panel_&_table_tbody_tr[data-applicant-id]_td]:pt-[14px]! later:[.data-panel_&_table_tbody_tr[data-applicant-id]_td]:pb-[14px]! later-2:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(3)]:text-[0.875rem]! later-2:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(3)]:font-[400]! [.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(3)]:leading-[1.35]! later-2:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(3)_small]:text-[0.8125rem]! [.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(3)_small]:font-[500]! later:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(3)_small]:mt-[3px]! later-2:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(4)]:text-[0.875rem]! later-2:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(4)]:font-[400]! later-3:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(5)]:text-[0.8125rem]! later-3:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(5)]:font-[450]! max-[721px]:later:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(1)_strong]:text-[1rem]! max-[721px]:later-4:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(2)]:text-[0.9375rem]! max-[721px]:later-4:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(3)]:text-[0.9375rem]! max-[721px]:later-4:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(4)]:text-[0.9375rem]! max-[721px]:later-2:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(1)_small]:text-[0.8125rem]! max-[721px]:later-2:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(2)_small]:text-[0.8125rem]! [.data-panel_&_table_tbody_tr.ap-row-readable]:cursor-pointer [.data-panel_&_table_tbody_tr.ap-row-readable]:[transition:background_.15s_ease] [.data-panel_&_table_tbody_tr.ap-row-readable:hover]:[background:rgba(123,_136,_255,_.06)] [.data-panel_&_table_tbody_tr.ap-row-readable.is-selected]:[background:rgba(123,_136,_255,_.12)] [.data-panel_&_table_tbody_tr.ap-row-readable_button]:cursor-pointer">
@@ -152,7 +154,7 @@ function CountHistory({ branchQuery }) {
       <div className="p-[16px_20px_20px]">
         <Notice type="error">{error}</Notice>
         <SkeletonShape when={waiting} label="Loading the physical counts">
-        {rows.length === 0 ? <EmptyState label="No physical counts yet." detail="Use Physical count in Raw materials; each count shows here with its reason." /> : (
+        {rows.length === 0 ? <EmptyState art="products" label="No *physical counts* yet" detail="Use Physical count in Raw materials. Each count is listed here with its reason." /> : (
           <>
             <div className="table-wrap overflow-x-auto">
               <table className="branch-readable-table [&_th]:text-[12px] [&_td_small]:text-[12px]">

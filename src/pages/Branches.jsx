@@ -38,6 +38,7 @@ import dailyDashLogo from '../assets/dailydash_new.png';
 import goDoLogo from '../assets/godo_new.png';
 import kkopiLogo from '../assets/kkopi_new.png';
 import laPastaLogo from '../assets/lapasta_new.png';
+import EmptyArt from '../components/EmptyArt';
 
 const metrics = [
   ['active_branches', 'Active branches', FaStore, (summary) => activeBreakdown(summary)],
@@ -391,12 +392,7 @@ function BranchSections({ ops, loading, error, role, onOpenRequests, onEditLevel
                       style={{ height: INVENTORY_PER_PAGE * 50, verticalAlign: 'middle', borderBottom: 0 }}
                       className="text-center"
                     >
-                      <p className="m-0 text-text text-[15px] font-[740]">No materials found</p>
-                      <p className="m-0 mt-[6px] text-text-secondary text-[13.5px] leading-[1.55]">
-                        {inventoryTerm
-                          ? <>Nothing in this branch matches “{inventorySearch.trim()}”. Check the spelling or try a shorter name.</>
-                          : 'No materials match these filters. Try a different category or status.'}
-                      </p>
+                      <EmptyArt art="search" title="No *materials* found" text={inventoryTerm ? `Nothing in this branch matches “${inventorySearch.trim()}”. Check the spelling or try a shorter name.` : 'Nothing matches these filters. Try another category or status.'} />
                     </td>
                   </tr>
                 )}
@@ -410,7 +406,7 @@ function BranchSections({ ops, loading, error, role, onOpenRequests, onEditLevel
           </div>
         )}
         {inventory.length > 0 && <Pager paged={{ page: invPage, pages: invLastPage, total: inventory.length, perPage: INVENTORY_PER_PAGE, setPage: goToInventoryPage }} label="materials" />}
-        {!inventory.length && !filtered && <p className="m-0 p-[40px_20px] text-center text-[13.5px] text-muted">No inventory yet.</p>}
+        {!inventory.length && !filtered && <EmptyArt art="products" title="No *inventory* yet" text="Materials show up here after the first delivery or count." />}
       </section>
       </div>
 
@@ -419,6 +415,7 @@ function BranchSections({ ops, loading, error, role, onOpenRequests, onEditLevel
         className="[.bp-drawer-scroll_&]:[order:-1] [grid-area:requests] [&_.panel-title]:[background:color-mix(in_srgb,_var(--bg)_94%,_transparent)] [&_.panel-title]:min-h-[58px] [&_.panel-title_h2]:text-[17.5px] [&_.panel-title_h2]:uppercase [&_.panel-title_h2]:tracking-[.05em] [&_.panel-title_span]:text-[14px]"
         meta={activeRequests.length ? `${activeRequests.length} open` : 'No open requests'}
       >
+        {!activeRequests.length && <EmptyArt small art="supply" title="No *open requests*" text="New requests from this branch will show up here." />}
         {activeRequests.length > 0 && (
           <ul className="m-0 p-0 [list-style:none] flex flex-col">
             {activeRequests.map((request) => (
@@ -525,10 +522,7 @@ function BranchSections({ ops, loading, error, role, onOpenRequests, onEditLevel
                 </div>
               )}
               {(!loading || attentionTotal > 0) && attentionFiltered.length === 0 && (
-                <div className="p-[28px_18px] text-center">
-                  <p className="m-0 text-text text-[14px] font-[720]">Nothing matches</p>
-                  <p className="m-0 mt-[4px] text-text-secondary text-[13px]">Try another status or clear the search.</p>
-                </div>
+                <EmptyArt small art="search" title="No *materials* found" text="Try another status or clear the search." />
               )}
               {attentionGroupsView.map((group) => {
                 const tone = ATTENTION_TONES[group.status];
@@ -660,10 +654,9 @@ function BranchSections({ ops, loading, error, role, onOpenRequests, onEditLevel
             </div>
           )}
           {(!loading || deliveries.length > 0) && filteredDeliveries.length === 0 && (
-            <div className="p-[26px_18px] text-center">
-              <p className="m-0 text-text text-[15px] font-[720]">No deliveries in this date range</p>
-              <p className="m-0 mt-[4px] text-text-secondary text-[14px]">Widen the range or clear the filter to see earlier deliveries.</p>
-            </div>
+            deliveryHasRange
+              ? <EmptyArt small art="search" title="No *deliveries* found" text="Nothing was delivered between these dates. Widen the range or clear the filter." />
+              : <EmptyArt small art="supply" title="No *deliveries* yet" text="Delivered requests will be listed here." />
           )}
           {visibleDeliveries.map((delivery) => {
             const items = delivery.items || [];
@@ -1774,10 +1767,7 @@ export default function Branches() {
       <Notice type="success">{notice}</Notice>
 
       {!branches.length ? (
-        <EmptyState
-          label={showArchived ? 'No branches were found.' : 'No active branches were found.'}
-          detail="Configure active franchise locations with branch codes to display them here."
-        />
+        <EmptyState art="search" label={showArchived ? 'No *branches* yet' : 'No *active branches* yet'} detail="Branches with a branch code show up here once they are active." />
       ) : (
         <SkeletonShape when={first} label="Loading branches">
           {view !== 'full' && (
@@ -1860,7 +1850,7 @@ export default function Branches() {
                   </div>
                 </div>
                 {!ordered.length ? (
-                  <EmptyState label="No branches match your search." detail="Try a different branch name, location or brand." />
+                  <EmptyState art="search" label="No *branches* found" detail="Try another branch name, owner, location or brand." />
                 ) : view === 'half' ? (
                   <div aria-label="Branches" className="ui-fade">{ordered.map((branch) => { const v = viewOf(branch); return <CompactRow key={branch.id} {...v} active={Number(branch.id) === Number(selectedId)} onOpen={() => openBranch(branch)} />; })}</div>
                 ) : layout === 'list' ? (

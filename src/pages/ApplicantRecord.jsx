@@ -21,6 +21,7 @@ import SectionTabs from '../components/redesign/SectionTabs';
 import PaymentClearance from '../components/redesign/PaymentClearance';
 import HistoryCard from '../components/redesign/HistoryCard';
 import { FaArrowRightArrowLeft, FaCameraRetro, FaCircleCheck, FaChevronLeft, FaClipboardCheck, FaLock, FaRegCalendar, FaRegCalendarPlus, FaRegCircle, FaRegCircleDot, FaRegEye, FaRegImage, FaRegImages, FaRegPenToSquare } from 'react-icons/fa6';
+import EmptyArt from '../components/EmptyArt';
 
 const refCache = { ref: null, brgy: new Map() };
 const staffLocations = () => (refCache.ref ??= api.get('/ph-locations').then((r) => r.data));
@@ -201,7 +202,7 @@ function InquiryView({ data }) {
           <ul className="m-0 p-0 list-none border border-line rounded-[8px] divide-y divide-line">
             {rows.map(([k, v]) => <li key={k} className="flex justify-between gap-4 p-[12px_16px] text-[13.5px]"><span className="text-muted">{k}</span><span className="text-right text-text">{v}</span></li>)}
           </ul>
-        ) : <p className="m-0 text-[13.5px] text-muted">Added directly as an applicant (older record): no inquiry on file.</p>}
+        ) : <EmptyArt small art="people" title="No *inquiry* on file" text="This older record was added directly as an applicant." />}
       </div>
     </section>
   );

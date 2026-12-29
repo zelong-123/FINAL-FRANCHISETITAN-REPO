@@ -24,6 +24,7 @@ import {
   getDeptMeta,
   getInitials,
 } from '../components/Messenger/MessengerWidget';
+import EmptyArt from '../components/EmptyArt';
 
 const QUICK_REACTIONS = ['👍', '❤️', '👏', '🎉', '🚀', '📦', '💡', '🔥'];
 
@@ -187,6 +188,7 @@ export default function Messenger() {
                     );
                   })}
 
+                {searchQuery.trim() && !filteredChannels.length && <EmptyArt small art="search" title="No *channels* found" text="Try another name." />}
                 {filteredChannels.some((c) => c.type === 'direct') && (
                   <>
                     <div className="p-[8px_16px_4px] text-[11px] font-[700] uppercase tracking-[0.05em] text-muted" style={{ marginTop: '16px' }}>
@@ -232,6 +234,7 @@ export default function Messenger() {
               /* Directory View */
               <div>
                 <div className="p-[8px_16px_4px] text-[11px] font-[700] uppercase tracking-[0.05em] text-muted">Franchise Titan Directory</div>
+                {searchQuery.trim() && !filteredDirectory.length && <EmptyArt small art="search" title="No *colleagues* found" text="Try another name or email." />}
                 {filteredDirectory.map((colleague) => (
                   <div key={colleague.id} className="flex items-center justify-between gap-[10px] p-[10px_16px] [transition:background_0.15s_ease] hover:[background:var(--surface-subtle)]">
                     <div className="flex items-center gap-3 min-w-0">

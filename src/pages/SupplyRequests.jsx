@@ -62,6 +62,8 @@ const TABS = [
   ['scheduled_preparing', 'Scheduled / Preparing'], ['dispatched', 'Dispatched'], ['discrepancy', 'Discrepancy'],
   ['completed', 'Completed'], ['closed', 'Closed'],
 ];
+/** An empty list here is good news: a check instead of a drawing. */
+const DONE_TABS = ['needs_action', 'discrepancy', 'overdue'];
 /** Rows per page in the list. */
 const PAGE_SIZE = 7;
 /** One full lap of the action button's loading ring — kept in step with the CSS animation. */
@@ -82,16 +84,16 @@ const SORTS = [['activity', 'Recent activity'], ['priority', 'Priority'], ['newe
 const EMPTY_FILTERS = { search: '', brand_id: '', urgency: '', from: '', to: '', sort: 'activity' };
 /** What an empty tab means, in words. */
 const EMPTY = {
-  needs_action: ['Nothing is waiting for you.', 'New requests and steps for your role appear here.'],
-  all: ['No supply requests yet.', 'Branches create requests in their portal.'],
-  under_review: ['Nothing to review.', 'Submitted and returned requests appear here.'],
-  on_hold: ['Nothing is on hold.', 'Requests held for a restock appear here.'],
-  scheduled_preparing: ['Nothing to schedule or prepare.', 'Endorsed requests appear here.'],
-  dispatched: ['Nothing is on the road.', 'Dispatched and delivered requests appear here until the branch confirms.'],
-  discrepancy: ['No discrepancies.', 'Receipts with damaged or short items appear here.'],
-  completed: ['Nothing completed yet.', 'Finished requests appear here.'],
-  closed: ['Nothing rejected or cancelled.', 'Closed requests appear here.'],
-  overdue: ['Nothing is overdue.', 'Every request is within its working-day deadline.'],
+  needs_action: ['Nothing is *waiting for you*', 'New requests and steps for your role appear here.'],
+  all: ['No *supply requests* yet', 'Branches create requests in their portal.'],
+  under_review: ['Nothing to *review*', 'Submitted and returned requests appear here.'],
+  on_hold: ['Nothing is *on hold*', 'Requests held for a restock appear here.'],
+  scheduled_preparing: ['Nothing to *schedule or prepare*', 'Endorsed requests appear here.'],
+  dispatched: ['Nothing is *on the road*', 'Dispatched and delivered requests appear here until the branch confirms.'],
+  discrepancy: ['No *discrepancies*', 'Receipts with damaged or short items appear here.'],
+  completed: ['Nothing *completed* yet', 'Finished requests appear here.'],
+  closed: ['Nothing *rejected or cancelled*', 'Closed requests appear here.'],
+  overdue: ['Nothing is *overdue*', 'Every request is within its working-day deadline.'],
 };
 
 function itemsSummary(request) {
@@ -402,10 +404,11 @@ export default function SupplyRequests() {
         {remote.error && !remote.data ? (
           <EmptyState label="The list is not available right now." detail="Check the connection, then press Retry above." />
         ) : !rows.length ? (
-          <EmptyState
-            label={stage ? `No requests are at the ${supplyStatusLabel(stage).toLowerCase()} stage right now.` : (EMPTY[overdue ? 'overdue' : tab]?.[0] || 'No requests in this view.')}
-            detail={stage ? 'Clear the stage chip to see the whole tab.' : (filtersOn ? 'Nothing matches these filters. Clear them to see more.' : (EMPTY[overdue ? 'overdue' : tab]?.[1] || 'Choose another tab.'))}
-          />
+          (filtersOn
+            ? <EmptyState art="search" label="No *requests* found" detail="Nothing matches these filters. Clear them to see more." />
+            : stage
+              ? <EmptyState art="supply" label={`No requests at *${supplyStatusLabel(stage)}*`} detail="Clear the stage chip to see the whole tab." />
+              : <EmptyState art={DONE_TABS.includes(overdue ? 'overdue' : tab) ? 'done' : 'supply'} label={EMPTY[overdue ? 'overdue' : tab]?.[0] || 'No *requests* in this view'} detail={EMPTY[overdue ? 'overdue' : tab]?.[1] || 'Choose another tab.'} />)
         ) : (
           <TableShape {...(waiting ? { label: 'Loading supply requests' } : {})}>
           <div key={waiting ? 'waiting' : `page-${allPage}-${tab}-${page}`} className={waiting ? '' : `supply-page-slide ${pageDir < 0 ? 'animate-cal-slide-from-left' : 'animate-cal-slide-from-right'}`}>

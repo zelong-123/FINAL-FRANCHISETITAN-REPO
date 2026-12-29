@@ -280,10 +280,7 @@ export default function AdminSettings() {
         )}
 
         {!items.length ? (
-          <EmptyState
-            label={`No archived ${tab}.`}
-            detail="Archived records will appear here and can be restored at any time."
-          />
+          <EmptyState art="people" label={`No *archived ${tab}*`} detail="Archived records are kept here and can be restored anytime." />
         ) : (
           <div className={`overflow-x-auto ${selectable ? 'archive-selectable' : ''}`}>
             <table className="w-full border-collapse text-[13px] [&_th]:text-left [&_th]:p-[12px_18px] [&_th]:text-[11px] [&_th]:font-[700] [&_th]:tracking-[.08em] [&_th]:uppercase [&_th]:text-[#8a94a6] [&_th]:border-b [&_th]:border-b-[#1f2842] [&_td]:p-[14px_18px] [&_td]:align-middle [&_td]:border-b [&_td]:border-b-[#1f2842] [&_td]:text-[#e7ebf5] [&_tr:last-child_td]:border-b-0">

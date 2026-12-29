@@ -150,7 +150,9 @@ export default function BranchRawMaterialsPanel({ branchQuery = {}, preview = fa
 
         <SkeletonShape when={waiting} label="Loading raw materials">
         {materials.length === 0 ? (
-          <EmptyState label="No raw materials yet." detail="Add a material or receive a delivered supply request." />
+          <EmptyState art="products" label="No *raw materials* yet" detail="Add a material or receive a delivered supply request." />
+        ) : !filtered.length ? (
+          <EmptyState art="search" label="No *materials* found" detail={`Nothing in this branch matches “${query.trim()}”.`} />
         ) : (
           <div className="table-wrap overflow-x-auto [&_table]:text-[15px] [&_th]:text-[13px] [&_th]:font-[800] [&_td]:font-[600] [&_td_strong]:text-[16px] [&_td_strong]:font-[800] [&_td_small]:text-[13px] [&_td_small]:font-[600]">
             <table>
@@ -190,7 +192,7 @@ export default function BranchRawMaterialsPanel({ branchQuery = {}, preview = fa
             </table>
           </div>
         )}
-        {materials.length > 0 && <div className="[&_nav]:text-[15px] [&_nav]:font-[700] [&_nav_span]:text-[15px] [&_nav_span]:font-[700] [&_nav_button]:text-[15px] [&_nav_button]:font-[800] [&_nav_button]:min-h-[40px] [&_nav_button]:px-[16px]"><Pagination meta={pageMeta} onPage={setPage} /></div>}
+        {filtered.length > 0 && <div className="[&_nav]:text-[15px] [&_nav]:font-[700] [&_nav_span]:text-[15px] [&_nav_span]:font-[700] [&_nav_button]:text-[15px] [&_nav_button]:font-[800] [&_nav_button]:min-h-[40px] [&_nav_button]:px-[16px]"><Pagination meta={pageMeta} onPage={setPage} /></div>}
         </SkeletonShape>
       </section>
 

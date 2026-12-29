@@ -8,6 +8,7 @@ import {
   FaXmark,
 } from 'react-icons/fa6';
 import AppIconImg from '../assets/icon.png.png';
+import EmptyArt from './EmptyArt';
 
 const noticeIcons = {
   error: FaTriangleExclamation,
@@ -80,7 +81,9 @@ export function LoadingState({ label = 'Loading data…' }) {
   );
 }
 
-export function EmptyState({ label = 'No records found.', detail = 'Try changing the filters or add a new record.' }) {
+/** With `art` (EmptyArt.jsx) it shows the drawing and `*word*` in the label is coloured; without, a plain icon. */
+export function EmptyState({ label = 'No records found.', detail = 'Try changing the filters or add a new record.', art, small }) {
+  if (art) return <EmptyArt art={art} title={label} text={detail} small={small} />;
   return (
     <div className="panel-state min-h-[210px] flex items-center justify-center p-[26px] text-muted text-center flex-col later:gap-2 [&_strong]:text-text-secondary later-2:[&_strong]:text-[11px] [&_small]:max-w-[360px] [&_small]:text-muted later:[&_small]:text-[9px] [&_small]:leading-[1.5] [.branch-portal-page_&]:min-h-[180px] [.branch-portal-page_&]:m-0 [.branch-portal-page_&]:p-6 [.branch-portal-page_&]:[border:1px_dashed_color-mix(in_srgb,_var(--branch-accent)_25%,_var(--border))] [.branch-portal-page_&]:rounded-[15px] [.branch-portal-page_&]:[background:color-mix(in_srgb,_var(--branch-accent)_3%,_var(--surface-subtle))] [.branch-production-empty_&]:w-full [.branch-recent-body>&]:flex-1 later:[.branch-recent-body>&]:min-h-0 later:[.branch-recent-body>&]:border-0 later:[.branch-recent-body>&]:[background:transparent] max-[981px]:later-2:[.branch-recent-body>&]:min-h-[180px]">
       <span className="w-[48px] h-[48px] grid place-items-center mb-[3px] border border-line rounded-[16px] text-muted [background:var(--surface-subtle)] text-[18px] [.branch-portal-page_&]:text-[color:var(--branch-accent)] [.branch-portal-page_&]:border-[color:color-mix(in_srgb,_var(--branch-accent)_20%,_var(--border))] [.branch-portal-page_&]:[background:color-mix(in_srgb,_var(--branch-accent)_8%,_var(--panel))]"><FaInbox aria-hidden="true" /></span>

@@ -8,6 +8,7 @@ import { titleCase } from '../lib/format';
 import { SkeletonShape } from '../components/SkeletonView';
 import { HISTORY } from '../lib/skeletonSamples';
 import { FILTER_BOX, FILTER_INPUT } from '../components/inquiries/constants';
+import EmptyArt from '../components/EmptyArt';
 
 const PER_PAGE = 10;
 // The server stores Manila times: shown in Manila whatever the viewer's machine says.
@@ -24,7 +25,7 @@ const SOURCE = ['Source', (row) => (row.source ? titleCase(row.source) : '—')]
 const CONCEPT = ['Concept', (row) => row.preferred_brand?.name ?? row.concept ?? '—'];
 const TABS = [
   {
-    key: 'input', label: 'Input Leads', path: '/inquiries', params: { encoded_by_me: 1 }, empty: 'No leads entered yet.',
+    key: 'input', label: 'Input Leads', path: '/inquiries', params: { encoded_by_me: 1 }, empty: ['No *leads* entered yet', 'Leads you add from a walk-in or a call are listed here.'],
     columns: [NAME, ['Encoded by', (row) => (
       <span className="grid gap-[3px]">
         <span className="text-text">{row.encoded_by?.full_name || 'System'}</span>
@@ -33,11 +34,11 @@ const TABS = [
     )], SOURCE, CONCEPT, ['Date & time entered', (row) => when(row.created_at)]],
   },
   {
-    key: 'endorsed', label: 'Endorse History', path: '/inquiries/endorsement-history', params: {}, empty: 'No leads endorsed yet.',
+    key: 'endorsed', label: 'Endorse History', path: '/inquiries/endorsement-history', params: {}, empty: ['No *endorsed leads* yet', 'Leads sent to Admin are listed here.'],
     columns: [NAME, SOURCE, CONCEPT, ['Date & time endorsed', (row) => when(row.endorsed_at)]],
   },
   {
-    key: 'archive', label: 'Archive', path: '/inquiries', params: { archived: 1 }, empty: 'No archived leads.',
+    key: 'archive', label: 'Archive', path: '/inquiries', params: { archived: 1 }, empty: ['No *archived leads*', 'Leads that are archived are kept here.'],
     columns: [NAME, SOURCE, CONCEPT, ['Date & time archived', (row) => when(row.archived_at)]],
   },
 ];
@@ -117,7 +118,7 @@ export default function InquiryHistory() {
       <section key={tab} role="tabpanel" aria-label={view.label} style={{ '--from': `${side * 28}px` }} className="[animation:tab-in_.32s_cubic-bezier(.2,.8,.2,1)_backwards] motion-reduce:[animation:none] border border-line-strong rounded-[14px] bg-panel overflow-hidden">
         <SkeletonShape when={list.loading} label="Loading the list">
           {list.error && !list.loading ? <p role="alert" className="m-0 p-[28px_18px] text-[#f87171] text-[14px]">{list.error}</p>
-            : !rows.length ? <p className="m-0 p-[44px_18px] text-center text-muted text-[14px]">{filtered ? 'No lead matches your search.' : view.empty}</p> : (
+            : !rows.length ? <EmptyArt art={filtered ? 'search' : 'people'} title={filtered ? 'No *leads* found' : view.empty[0]} text={filtered ? 'Nothing matches your search or concept.' : view.empty[1]} /> : (
               <>
                 <div className="overflow-x-auto">
                   <table className="w-full min-w-[720px] border-collapse table-fixed">

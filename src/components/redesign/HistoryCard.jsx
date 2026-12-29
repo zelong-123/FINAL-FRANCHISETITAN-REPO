@@ -3,6 +3,7 @@
 import React, { useMemo, useState } from 'react';
 import { FaChevronDown } from 'react-icons/fa6';
 import { Card, fmtDate } from './ui';
+import EmptyArt from '../EmptyArt';
 
 export const EVENT_LABEL = {
   stage_entered: 'Moved to the next stage', stage_submitted: 'Stage submitted for review', stage_approved: 'Stage approved', stage_returned: 'Stage returned to Sales',
@@ -64,7 +65,7 @@ export default function HistoryCard({ items = [], defaultOpen = false, title = '
             </select>
             {filtered && <button type="button" onClick={() => { setFrom(''); setTo(''); setStage(''); }} className="bg-transparent border-0 text-[12px] font-semibold text-accent cursor-pointer">Clear</button>}
           </div>
-          {!shown.length ? <span className="text-[12.5px] text-muted">{filtered ? 'Nothing in this range or stage.' : 'Nothing recorded yet.'}</span> : (
+          {!shown.length ? <EmptyArt small art={filtered ? 'search' : 'people'} title={filtered ? 'No *entries* found' : 'No *history* yet'} text={filtered ? 'Nothing was recorded in this range or stage.' : 'Every step of this applicant is listed here.'} /> : (
             <ol className="m-0 p-0 list-none flex flex-col gap-[10px] max-h-[460px] overflow-y-auto pr-1">
               {shown.map((h) => {
                 const what = h.action ?? EVENT_LABEL[h.event] ?? String(h.event ?? '').replace(/_/g, ' ');

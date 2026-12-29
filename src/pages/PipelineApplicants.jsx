@@ -14,6 +14,7 @@ import { Notice } from '../components/ApiUi';
 import useRecordNews, { newsPages } from '../lib/useRecordNews';
 import { Button, MetricCard, NewsDot, Pager, StageBar, WaitingChip, WHO_STYLE, usePaged, PANEL_STICKY, usePanelInView } from '../components/redesign/ui';
 import { FaCalendarDay, FaChevronDown, FaCircleCheck, FaCircleExclamation, FaRegCircle, FaTriangleExclamation, FaUserClock } from 'react-icons/fa6';
+import EmptyArt from '../components/EmptyArt';
 
 const FLAG = { Overdue: 'text-[#d97706]', Stalled: 'text-[#ef4444]' };
 const days = (n) => `${n} day${n === 1 ? '' : 's'}`;
@@ -133,8 +134,9 @@ export default function PipelineApplicants() {
             <div className={`grid ${cols} gap-x-8 px-5 py-3 border-b border-line text-[11px] font-bold tracking-[.08em] uppercase text-muted`}>
               <span>Applicant</span><button type="button" aria-expanded={showBars} title={showBars ? 'Hide the progress bars' : 'Show the progress bars'} onClick={() => setShowBars(!showBars)} className="ui-focus justify-self-start inline-flex items-center gap-[7px] p-0 border-0 bg-transparent [font:inherit] tracking-[.08em] uppercase text-muted cursor-pointer hover:text-text">Stage <FaChevronDown aria-hidden="true" className={`text-[10px] transition-transform duration-150 ${showBars ? 'rotate-180' : ''}`} /></button><span>Waiting on</span>{showSales && <span>Sales</span>}
             </div>
-            {rows.length === 0 ? (
-              <div className="p-6 text-[14px] text-muted">{query || brand || waiting || flag ? 'No applicant matches these filters.' : 'No applicants here. New applicants appear when Admin creates them from endorsed inquiries.'}</div>
+            {rows.length === 0 ? (query || brand || waiting || flag
+                ? <EmptyArt art="search" title="No *applicants* found" text="Nothing matches your search or filters." />
+                : <EmptyArt art="people" title={stage === 'all' ? 'No *applicants* yet' : 'No *applicants* in this stage'} text={stage === 'all' ? 'Admin creates applicants from endorsed inquiries. They will show up here.' : 'Choose another stage to see the rest.'} />
             ) : paged.slice.map((r) => {
               const on = selected?.id === r.id;
               return (

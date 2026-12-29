@@ -24,6 +24,7 @@ import { SkeletonShape } from '../components/SkeletonView';
 import { SESSIONS } from '../lib/skeletonSamples';
 import { Button, MetricCard, Pager, usePaged, PANEL_STICKY, usePanelInView } from '../components/redesign/ui';
 import { FaBan, FaCalendarDay, FaCalendarCheck, FaClipboardList, FaClock, FaHourglassHalf, FaRightLeft, FaTriangleExclamation } from 'react-icons/fa6';
+import EmptyArt from '../components/EmptyArt';
 
 const TYPE_COLOR = ACTIVITY_COLORS;
 /** Status as coloured text, no background. */
@@ -187,7 +188,9 @@ export default function SessionsBoard() {
             <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,1.8fr)_minmax(0,1.5fr)_minmax(0,1.4fr)] gap-x-5 px-5 py-3 border-b border-line text-[11px] font-bold tracking-[.08em] uppercase text-muted">
               <span>Applicants</span><span>Session</span><span>Date</span><span>Status</span>
             </div>
-            {groups.length === 0 ? <div className="p-6 text-[14px] text-muted">{showDone ? 'No completed sessions in this period.' : 'No sessions here.'}</div> : groups.map((g) => (
+            {groups.length === 0 ? (needle || type !== 'all' || queue || focusApplicant
+              ? <EmptyArt art="search" title="No *sessions* found" text="Nothing matches your search or filters." />
+              : <EmptyArt art="schedule" title={showDone ? 'No *completed sessions*' : 'No *upcoming sessions*'} text={showDone ? 'Nothing was completed in this period. Try another month or day.' : 'Booked orientations, tastings and trainings will show up here.'} />) : groups.map((g) => (
               <div key={g.label}>
                 <div className="px-4 py-2 bg-surface-subtle text-[11.5px] font-extrabold text-text-secondary tracking-[.06em] uppercase border-b border-line">{g.label}</div>
                 {g.items.map((s) => {

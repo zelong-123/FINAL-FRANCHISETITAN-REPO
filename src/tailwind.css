@@ -720,6 +720,14 @@ td button:hover:not(:disabled) { color: var(--text); border-color: var(--border-
   line-height: 1.4;
 }
 
+/* The title of an empty place (components/EmptyArt.jsx). SIL Open Font License. */
+@font-face {
+  font-family: 'Bricolage Grotesque';
+  font-weight: 700;
+  font-display: swap;
+  src: url('./assets/fonts/bricolage-grotesque-latin-700-normal.woff2') format('woff2');
+}
+
 /* Smooth entrance for Branches alert tables and their rows. */
 @keyframes bpAlertPanelIn {
   from { opacity: 0; transform: translateY(10px); }

@@ -87,7 +87,7 @@ export default function BranchDashboardPanel({ branchQuery = {}, onViewAll }) {
           <div className="flex-1 min-w-0 flex flex-col p-[16px_20px_20px] max-[761px]:later:p-[14px_16px_16px] branch-recent-body relative min-h-[300px] max-[981px]:later:min-h-0">
             <SkeletonShape when={waiting} label="Loading recent production">
             {recent.length === 0 ? (
-              <EmptyState label="No transactions in the past 3 days." />
+              <EmptyState small art="search" label="No *production* in the past 3 days" detail="Record production and it shows up here." />
             ) : (
               <div className={waiting ? 'grid gap-2' : "grid gap-2 overflow-auto pr-1 absolute inset-[16px_20px_20px] later:max-h-[none] [align-content:start] max-[981px]:later:static max-[981px]:later-2:max-h-[420px]"}>
                 {recent.map((row) => (

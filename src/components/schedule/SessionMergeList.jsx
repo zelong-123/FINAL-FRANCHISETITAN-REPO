@@ -3,6 +3,7 @@ import React, { useState } from 'react';
 import { FaMagnifyingGlass } from 'react-icons/fa6';
 import { SkeletonShape } from '../SkeletonView';
 import { formatSessionRange } from '../../lib/scheduleSessions';
+import EmptyArt from '../EmptyArt';
 
 export const sessionButton = 'inline-flex items-center justify-center gap-[7px] h-[34px] px-[13px] rounded-[8px] border border-line-strong bg-transparent text-text text-[12.5px] font-[600] whitespace-nowrap cursor-pointer transition-colors hover:bg-hover disabled:opacity-50 disabled:cursor-not-allowed';
 
@@ -39,7 +40,9 @@ export default function SessionMergeList({ targets, dropTargetId, busy, onMerge 
               <button type="button" className={sessionButton} disabled={busy} onClick={() => onMerge(target)}>Merge</button>
             </article>
           ))}
-          {!rows.length && <p className="m-0 py-[18px] text-muted text-[13px]">{words ? 'No session matches your search.' : 'No session is available for these applicants right now.'}</p>}
+          {!rows.length && (words
+            ? <EmptyArt small art="search" title="No *sessions* found" text="Try another date, handler or venue." />
+            : <EmptyArt small art="schedule" title="No *open sessions*" text="No other session can take these applicants right now." />)}
         </div>
       </SkeletonShape>
     </section>

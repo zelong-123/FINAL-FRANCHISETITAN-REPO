@@ -6,6 +6,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { PublicShell } from './InquireForm';
 import { publicRequest } from '../../lib/publicApi';
+import EmptyArt from '../../components/EmptyArt';
 
 const box = 'w-full max-w-[600px] bg-white border border-[#e1e4ee] rounded-[18px] p-5 sm:p-7 flex flex-col gap-5';
 const primary = 'min-h-[48px] px-6 rounded-[12px] border-0 bg-[#4f46e5] text-white text-[15px] font-extrabold cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed';
@@ -52,7 +53,7 @@ export default function MySchedule() {
             <span className="text-[15px]">{range(data.starts_at, data.ends_at)}</span>
             <span className="text-[13.5px] text-[#5b6278]">Franchise Titan {String(data.venue || 'Main Office').replace(/\s*\(.*\)$/, '')}</span>
           </div>
-        ) : <p className="m-0 text-[14.5px] leading-[1.55]">{data.cancelled ? 'This schedule was cancelled.' : 'This schedule has changed. Please see the latest email from us.'} For questions, contact {contact}.</p>}
+        ) : <EmptyArt small light art="schedule" title={data.cancelled ? 'This schedule was *cancelled*' : 'This schedule has *changed*'} text={`${data.cancelled ? '' : 'Please see the latest email from us. '}For questions, contact ${contact}.`} />}
 
         {waiting && (
           <div role="status" className="rounded-[12px] border border-[#bbf7d0] bg-[#f0fdf4] px-4 py-[14px] flex flex-col gap-[3px]">
@@ -87,7 +88,7 @@ export default function MySchedule() {
             <button type="button" className={primary} disabled={!picked || busy} onClick={send}>{busy ? 'Sending…' : 'Send request'}</button>
             <span className="text-[13px] text-[#5b6278]">You can ask once for this schedule. It stays official until your Sales contact approves the new one.</span>
           </>
-        ) : <p className="m-0 text-[14px] leading-[1.55]">There is no other free schedule at this time. Please contact {contact}.</p>)}
+        ) : <EmptyArt small light art="schedule" title="No other *free schedules*" text={`There is nothing else open right now. Please contact ${contact}.`} />)}
       </div>
     </PublicShell>
   );

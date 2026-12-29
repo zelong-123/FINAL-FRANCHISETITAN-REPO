@@ -306,7 +306,9 @@ export default function Users() {
       <section className="data-panel overflow-hidden mb-[18px] border border-line rounded-[10px] [background:color-mix(in_srgb,_var(--panel)_96%,_transparent)] [box-shadow:var(--shadow-sm)] [transition:border-color_.2s_ease,_box-shadow_.2s_ease] hover:border-line-strong hover:[box-shadow:var(--shadow-md)]">
         <SkeletonShape when={waiting} label="Loading users">
         {!visibleUsers.length ? (
-          <EmptyState label={tab === 'branch' ? 'No branch accounts match this search.' : 'No staff users match this search.'} detail="Clear the search or create a new account. Archived users are in Admin settings → Archive." />
+          (tab === 'branch' && !search.trim()
+            ? <EmptyState art="people" label="No *franchisee accounts* yet" detail="Create one for an approved applicant. Archived accounts are in Admin settings." />
+            : <EmptyState art="search" label="No *users* found" detail="Nothing matches your search or role. Archived users are in Admin settings." />)
         ) : (
           <div className="table-wrap overflow-x-auto">
             <table>

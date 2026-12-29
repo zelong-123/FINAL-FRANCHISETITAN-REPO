@@ -10,6 +10,7 @@ import { sampleSession } from '../../lib/skeletonSamples';
 import RecordCode from '../RecordCode';
 import { formatDate, titleCase } from '../../lib/format';
 import { STATUS_COLORS, formatSessionRange, participantDidNotAttend, statusLabel } from '../../lib/scheduleSessions';
+import EmptyArt from '../EmptyArt';
 
 /*
  * Session details: participants, history and the actions the role may take.
@@ -217,7 +218,9 @@ export default function SessionDetail({ preview = null, sessionId, can, onClose,
               </div>
               {participants.length > 1 && <SearchBox value={query} onChange={setQuery} placeholder="Search name or ID" className="flex-none w-full min-[901px]:max-w-[426px]" />}
               <div className={`min-h-0 min-[901px]:overflow-y-auto pr-[2px] ${participants.length > 1 ? 'mt-1' : ''}`}>
-              {!shownPeople.length ? <p className="m-0 text-muted text-[13px]">{participants.length ? 'No applicant matches.' : 'This session has no participants left.'}</p> : (
+              {!shownPeople.length ? (participants.length
+                ? <p className="m-0 text-muted text-[13px]">No applicant matches your search.</p>
+                : <EmptyArt small art="schedule" title="No *applicants* left" text="Everyone in this session was moved or removed." />) : (
               <ul className="grid gap-[10px] m-0 p-0 [list-style:none] grid-cols-[repeat(auto-fill,minmax(min(100%,390px),1fr))]">
                 {shownPeople.map((participant) => (
                   <li key={participant.id} onPointerDown={(event) => {
