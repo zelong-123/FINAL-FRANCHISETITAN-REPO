@@ -9,7 +9,7 @@ import { audit, liftExpiredSuspensions, loadUser, loadUserRelations, publicUser 
 import { newsOf } from '../services/recordNews.ts';
 import { forUsers } from '../services/presence.ts';
 import { accountAuditValues, cleanOptionalPhone, cleanPersonName } from '../services/credentials.ts';
-import { inviteRedirect, archiveUser, cancelInvite, inviteAccount, inviteDelivery, inviteState, isLastActiveAdmin, resendInvite, restoreUser } from '../services/accounts.ts';
+import { inviteRedirect, archiveUser, cancelInvite, inviteAccount, inviteDelivery, inviteState, isLastActiveAdmin, resendInvite, restoreUser, suspendUser } from '../services/accounts.ts';
 
 export const userRoutes = new Hono<AppEnv>();
 const USER = 'App\\Models\\User';
@@ -137,7 +137,16 @@ userRoutes.post('/users/:user/archive', async (c) => {
   return ok(c, await loadUser(db, target.id), `${target.full_name} was archived.`);
 });
 
-/** Restore (unarchive) at once: the account is active again. */
+/** Suspend now until a date (or until an Admin lifts it with /restore). The account stays in the list. */
+userRoutes.post('/users/:user/suspend', async (c) => {
+  const { db } = c.get('deps');
+  const target = await loadTarget(db, routeId(c, 'user'));
+  const v = await validate(db, await readInput(c), { suspended_until: ['nullable', 'date'], reason: ['nullable', 'string', 'max:2000'] });
+  await suspendUser(c, target, { until: v.suspended_until, reason: v.reason });
+  return ok(c, await loadUser(db, target.id), `${target.full_name} was suspended.`);
+});
+
+/** Restore (unarchive, or lift a suspension) at once: the account is active again. */
 userRoutes.post('/users/:user/restore', async (c) => {
   const { db } = c.get('deps');
   const target = await loadTarget(db, routeId(c, 'user'));
@@ -181,9 +190,9 @@ userRoutes.on(['PUT', 'PATCH'], '/users/:user', async (c) => {
   if ('password' in input || 'confirm_password' in input) {
     fail('password', 'Passwords are set by the person from their email link. Use "Resend invite" for an account that was not set up yet.');
   }
-  // Suspension is "Archive (suspend)" (POST /users/:id/archive), with its own window and audit.
+  // Suspension has its own action (POST /users/:id/suspend), with its end and audit.
   if (input.account_status === 'suspended' || 'suspended_from' in input || 'suspended_until' in input) {
-    fail('account_status', 'Use "Archive (suspend)" to suspend an account.');
+    fail('account_status', 'Use "Suspend" to suspend an account.');
   }
   // An invitation becomes active only when the person accepts it and sets a password.
   if (['invited', 'declined'].includes(target.account_status) && 'account_status' in input) {

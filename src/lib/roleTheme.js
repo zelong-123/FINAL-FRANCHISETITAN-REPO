@@ -27,6 +27,12 @@ export const ROLE_THEME = {
     shadow: 'rgba(139, 90, 43, 0.35)',
     banner: '#2a2019',
   },
+  franchisee: {
+    avatar: 'radial-gradient(circle at 32% 26%, #ffc27a, #ea8a24 60%, #b9640f)',
+    solid: '#ea8a24',
+    shadow: 'rgba(234, 138, 36, 0.35)',
+    banner: '#2a1f12',
+  },
 };
 
 export function roleTheme(role) {

@@ -184,6 +184,34 @@ export async function archiveUser(c: Context<AppEnv>, target: Row, input: { from
   return saved;
 }
 
+/**
+ * Suspend an account now, until `until` (none: until an Admin lifts it). It stays in User management,
+ * unlike an archived one, and is active again by itself once the end passes. Suspending a suspended
+ * account changes its end. Refuses yourself and the last active Admin.
+ */
+export async function suspendUser(c: Context<AppEnv>, target: Row, input: { until?: string | null; reason?: string | null }): Promise<Row> {
+  const { db, auth } = c.get('deps');
+  const actor = c.get('user');
+  if (Number(actor.id) === Number(target.id)) fail('user', 'You cannot suspend your own account.');
+  if (target.archived_at) fail('user', 'This account is archived. Restore it first.');
+  if (!['active', 'suspended'].includes(target.account_status)) fail('user', 'Only an active account can be suspended.');
+  if (await isLastActiveAdmin(db, target)) fail('user', 'This is the last active Admin. Make another Admin active first.');
+  const until = input.until ? new Date(input.until) : null;
+  if (until && Number.isNaN(until.getTime())) fail('suspended_until', 'Choose a valid end date.');
+  if (until && until <= new Date()) fail('suspended_until', 'The end must be in the future.');
+  const reason = input.reason ? String(input.reason).trim().slice(0, 2000) || null : null;
+  const [saved] = await db.query(
+    `update users set account_status = 'suspended', suspended_from = case when account_status = 'suspended' then coalesce(suspended_from, now()) else now() end,
+       suspended_until = $2, archive_reason = $3 where id = $1 returning *`,
+    [target.id, until, reason],
+  );
+  if (target.auth_user_id) await auth.revokeAll(target.auth_user_id);
+  await audit(c, db, 'user.suspended', { type: USER, id: target.id },
+    { account_status: target.account_status, suspended_until: target.suspended_until },
+    { account_status: 'suspended', suspended_from: saved.suspended_from, suspended_until: saved.suspended_until, reason });
+  return saved;
+}
+
 /** Restore (unarchive) at once: active again, suspension cleared. */
 export async function restoreUser(c: Context<AppEnv>, target: Row): Promise<Row> {
   const { db } = c.get('deps');

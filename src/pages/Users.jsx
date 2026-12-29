@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useLocation } from 'react-router-dom';
-import { FaBan, FaMagnifyingGlass, FaPen, FaRegCircleCheck, FaShieldHalved, FaUserPlus } from 'react-icons/fa6';
+import { FaMagnifyingGlass, FaPen, FaShieldHalved, FaUserPlus } from 'react-icons/fa6';
 import { api, firstValidationMessage } from '../lib/api';
 import useRemote from '../lib/useRemote';
 import useLiveRefresh from '../lib/useLiveRefresh';
@@ -11,8 +11,11 @@ import { useAuth } from '../context/AuthContext';
 import { EmptyState, Field, Modal, Notice } from '../components/ApiUi';
 import { SkeletonShape } from '../components/SkeletonView';
 import { PAGE_META, USERS } from '../lib/skeletonSamples';
-import { accountBadge, localDateTimeInput } from '../lib/accountStatus';
+import { accountBadge, localDateTimeInput, suspensionEnd } from '../lib/accountStatus';
+import { initialsOf } from '../lib/initials';
+import { roleTheme } from '../lib/roleTheme';
 import { ClearButton } from '../components/Clearable';
+import RowMenu from '../components/RowMenu';
 import { FILTER_BOX, FILTER_INPUT } from '../components/inquiries/constants';
 
 const blank = { full_name: '', email: '', phone: '', role: 'marketing', applicant_id: '' };
@@ -52,8 +55,7 @@ const clock = (value) => {
   return new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' }).format(date);
 };
 
-const initials = (name) => String(name || '').trim().split(/\s+/).filter(Boolean).map((word) => word[0]).filter((_, i, all) => i === 0 || i === all.length - 1).join('').toUpperCase() || '?';
-
+const BRANCH_USERS = [...USERS, ...USERS].slice(0, 8).map((user, i) => ({ ...user, id: -1 - i, role: 'franchisee' }));
 const TABS = [['staff', 'Staff / Admin'], ['branch', 'Active Franchisees']];
 const PILL = 'inline-flex items-center gap-[6px] min-h-[24px] px-[11px] rounded-full border text-[12px] font-semibold whitespace-nowrap';
 const PILL_TONE = {
@@ -63,8 +65,15 @@ const PILL_TONE = {
 };
 const ROW_BUTTON = 'ui-focus inline-flex items-center justify-center gap-[7px] min-h-[32px] px-[12px] rounded-[8px] border text-[12.5px] font-semibold whitespace-nowrap cursor-pointer transition-colors duration-150 disabled:opacity-50 disabled:cursor-default';
 const ROW_PLAIN = `${ROW_BUTTON} border-line bg-surface-strong text-text hover:border-line-strong`;
-const ROW_QUIET = `${ROW_BUTTON} border-line bg-surface-strong text-muted hover:border-line-strong hover:text-text`;
-const ROW_ACCENT = `${ROW_BUTTON} border-[#433f94] bg-[#2b2768] text-[#e4e2ff] hover:bg-[#363181] light:border-[#c3c0f5] light:bg-[#eceafe] light:text-[#3f37b8] light:hover:bg-[#dfdcfd]`;
+
+/** The same round icon as the header's profile icon, in the colour of the role. */
+function Avatar({ name, role, blank }) {
+  const theme = roleTheme(role);
+  return (
+    <span aria-hidden="true" className={`flex-none grid place-items-center w-[38px] h-[38px] rounded-full border-2 text-[14px] font-bold leading-none select-none ${blank ? 'border-transparent bg-surface-strong text-transparent' : 'text-white'}`}
+      data-sk-skip={blank ? '' : undefined} style={blank ? undefined : { background: theme.avatar, borderColor: `${theme.solid}59` }}>{initialsOf(name)}</span>
+  );
+}
 
 export default function Users() {
   const location = useLocation();
@@ -82,16 +91,16 @@ export default function Users() {
   const [saving, setSaving] = useState(false);
   const [actionError, setActionError] = useState('');
   const [success, setSuccess] = useState('');
-  // Archive (suspend): a warning first, then the window and reason.
   const [archiveTarget, setArchiveTarget] = useState(null);
-  const [archiveStep, setArchiveStep] = useState('warn');
-  const [archiveForm, setArchiveForm] = useState({ from: '', until: '', reason: '' });
-  const [archiveError, setArchiveError] = useState('');
+  const [archiveReason, setArchiveReason] = useState('');
+  // Suspend: for some days, weeks or months, until a date, or until an Admin lifts it.
+  const [suspending, setSuspending] = useState(null); // { user, mode, count, unit, date, reason }
+  const [suspendError, setSuspendError] = useState('');
   const [busy, setBusy] = useState(false);
   const [cancelTarget, setCancelTarget] = useState(null);
   const [editing, setEditing] = useState(null); // { user, full_name, email, phone, role }
   const [editError, setEditError] = useState('');
-  const [offTarget, setOffTarget] = useState(null); // the account to deactivate
+  const [switching, setSwitching] = useState(false); // a tab was just clicked: its loading view stays long enough to be seen
   const remote = useRemote(async () => api.get('/users', {
     page,
     per_page: 8,
@@ -102,8 +111,11 @@ export default function Users() {
   // The blue dot: a new account, or an answered invite, until the row is clicked.
   const { newsOf, see } = useRecordNews('user', remote.data, remote.reload);
   const tabDot = (key) => tab !== key && (remote.data?.meta?.news_tabs ?? []).includes(key) && <NewsDot news="Something new" className="!mr-0 ml-[8px]" />;
-  const waiting = remote.loading; // every new list (tab, role, page, search) loads in the shape of the table
-  const visibleUsers = waiting ? USERS : (remote.data?.data || []).filter((user) => {
+  useEffect(() => { if (!switching) return undefined; const t = setTimeout(() => setSwitching(false), 380); return () => clearTimeout(t); }, [switching, tab]);
+  const switchTab = (key) => { if (key === tab) return; setSwitching(true); setTab(key); setPage(1); };
+  // `stale`: the first moment after a click, when the rows on hand still belong to the other tab.
+  const waiting = remote.loading || remote.stale || switching; // every new list (tab, role, page, search) loads in the shape of the table
+  const visibleUsers = waiting ? (tab === 'branch' ? BRANCH_USERS : USERS) : (remote.data?.data || []).filter((user) => {
     const userRole = user.role?.name || user.role;
     return tab === 'branch'
       ? userRole === 'franchisee'
@@ -250,37 +262,84 @@ export default function Users() {
     }
   };
 
-  const openArchive = (user) => {
-    setActionError('');
-    setSuccess('');
-    setArchiveError('');
-    setArchiveStep('warn');
-    setArchiveForm({ from: localDateTimeInput(), until: '', reason: '' });
-    setArchiveTarget(user);
-  };
+  const openArchive = (user) => { setActionError(''); setSuccess(''); setArchiveReason(''); setArchiveTarget(user); };
 
-  const confirmArchive = async (event) => {
-    event.preventDefault();
-    const from = archiveForm.from ? new Date(archiveForm.from) : new Date();
-    const until = archiveForm.until ? new Date(archiveForm.until) : null;
-    if (until && until <= from) { setArchiveError('The suspension must end after it starts.'); return; }
+  const confirmArchive = async () => {
+    const { id, full_name: name } = archiveTarget;
     setBusy(true);
-    setArchiveError('');
     try {
-      const response = await api.post(`/users/${archiveTarget.id}/archive`, {
-        suspended_from: from.toISOString(),
-        suspended_until: until ? until.toISOString() : null,
-        reason: archiveForm.reason.trim() || null,
-      });
-      const name = archiveTarget.full_name;
-      setArchiveTarget(null);
-      setSuccess(`${name} was archived${until ? ` until ${formatDate(until, true)}` : ' until an Admin restores them'}. ${response.data?.account_status === 'suspended' ? 'They are signed out now.' : 'The suspension starts at the time you chose.'}`);
+      await api.post(`/users/${id}/archive`, { reason: archiveReason.trim() || null });
+      setSuccess(`${name} was archived. Restore the account in Admin settings.`);
       await remote.reload();
     } catch (error) {
-      setArchiveError(firstValidationMessage(error));
+      setActionError(firstValidationMessage(error));
+    } finally {
+      setArchiveTarget(null);
+      setBusy(false);
+    }
+  };
+
+  const openSuspend = (user) => {
+    setActionError('');
+    setSuccess('');
+    setSuspendError('');
+    setSuspending({ user, mode: 'for', count: '1', unit: 'weeks', date: '', reason: '' });
+  };
+  /** A Date, null (until an Admin lifts it), or undefined while nothing valid is chosen. */
+  const suspendUntil = (() => {
+    if (!suspending || suspending.mode === 'open') return null;
+    if (suspending.mode === 'date') return suspending.date ? new Date(`${suspending.date}T00:00`) : undefined;
+    const count = Number(suspending.count);
+    return Number.isInteger(count) && count >= 1 && count <= 365 ? suspensionEnd(count, suspending.unit) : undefined;
+  })();
+
+  const confirmSuspend = async (event) => {
+    event.preventDefault();
+    if (suspendUntil === undefined) { setSuspendError(suspending.mode === 'date' ? 'Choose a date.' : 'Enter a whole number from 1 to 365.'); return; }
+    setBusy(true);
+    setSuspendError('');
+    try {
+      const { user, reason } = suspending;
+      await api.post(`/users/${user.id}/suspend`, { suspended_until: suspendUntil ? suspendUntil.toISOString() : null, reason: reason.trim() || null });
+      setSuspending(null);
+      setSuccess(`${user.full_name} was suspended ${suspendUntil ? `until ${formatDate(suspendUntil, true)}` : 'until an Admin lifts it'}.`);
+      await remote.reload();
+    } catch (error) {
+      setSuspendError(firstValidationMessage(error));
     } finally {
       setBusy(false);
     }
+  };
+
+  /** Lift a suspension, or activate an account that was deactivated before. */
+  const giveAccess = async (user) => {
+    setActionError('');
+    setSuccess('');
+    try {
+      if (user.account_status === 'suspended') await api.post(`/users/${user.id}/restore`);
+      else await api.put(`/users/${user.id}`, { account_status: 'active' });
+      setSuccess(`${user.full_name} is active again and can sign in.`);
+      await remote.reload();
+    } catch (error) {
+      setActionError(firstValidationMessage(error));
+    }
+  };
+
+  const menuOf = (user) => {
+    if (['invited', 'expired', 'declined'].includes(user.invite_state)) {
+      return [
+        { label: 'Resend invite', run: () => void resend(user) },
+        { label: 'Cancel invite', danger: true, run: () => { setActionError(''); setSuccess(''); setCancelTarget(user); } },
+      ];
+    }
+    const status = user.account_status;
+    return [
+      status === 'active' && { label: 'Send password reset', run: () => void resend(user, 'send-password-reset') },
+      status === 'suspended' && { label: 'Lift suspension', run: () => void giveAccess(user) },
+      status === 'inactive' && { label: 'Activate', run: () => void giveAccess(user) },
+      status !== 'inactive' && { label: status === 'suspended' ? 'Change suspension' : 'Suspend', run: () => openSuspend(user) },
+      { label: 'Archive', danger: true, run: () => openArchive(user) },
+    ].filter(Boolean);
   };
 
   const roleOf = (user) => user.role?.name || user.role;
@@ -317,29 +376,10 @@ export default function Users() {
     }
   };
 
-  /** Deactivate: signed out and blocked until activated again. Nothing is deleted. */
-  const setAccess = async (user, active) => {
-    setActionError('');
-    setSuccess('');
-    setBusy(true);
-    try {
-      if (active) await api.put(`/users/${user.id}`, { account_status: 'active' });
-      else await api.delete(`/users/${user.id}`);
-      setSuccess(active ? `${user.full_name} was activated and can sign in again.` : `${user.full_name} was deactivated and can no longer sign in.`);
-      await remote.reload();
-    } catch (error) {
-      setActionError(firstValidationMessage(error));
-    } finally {
-      setOffTarget(null);
-      setBusy(false);
-    }
-  };
-
   const meta = waiting ? remote.data?.meta ?? PAGE_META : remote.data?.meta;
   const paged = { page: meta?.current_page ?? 1, pages: meta?.last_page ?? 1, total: meta?.total ?? 0, perPage: meta?.per_page ?? 8, setPage };
-  const cols = tab === 'branch'
-    ? 'grid-cols-[minmax(230px,2.4fr)_minmax(110px,1fr)_minmax(120px,1fr)_minmax(150px,1.4fr)_minmax(200px,1.6fr)]'
-    : 'grid-cols-[minmax(230px,2.4fr)_minmax(100px,1fr)_minmax(80px,.7fr)_minmax(80px,.7fr)_minmax(150px,1.4fr)_minmax(200px,1.6fr)]';
+  // The same columns in both tabs (Created takes the place of Time in and Time out), so nothing jumps.
+  const cols = 'grid-cols-[minmax(230px,2.4fr)_minmax(110px,1fr)_minmax(80px,.7fr)_minmax(80px,.7fr)_minmax(160px,1.4fr)_minmax(200px,1.6fr)]';
 
   return (
     <div className="page-container w-full max-w-[1680px] mx-auto box-border px-[14px] min-[861px]:pl-[34px] min-[861px]:pr-[20px] pt-[18px] pb-[24px] flex flex-col gap-[18px]">
@@ -347,8 +387,8 @@ export default function Users() {
         <h1 className="m-0 text-[26px] leading-tight font-extrabold text-text uppercase tracking-[.02em]">User management</h1>
         <div role="tablist" aria-label="User account types" className="flex flex-wrap items-center gap-1 border-b border-line">
           {TABS.map(([key, label]) => (
-            <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => { setTab(key); setPage(1); }}
-              className={`ui-focus px-[14px] py-[10px] -mb-px bg-transparent border-0 border-b-2 border-solid text-[14px] font-semibold cursor-pointer ${tab === key ? 'border-[#6366f1] text-text' : 'border-transparent text-muted hover:text-text'}`}>
+            <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => switchTab(key)}
+              className={`ui-focus px-[14px] py-[10px] -mb-px bg-transparent border-0 border-b-2 border-solid text-[14px] font-semibold cursor-pointer transition-colors duration-200 ${tab === key ? 'border-[#6366f1] text-text' : 'border-transparent text-muted hover:text-text'}`}>
               {label}{tabDot(key)}
             </button>
           ))}
@@ -363,30 +403,32 @@ export default function Users() {
           <input value={search} onChange={(e) => { setPage(1); setSearch(e.target.value); }} placeholder="Search by name, email or User ID" aria-label="Search users" className="flex-1 min-w-0 border-0 bg-transparent text-text text-[14px] outline-none placeholder:text-placeholder" />
           <ClearButton show={search} onClear={() => { setPage(1); setSearch(''); }} what="search" />
         </label>
-        {tab === 'staff' && (
-          <label className={FILTER_BOX}>Role
+        <span inert={tab !== 'staff'} className={`flex overflow-hidden rounded-[10px] transition-[max-width,opacity,margin] duration-200 ease-out ${tab === 'staff' ? 'max-w-[280px] opacity-100' : 'max-w-0 opacity-0 -ml-2'}`}>
+          <label className={`${FILTER_BOX} whitespace-nowrap`}>Role
             <select value={roleFilter} onChange={(e) => { setPage(1); setRoleFilter(e.target.value); }} aria-label="Filter by role" className={FILTER_INPUT}>
               <option value="">All roles</option>
               {['admin', 'marketing', 'sales', 'logistics'].map((item) => <option key={item} value={item}>{titleCase(item)}</option>)}
             </select>
             <ClearButton show={roleFilter} onClear={() => { setPage(1); setRoleFilter(''); }} what="role" />
           </label>
-        )}
+        </span>
         <button type="button" className="ui-btn ui-btn-primary" onClick={openCreate}><FaUserPlus aria-hidden="true" /> New user</button>
       </div>
 
       <section className="border border-line rounded-[10px] bg-panel overflow-hidden">
-        <SkeletonShape when={waiting} label="Loading users">
         {!visibleUsers.length ? (
-          (tab === 'branch' && !search.trim()
+          <div className="ui-fade">{tab === 'branch' && !search.trim()
             ? <EmptyState art="people" label="No *franchisee accounts* yet" detail="Create one for an approved applicant. Archived accounts are in Admin settings." />
-            : <EmptyState art={search.trim() ? 'search' : 'people'} label={search.trim() ? 'No *users* found' : 'No *users* with this role'} detail={search.trim() ? 'Check the spelling. Archived users are in Admin settings.' : 'Choose another role. Archived users are in Admin settings.'} />)
+            : <EmptyState art={search.trim() ? 'search' : 'people'} label={search.trim() ? 'No *users* found' : 'No *users* with this role'} detail={search.trim() ? 'Check the spelling. Archived users are in Admin settings.' : 'Choose another role. Archived users are in Admin settings.'} />}</div>
         ) : (
           <div role="table" aria-label={tab === 'branch' ? 'Franchisee accounts' : 'Staff accounts'} className="overflow-x-auto">
             <div role="row" className={`grid ${cols} gap-x-5 items-center min-w-[880px] px-5 min-h-[46px] border-b border-line bg-panel-2 text-[11.5px] font-bold uppercase tracking-[.06em] text-muted`}>
-              {['User', 'Role', ...(tab === 'branch' ? ['Created'] : ['Time in', 'Time out']), 'Status'].map((head) => <span key={head} role="columnheader">{head}</span>)}
+              {['User', 'Role', ...(tab === 'branch' ? ['Created'] : ['Time in', 'Time out']), 'Status'].map((head) => <span key={head} role="columnheader" className={head === 'Created' ? 'col-span-2' : undefined}>{head}</span>)}
               <span role="columnheader" className="text-right">Actions</span>
             </div>
+            {/* A new list fades in: first its loading view, then its rows. */}
+            <div key={`${tab}-${waiting}`} className="ui-fade min-w-[880px]">
+            <SkeletonShape when={waiting} label="Loading users">
             {visibleUsers.map((user) => {
               const presence = user.presence || {};
               const isSelf = String(user.id) === String(currentUser?.id);
@@ -396,7 +438,7 @@ export default function Users() {
               return (
                 <div role="row" key={user.id} onClick={() => see(user)} className={`grid ${cols} gap-x-5 items-center min-w-[880px] px-5 py-[13px] border-b border-line text-[13.5px] text-text ${newsOf(user) ? 'cursor-pointer hover:bg-hover' : ''}`}>
                   <span role="cell" className="flex items-center gap-[13px] min-w-0">
-                    <span aria-hidden="true" className={`flex-none grid place-items-center w-[38px] h-[38px] rounded-full border text-[12.5px] font-bold ${isSelf ? 'border-[#6366f1] bg-[#4f46e5] text-white' : badge.key === 'active' ? 'border-[#433f94] bg-[#2b2768] text-[#e4e2ff] light:border-[#c3c0f5] light:bg-[#eceafe] light:text-[#3f37b8]' : 'border-line-strong bg-surface-strong text-text-secondary'}`}>{initials(user.full_name)}</span>
+                    <Avatar name={user.full_name} role={role} blank={waiting} />
                     <span className="flex flex-col gap-[2px] min-w-0">
                       <span className="flex items-center min-w-0 text-[15px] font-bold"><NewsDot news={newsOf(user)} /><span className="truncate">{user.full_name}</span></span>
                       <span className="text-[12.5px] text-muted truncate">{user.email}</span>
@@ -404,40 +446,34 @@ export default function Users() {
                     </span>
                   </span>
                   <span role="cell"><span className={`${PILL} ${role === 'admin' ? 'border-[#433f94] bg-[#2b2768] text-[#e4e2ff] light:border-[#c3c0f5] light:bg-[#eceafe] light:text-[#3f37b8]' : 'border-line-strong bg-input-bg text-text'}`}>{titleCase(role)}</span></span>
-                  {tab === 'branch' ? <span role="cell">{formatDate(user.created_at)}</span> : (
+                  {tab === 'branch' ? <span role="cell" className="col-span-2">{formatDate(user.created_at)}</span> : (
                     <>
                       <span role="cell" className="tabular-nums">{clock(presence.time_in)}</span>
                       <span role="cell" className="tabular-nums">{clock(presence.time_out)}</span>
                     </>
                   )}
                   <span role="cell" className="flex flex-col items-start gap-[4px] min-w-0">
-                    <span className={`${PILL} ${PILL_TONE[badge.key] ?? ''}`} style={badge.style}><span aria-hidden="true" className={`w-[7px] h-[7px] rounded-full ${badge.key === 'active' ? 'bg-[#38bdf8]' : 'bg-current'}`} />{badge.label}</span>
+                    <span className={`${PILL} ${waiting ? 'border-line' : PILL_TONE[badge.key] ?? ''}`} style={badge.style}><span aria-hidden="true" className={`w-[7px] h-[7px] rounded-full ${waiting ? 'bg-transparent' : badge.key === 'active' ? 'bg-[#38bdf8]' : 'bg-current'}`} />{badge.label}</span>
                     {badge.detail && <span className="text-[11.5px] text-muted">{badge.detail}</span>}
                   </span>
                   <span role="cell" className="flex justify-end gap-2">
                     {isSelf ? (
                       <span className={`${PILL} min-h-[28px] border-line-strong bg-input-bg text-text-secondary`}><FaShieldHalved aria-hidden="true" className="text-[11px]" />Your account</span>
-                    ) : pending ? (
-                      <>
-                        <button type="button" className={ROW_PLAIN} aria-label={`Resend the invite to ${user.full_name}`} onClick={() => void resend(user)}>Resend invite</button>
-                        <button type="button" className={ROW_QUIET} aria-label={`Cancel the invite of ${user.full_name}`} onClick={() => { setActionError(''); setSuccess(''); setCancelTarget(user); }}>Cancel</button>
-                      </>
                     ) : (
                       <>
-                        <button type="button" className={ROW_PLAIN} aria-label={`Edit ${user.full_name}`} onClick={() => openEdit(user)}><FaPen aria-hidden="true" className="text-[11px]" />Edit</button>
-                        {user.account_status === 'active'
-                          ? <button type="button" className={ROW_QUIET} aria-label={`Deactivate ${user.full_name}`} onClick={() => { setActionError(''); setSuccess(''); setOffTarget(user); }}><FaBan aria-hidden="true" className="text-[12px]" />Deactivate</button>
-                          : <button type="button" className={ROW_ACCENT} disabled={busy} aria-label={`Activate ${user.full_name}`} onClick={() => void setAccess(user, true)}><FaRegCircleCheck aria-hidden="true" className="text-[13px]" />Activate</button>}
+                        {!pending && <button type="button" className={ROW_PLAIN} aria-label={`Edit ${user.full_name}`} onClick={() => openEdit(user)}><FaPen aria-hidden="true" className="text-[11px]" />Edit</button>}
+                        <RowMenu label="Update" name={user.full_name} items={menuOf(user)} className={ROW_PLAIN} />
                       </>
                     )}
                   </span>
                 </div>
               );
             })}
+            </SkeletonShape>
+            </div>
           </div>
         )}
         <div className="-mt-px"><Pager paged={paged} label="users" marks={waiting ? [] : remote.data?.meta?.news_pages ?? []} /></div>
-        </SkeletonShape>
       </section>
 
       {showCreate && (
@@ -534,26 +570,56 @@ export default function Users() {
               </Field>
             </form>
           )}
-          <div className="flex flex-wrap items-center gap-2 mt-[18px] pt-[16px] border-t border-line">
-            {editing.user.account_status === 'active' && <button type="button" className={ROW_PLAIN} onClick={() => { const { user } = editing; setEditing(null); void resend(user, 'send-password-reset'); }}>Send password reset</button>}
-            <button type="button" className={ROW_PLAIN} onClick={() => { const { user } = editing; setEditing(null); openArchive(user); }}>Archive (suspend)</button>
-          </div>
         </Modal>
       )}
 
-      {offTarget && (
+      {suspending && (
         <Modal
-          title={`Deactivate ${offTarget.full_name}?`}
+          title={suspending.user.account_status === 'suspended' ? `Change the suspension of ${suspending.user.full_name}` : `Suspend ${suspending.user.full_name}`}
           size="small"
-          onClose={() => setOffTarget(null)}
+          onClose={() => setSuspending(null)}
           footer={(
             <>
-              <button type="button" onClick={() => setOffTarget(null)}>Cancel</button>
-              <button type="button" className={DANGER} disabled={busy} onClick={() => void setAccess(offTarget, false)}>{busy ? 'Deactivating…' : 'Deactivate'}</button>
+              <button type="button" onClick={() => setSuspending(null)}>Cancel</button>
+              <button className={DANGER} form="suspend-form" disabled={busy}>{busy ? 'Saving…' : 'Suspend'}</button>
             </>
           )}
         >
-          <p className="m-0 text-[14px] leading-[1.6]">They are signed out now and cannot sign in until an Admin activates the account again. Their records stay.</p>
+          <Notice type="error">{suspendError}</Notice>
+          <form id="suspend-form" noValidate className={FORM_GRID} onSubmit={confirmSuspend}>
+            <Field label="How long" full>
+              <select value={suspending.mode} onChange={(e) => { setSuspendError(''); setSuspending({ ...suspending, mode: e.target.value }); }} aria-label="How long">
+                <option value="for">A number of days, weeks or months</option>
+                <option value="date">Until a date</option>
+                <option value="open">Until an Admin lifts it</option>
+              </select>
+            </Field>
+            {suspending.mode === 'for' && (
+              <>
+                <Field label="Number">
+                  <input type="number" min="1" max="365" step="1" value={suspending.count} onChange={(e) => setSuspending({ ...suspending, count: e.target.value })} aria-label="Number" />
+                </Field>
+                <Field label="Unit">
+                  <select value={suspending.unit} onChange={(e) => setSuspending({ ...suspending, unit: e.target.value })} aria-label="Unit">
+                    <option value="days">Days</option>
+                    <option value="weeks">Weeks</option>
+                    <option value="months">Months</option>
+                  </select>
+                </Field>
+              </>
+            )}
+            {suspending.mode === 'date' && (
+              <Field label="First day they can sign in again" full>
+                <input type="date" min={localDateTimeInput(suspensionEnd(1, 'days')).slice(0, 10)} value={suspending.date} onChange={(e) => setSuspending({ ...suspending, date: e.target.value })} aria-label="First day they can sign in again" />
+              </Field>
+            )}
+            <Field label="Reason (optional)" full>
+              <textarea rows={2} maxLength={2000} value={suspending.reason} onChange={(e) => setSuspending({ ...suspending, reason: e.target.value })} placeholder="e.g. On leave" />
+            </Field>
+            <p className="col-span-full m-0 text-[13px] leading-[1.6] text-muted">
+              They are signed out now. {suspendUntil ? <>They can sign in again on <strong className="text-text">{formatDate(suspendUntil, true)}</strong>.</> : suspendUntil === null ? 'They cannot sign in until an Admin lifts the suspension.' : ''}
+            </p>
+          </form>
         </Modal>
       )}
 
@@ -593,41 +659,20 @@ export default function Users() {
 
       {archiveTarget && (
         <Modal
-          title={`Archive ${archiveTarget.full_name}`}
+          title={`Archive ${archiveTarget.full_name}?`}
           onClose={() => setArchiveTarget(null)}
           size="small"
-          footer={archiveStep === 'warn' ? (
+          footer={(
             <>
               <button type="button" onClick={() => setArchiveTarget(null)}>Cancel</button>
-              <button type="button" className={PRIMARY} onClick={() => setArchiveStep('form')}>Continue</button>
-            </>
-          ) : (
-            <>
-              <button type="button" onClick={() => setArchiveStep('warn')}>Back</button>
-              <button className={DANGER} form="archive-form" disabled={busy}>{busy ? 'Archiving…' : 'Confirm'}</button>
+              <button type="button" className={DANGER} disabled={busy} onClick={confirmArchive}>{busy ? 'Archiving…' : 'Archive'}</button>
             </>
           )}
         >
-          {archiveStep === 'warn' ? (
-            <p className="m-0 text-[14px] leading-[1.6]">
-              Archiving this user will suspend their account. They won&apos;t be able to sign in until the suspension ends or an Admin restores them.
-            </p>
-          ) : (
-            <>
-              <Notice type="error">{archiveError}</Notice>
-              <form id="archive-form" className={FORM_GRID} onSubmit={confirmArchive}>
-                <Field label="Suspension start" required hint="Now, or a later date and time.">
-                  <input required type="datetime-local" value={archiveForm.from} onChange={(e) => setArchiveForm({ ...archiveForm, from: e.target.value })} />
-                </Field>
-                <Field label="End (optional)" hint="Empty: until an Admin restores them. Restored automatically after this time.">
-                  <input type="datetime-local" min={archiveForm.from} value={archiveForm.until} onChange={(e) => setArchiveForm({ ...archiveForm, until: e.target.value })} />
-                </Field>
-                <Field label="Reason (optional)" full>
-                  <textarea rows={3} maxLength={2000} value={archiveForm.reason} onChange={(e) => setArchiveForm({ ...archiveForm, reason: e.target.value })} placeholder="e.g. On leave, left the company" />
-                </Field>
-              </form>
-            </>
-          )}
+          <p className="m-[0_0_14px] text-[14px] leading-[1.6]">They are signed out, cannot sign in, and leave this list. Restore the account any time in Admin settings.</p>
+          <Field label="Reason (optional)">
+            <textarea rows={2} maxLength={2000} value={archiveReason} onChange={(e) => setArchiveReason(e.target.value)} placeholder="e.g. Left the company" />
+          </Field>
         </Modal>
       )}
     </div>
