@@ -9,6 +9,7 @@ import { role, roleName } from '../lib/middleware.ts';
 import { PERMISSIONS } from '../config/roles.ts';
 import { STAGE_ORDER } from '../services/pipeline.ts';
 import { progress } from '../services/applicantModel.ts';
+import { followUpSettings } from '../services/followUp.ts';
 import { BEFORE_DELIVERY, sqlList, STATUSES as SUPPLY_STATUSES } from '../services/supplyStatus.ts';
 
 export const analyticsRoutes = new Hono<AppEnv>();
@@ -23,11 +24,11 @@ const monthKey = (year: number, month: number) => {
   const d = new Date(Date.UTC(year, month - 1, 1));
   return d.toISOString().slice(0, 7);
 };
-const shiftMonth = (key: string, by: number) => {
+export const shiftMonth = (key: string, by: number) => {
   const [y, m] = key.split('-').map(Number);
   return monthKey(y, m + by);
 };
-const monthsBetween = (from: string, to: string) => {
+export const monthsBetween = (from: string, to: string) => {
   const [a, b] = from.split('-').map(Number);
   const [c, d] = to.split('-').map(Number);
   return (c - a) * 12 + (d - b);
@@ -40,12 +41,12 @@ const addMonthsToDate = (date: string, by: number) => {
   return `${key}-${String(Math.min(d, last)).padStart(2, '0')}`;
 };
 /** The range is measured from the start of `from` to the end of `to`, so ending on the 36-month mark is over. */
-const overThirtySixMonths = (from: string, to: string) => addMonthsToDate(from, 35) <= to;
+export const overThirtySixMonths = (from: string, to: string) => addMonthsToDate(from, 35) <= to;
 const monthLabel = (key: string) => `${MONTH_NAMES[Number(key.slice(5, 7)) - 1]} ${key.slice(0, 4)}`;
 const dayOnly = (value: unknown) => String(value).slice(0, 10);
 
 /** Admin and Marketing type the source by hand, so every spelling of a channel collapses into one key. */
-function normalizeSource(source: unknown): string {
+export function normalizeSource(source: unknown): string {
   // Older form inquiries were saved as "Form · <channel>" or "Website form": they count under the channel.
   const value = String(source ?? '').trim().toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
     .replace(/^form (?=\S)/, '').replace(/^website form$/, 'other');
@@ -67,7 +68,7 @@ async function convertedIds(db: Db, inquiries: Row[]): Promise<Set<number>> {
   const ids = new Set(linked.map((l) => l.inquiry_id));
   return new Set(inquiries.filter((i) => i.status === 'converted' || ids.has(i.id)).map((i) => i.id));
 }
-const conversionOf = (rows: Row[], converted: Set<number>) => {
+export const conversionOf = (rows: { id: any }[], converted: Set<number>) => {
   const hit = rows.filter((r) => converted.has(r.id)).length;
   return { converted: hit, total: rows.length, percent: percent(hit, rows.length) };
 };
@@ -262,21 +263,24 @@ analyticsRoutes.get('/analytics/franchising-dashboard', role('admin', 'sales'), 
   if (demand.length) insights.push({ type: 'demand', message: `${demand.map((d) => d.name).join(', ')} ${demand.length === 1 ? 'is' : 'are'} the most produced this week across branches.` });
   const count = async (sql: string, values: unknown[] = []) => Number((await db.query(sql, values))[0].n);
   const activeApplicants = await count(`select count(*)::int as n from applicants where status not in ('rejected', 'active_franchisee') ${activeOnly}`);
-  const completedApplicants = await count(`select count(*)::int as n from applicants where status in ('approved', 'active_franchisee') ${activeOnly}`);
+  const activeFranchisees = await count(`select count(*)::int as n from applicants where status = 'active_franchisee' ${activeOnly}`);
   const activeBranches = await count(`select count(*)::int as n from franchise_locations where type = 'franchise' and is_active = true`);
-  insights.push({ type: 'coverage', message: `${activeApplicants} candidates are in the pipeline across ${activeBranches} active branches.` });
+  insights.push({ type: 'coverage', message: `${activeApplicants} applicants are in process now, and ${activeBranches} branches are active.` });
   insights.push({
     type: 'conversion',
-    message: activeApplicants + completedApplicants > 0 ? `${completedApplicants} of ${activeApplicants + completedApplicants} pipeline candidates have been approved so far.` : 'No candidates are currently in the pipeline.',
+    message: activeApplicants + activeFranchisees > 0 ? `${activeFranchisees} of ${activeApplicants + activeFranchisees} applicants are now active franchisees.` : 'There are no applicants yet.',
   });
 
   const alerts: Row[] = [];
   const critical = await count(`select count(*)::int as n from inventories where current_stock <= critical_level`);
   if (critical > 0) alerts.push({ severity: 'danger', message: `${critical} inventory item(s) have reached the critical level.` });
+  // The same clock as Stalled on the Applicants page: days in the stage, or since the last contact logged.
+  const { stalled_days: stalledDays } = await followUpSettings(db);
   const stalled = await count(
-    `select count(*)::int as n from applicants a where a.status = 'scheduled' ${includeArchived ? '' : 'and a.archived_at is null'} and not exists (select 1 from activity_schedules s where s.applicant_id = a.id and s.starts_at >= now() - interval '14 days')`,
+    `select count(*)::int as n from applicants a where a.archived_at is null and a.status <> 'rejected' and coalesce(a.stage, 'orientation') <> 'active'
+       and greatest(coalesce(a.stage_entered_at, a.created_at), (select max(f.contacted_at) from follow_ups f where f.followable_type = 'applicant' and f.followable_id = a.id)) <= now() - make_interval(days => $1::int)`, [stalledDays],
   );
-  if (stalled > 0) alerts.push({ severity: 'warning', message: `${stalled} scheduled applicant(s) have no activity in the last 14 days.` });
+  if (stalled > 0) alerts.push({ severity: 'warning', message: `${stalled} applicant(s) are stalled: ${stalledDays} or more days without an update.` });
   const pending = await count(`select count(*)::int as n from payments where status = 'pending' and created_at <= now() - interval '3 days'`);
   if (pending > 0) alerts.push({ severity: 'warning', message: `${pending} payment(s) are awaiting verification.` });
   const late = await count(`select count(*)::int as n from supply_requests where status in (${sqlList(BEFORE_DELIVERY)}) and coalesce(confirmed_delivery_date, target_delivery_date) < $1::date`, [today]);

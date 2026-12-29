@@ -25,6 +25,7 @@ import { branchRoutes } from './routes/branches.ts';
 import { profitTrackRoutes } from './routes/profittrack.ts';
 import { forecastRoutes } from './routes/estimatedRequirement.ts';
 import { analyticsRoutes } from './routes/analytics.ts';
+import { dashboardRoutes } from './routes/dashboard.ts';
 import { barangaysOf, locationReference } from './services/psgc.ts';
 import { redesignRoutes } from './routes/redesign.ts';
 import { publicRoutes } from './routes/publicRoutes.ts';
@@ -136,6 +137,7 @@ export function createApp(deps: Deps, allowedOrigins: string[] = ['*']) {
   for (const path of ['/estimated-requirement', '/estimated-requirement/*', '/analytics/*']) app.use(path, authenticate);
   app.route('/', forecastRoutes);
   app.route('/', analyticsRoutes);
+  app.route('/', dashboardRoutes);
 
   // Built-in PSGC reference list (provinces + cities/municipalities) for the location picker. Read-only.
   app.get('/ph-locations', authenticate, async (c) => {

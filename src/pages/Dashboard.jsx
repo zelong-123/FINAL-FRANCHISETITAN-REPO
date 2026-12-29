@@ -15,26 +15,22 @@ import { api } from '../lib/api';
 import useRemote from '../lib/useRemote';
 import { formatDate, formatNumber, localDateInputValue, titleCase } from '../lib/format';
 import { kpiConversionRate } from '../lib/conversion';
-import RecordCode from '../components/RecordCode';
 import { downloadCsv, downloadPdf } from '../lib/export';
-import { EmptyState, Notice, PageHeader, Pagination, StatusBadge } from '../components/ApiUi';
+import { EmptyState, Notice, PageHeader, Pagination } from '../components/ApiUi';
 import { useAuth } from '../context/AuthContext';
 import { can, panelsFor } from '../lib/roleAccess';
 import {
-  AcquisitionBars,
-  ApplicantFunnel,
   CountUp,
   FulfillmentTrend,
   InventoryDonut,
   ProductionTrendCombo,
-  SourceDonut,
   StageBarChart,
   StageChevronChart,
   SupplyStageTracker,
   TopBranchesBars,
 } from '../components/dashboard/Charts';
 import SkeletonView from '../components/SkeletonView';
-import { FollowUpBySalesTable } from '../components/dashboard/FollowUpPanels';
+import { ApplicantProgress, FollowUpBySales, FollowUpMine, InquiriesOverTime, LeadBreakdown, RecentApplicants, StagesNow } from '../components/dashboard/InquiryCharts';
 
 /* ------------------------------------------------------------------ */
 /* Shared building blocks                                              */
@@ -67,11 +63,17 @@ function PanelShell({ title, subtitle, actions, children, chart = false, large =
 /** Sample data that gives the first loading view of each panel its shape. Never shown as text. */
 const repeat = (length, make) => Array.from({ length }, (_, i) => make(i));
 const SAMPLE = {
-  kpis: { total_inquiries: 100, active_applicants: 100, conversion_rate_percent: 75.25, supply_requests: 100, fulfillment_rate_percent: 75.25, critical_inventory_items: 10, endorsed_inquiries: 100, converted_inquiries: 75 },
-  funnel: { inquiry: 100, qualified: 10, scheduled: 50, approved: 15, active_franchisee: 10 },
+  kpis: { total_inquiries: 100, active_applicants: 100, conversion_rate_percent: 75.25, supply_requests: 100, fulfillment_rate_percent: 75.25, critical_inventory_items: 10, endorsed_inquiries: 100, converted_inquiries: 75, new_applicants: 100, became_franchisees: 10, needs_follow_up: 10 },
+  pipeline: {
+    trend_unit: 'month', trend: repeat(12, (i) => ({ key: i, label: 'Jan 2026', inquiries: 10, applicants: 5 })),
+    by_source: ['Facebook', 'Email', 'Referral', 'Viber', 'Walk-in'].map((name, i) => ({ name, leads: 20 - i * 3, applicants: 10, active: 2 })), by_brand: [],
+    progress: repeat(9, (i) => ({ key: i, label: 'Orientation', reached: 90 - i * 9, here: 9, stopped: 0 })),
+    stages_now: ['Orientation & Tasting', 'Application', 'LOI & Site Assessment', 'Franchise Agreement', 'Setup & Training', 'Branch Account & Activation', 'Active franchisee'].map((label, i) => ({ key: i, label, count: 14 - i * 2 })),
+    recent: repeat(6, (i) => ({ id: i, name: 'Applicant name', code: 'APL-2026-00000', brand: 'Brand', applied: '2026-01-01', stage_label: 'Orientation & Tasting', waiting_on: 'Sales' })),
+    follow_up: { thresholds: { overdue_days: 7, stalled_days: 14 }, total: 3, by_sales: repeat(2, (i) => ({ sales_user_id: i, full_name: 'Sales user name', applicants: 10, overdue: 10, stalled: 10 })), list: repeat(3, (i) => ({ id: i, name: 'Applicant name', flag: 'Overdue', idle_days: 10, stage_label: 'Orientation & Tasting' })) },
+  },
   inventory: { normal: 100, low: 10, critical: 10 },
   branches: repeat(8, (i) => ({ location_id: i, name: 'Brand Branch City Name', quantity: 80 - i * 8, sales: 80 - i * 8 })),
-  applications: repeat(6, (i) => ({ id: i, full_name: 'Applicant name', applicant_code: 'APL-2026-00000', brand: 'Brand', application_date: '2026-01-01', status: 'scheduled' })),
   transactions: repeat(7, (i) => ({ id: i, transaction_date: '2026-01-01T09:00:00+08:00', type: 'replenishment', quantity: -10, balance_after: 1000, inventory: { product: { name: 'Fresh Milk' }, location: { name: 'Franchise Titan Central Warehouse' } }, recorded_by: { full_name: 'Sample name' } })),
   meta: { current_page: 1, last_page: 9, per_page: 7, total: 63 },
   performance: { on_time_rate: 95.5, delivered: 100, on_time: 95, returned_rate: 5.5, submitted: 100, returned: 5 },
@@ -117,7 +119,7 @@ function presetRange(key) {
   else if (key === '30d') from.setDate(from.getDate() - 29);
   else if (key === '90d') from.setDate(from.getDate() - 89);
   else if (key === 'custom') return null;
-  else from.setMonth(from.getMonth() - 12);
+  else from.setMonth(from.getMonth() - 11, 1); // 12 whole months, this one included
   return { from: localDateInputValue(from), to: localDateInputValue(to), preset: key };
 }
 
@@ -269,30 +271,31 @@ function ArchiveToggle({ value, onChange }) {
 
 const KPI_SETS = {
   admin: [
-    { key: 'total_inquiries', label: 'Total inquiries', Icon: FaHandshake, caption: 'Franchise leads in this range' },
-    { key: 'active_applicants', label: 'Active applicants', Icon: FaUserGroup, tone: 'purple', caption: 'Candidates currently progressing' },
-    { key: 'conversion_rate_percent', label: 'Conversion rate', Icon: FaArrowTrendUp, tone: 'success', suffix: '%', decimals: 2, caption: 'Inquiry-to-applicant performance' },
+    { key: 'total_inquiries', label: 'Total inquiries', Icon: FaHandshake, caption: 'In the chosen dates' },
+    { key: 'active_applicants', label: 'Active applicants', Icon: FaUserGroup, tone: 'purple', caption: 'In process now, any date' },
+    { key: 'conversion_rate_percent', label: 'Conversion rate', Icon: FaArrowTrendUp, tone: 'success', suffix: '%', decimals: 2, caption: 'Inquiries that became applicants' },
     { key: 'supply_requests', label: 'Supply requests', Icon: FaClipboardCheck, caption: 'Orders across the network' },
     { key: 'fulfillment_rate_percent', label: 'Fulfillment rate', Icon: FaTruckFast, suffix: '%', decimals: 2, tone: 'dynamic', caption: 'Completed supply workflow' },
     { key: 'critical_inventory_items', label: 'Critical stock', Icon: FaTriangleExclamation, tone: 'dynamic', caption: 'Items requiring attention' },
   ],
+  // Sales sees only the applicants assigned to them.
   sales: [
-    { key: 'total_inquiries', label: 'Total inquiries', Icon: FaHandshake, caption: 'Franchise leads in this range' },
-    { key: 'endorsed_inquiries', label: 'Endorsed inquiries', Icon: FaArrowTrendUp, tone: 'purple', caption: 'Qualified into the sales pipeline' },
-    { key: 'active_applicants', label: 'Active applicants', Icon: FaUserGroup, caption: 'Candidates currently progressing' },
-    { key: 'conversion_rate_percent', label: 'Conversion rate', Icon: FaCircleCheck, tone: 'success', suffix: '%', decimals: 2, caption: 'Inquiry-to-applicant performance' },
+    { key: 'active_applicants', label: 'My active applicants', Icon: FaUserGroup, tone: 'purple', caption: 'In process now, any date' },
+    { key: 'needs_follow_up', label: 'Need a follow-up', Icon: FaTriangleExclamation, tone: 'dynamic', caption: 'Overdue or stalled now' },
+    { key: 'new_applicants', label: 'New applicants', Icon: FaHandshake, caption: 'Assigned to you, in the chosen dates' },
+    { key: 'became_franchisees', label: 'Became franchisees', Icon: FaCircleCheck, tone: 'success', caption: 'Of those new applicants' },
   ],
   marketing: [
-    { key: 'total_inquiries', label: 'Total inquiries', Icon: FaHandshake, caption: 'Leads acquired in this range' },
-    { key: 'endorsed_inquiries', label: 'Endorsed inquiries', Icon: FaArrowTrendUp, tone: 'purple', caption: 'Endorsed into the sales pipeline' },
-    { key: 'converted_inquiries', label: 'Converted leads', Icon: FaLightbulb, tone: 'success', caption: 'Became franchise applicants' },
-    { key: 'conversion_rate_percent', label: 'Conversion rate', Icon: FaCircleCheck, tone: 'success', suffix: '%', decimals: 2, caption: 'Inquiry-to-applicant performance' },
+    { key: 'total_inquiries', label: 'Total inquiries', Icon: FaHandshake, caption: 'In the chosen dates' },
+    { key: 'endorsed_inquiries', label: 'Endorsed inquiries', Icon: FaArrowTrendUp, tone: 'purple', caption: 'Sent to Admin' },
+    { key: 'converted_inquiries', label: 'Became applicants', Icon: FaUserGroup, tone: 'success', caption: 'Of the inquiries in these dates' },
+    { key: 'conversion_rate_percent', label: 'Conversion rate', Icon: FaCircleCheck, tone: 'success', suffix: '%', decimals: 2, caption: 'Inquiries that became applicants' },
   ],
 };
 
 function kpiTone(descriptor, value) {
   if (descriptor.key === 'fulfillment_rate_percent') return Number(value) >= 80 ? 'success' : 'warning';
-  if (descriptor.key === 'critical_inventory_items') return Number(value) > 0 ? 'danger' : 'success';
+  if (['critical_inventory_items', 'needs_follow_up'].includes(descriptor.key)) return Number(value) > 0 ? 'danger' : 'success';
   return descriptor.tone === 'dynamic' ? '' : (descriptor.tone || '');
 }
 
@@ -330,129 +333,6 @@ function KpiGrid({ role, kpi, loading, error }) {
 /* ------------------------------------------------------------------ */
 /* Panels                                                               */
 /* ------------------------------------------------------------------ */
-
-function AcquisitionBody({ rows, loading, error }) {
-  // Chart panels never swap themselves for an empty box: the chart draws its own
-  // frame with the "No data in this range" note (never a blank rectangle).
-  return (
-    <PanelBody loading={loading} error={error}>
-      <AcquisitionBars rows={rows} />
-    </PanelBody>
-  );
-}
-
-/** Admin/Sales/Marketing build: rows come from the shared, date-filtered overview. */
-function AcquisitionPanel({ rows, loading, error, range }) {
-  return (
-    <PanelShell
-      chart
-      title="Inquiry acquisition"
-      subtitle="Leads per channel from Admin and Marketing entries — hover for conversion"
-      actions={<span className="[.dashboard-page_&]:p-[5px_11px] [.dashboard-page_&]:border [.dashboard-page_&]:border-[color:color-mix(in_srgb,_var(--accent)_26%,_var(--border))] [.dashboard-page_&]:rounded-[999px] [.dashboard-page_&]:text-accent-text [.dashboard-page_&]:[background:color-mix(in_srgb,_var(--accent)_7%,_transparent)] [.dashboard-page_&]:text-[8.5px] [.dashboard-page_&]:font-[700] [.dashboard-page_&]:whitespace-nowrap">{formatDate(range.from)} — {formatDate(range.to)}</span>}
-    >
-      <AcquisitionBody rows={rows} loading={loading} error={error} />
-    </PanelShell>
-  );
-}
-
-// Brand colors for the "By Branch" view (fixed by the spec).
-const BRAND_CATEGORIES = ['Kkopi', 'Daily Dash', 'La Pasta', 'GoDo'];
-const BRAND_COLORS = ['#F97D1B', '#0565D6', '#AF2525', '#769D32'];
-
-const VIEW_OPTIONS = [
-  { value: 'source', label: 'By Source' },
-  { value: 'branch', label: 'By Branch' },
-];
-
-/** Themed dropdown for the Inquiry by source chart (replaces the native select). */
-function ViewDropdown({ value, onChange }) {
-  const [open, setOpen] = useState(false);
-  const rootRef = useRef(null);
-  const current = VIEW_OPTIONS.find((option) => option.value === value) || VIEW_OPTIONS[0];
-
-  useEffect(() => {
-    if (!open) return undefined;
-    const onDown = (event) => {
-      if (rootRef.current && !rootRef.current.contains(event.target)) setOpen(false);
-    };
-    const onKey = (event) => { if (event.key === 'Escape') setOpen(false); };
-    document.addEventListener('mousedown', onDown);
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('mousedown', onDown);
-      document.removeEventListener('keydown', onKey);
-    };
-  }, [open]);
-
-  return (
-    <div className="[.dashboard-page_&]:relative [.dashboard-page_&]:inline-block" ref={rootRef}>
-      <button
-        type="button"
-        className="view-dropdown-button [.dashboard-page_&]:inline-flex [.dashboard-page_&]:items-center [.dashboard-page_&]:gap-[10px] [.dashboard-page_&]:min-h-[30px] [.dashboard-page_&]:p-[0_12px] [.dashboard-page_&]:border [.dashboard-page_&]:border-input-line [.dashboard-page_&]:rounded-[10px] [.dashboard-page_&]:[background:var(--input-bg)] [.dashboard-page_&]:text-text [.dashboard-page_&]:text-[10px] [.dashboard-page_&]:font-[700] [.dashboard-page_&]:tracking-[0.04em] [.dashboard-page_&]:cursor-pointer [.dashboard-page_&]:[transition:border-color_0.16s_ease,_box-shadow_0.16s_ease,_background_0.16s_ease] [.dashboard-page_&:hover]:border-line-strong [.dashboard-page_&:focus-visible]:[outline:none] later:[.dashboard-page_&:focus-visible]:border-accent [.dashboard-page_&:focus-visible]:[box-shadow:0_0_0_4px_color-mix(in_srgb,_var(--accent)_11%,_transparent)] [.dashboard-page_&[aria-expanded='true']]:[outline:none] later:[.dashboard-page_&[aria-expanded='true']]:border-accent [.dashboard-page_&[aria-expanded='true']]:[box-shadow:0_0_0_4px_color-mix(in_srgb,_var(--accent)_11%,_transparent)]"
-        aria-haspopup="listbox"
-        aria-expanded={open}
-        aria-label="Inquiry chart view"
-        onClick={() => setOpen((prev) => !prev)}
-      >
-        {current.label}
-        <svg className="[.dashboard-page_&]:flex-none [.dashboard-page_&]:text-muted [.dashboard-page_&]:[transition:transform_0.16s_ease] [.dashboard-page_.view-dropdown-button[aria-expanded='true']_&]:[transform:rotate(180deg)]" width="10" height="6" viewBox="0 0 10 6" aria-hidden="true">
-          <path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
-        </svg>
-      </button>
-      {open && (
-        <ul className="[.dashboard-page_&]:absolute [.dashboard-page_&]:top-[calc(100%_+_6px)] [.dashboard-page_&]:right-0 [.dashboard-page_&]:z-20 [.dashboard-page_&]:min-w-full [.dashboard-page_&]:m-0 [.dashboard-page_&]:p-1 [.dashboard-page_&]:[list-style:none] [.dashboard-page_&]:border [.dashboard-page_&]:border-line-strong [.dashboard-page_&]:rounded-[10px] [.dashboard-page_&]:[background:var(--panel-2)] [.dashboard-page_&]:[box-shadow:var(--shadow-md)]" role="listbox" aria-label="Inquiry chart view">
-          {VIEW_OPTIONS.map((option) => (
-            <li
-              key={option.value}
-              role="option"
-              aria-selected={option.value === value}
-              className={`[.dashboard-page_&]:p-[7px_10px] [.dashboard-page_&]:rounded-[7px] [.dashboard-page_&]:text-text-secondary [.dashboard-page_&]:text-[10px] [.dashboard-page_&]:font-[650] [.dashboard-page_&]:whitespace-nowrap [.dashboard-page_&]:cursor-pointer [.dashboard-page_&:hover]:[background:var(--hover)] [.dashboard-page_&:hover]:text-text later:[.dashboard-page_&.is-selected]:[background:color-mix(in_srgb,_var(--accent)_16%,_transparent)] later:[.dashboard-page_&.is-selected]:text-accent-text ${option.value === value ? ' is-selected' : ''}`}
-              onClick={() => { onChange(option.value); setOpen(false); }}
-            >
-              {option.label}
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
-  );
-}
-
-function InquirySourcePanel({ sources, branches, loading, error }) {
-  const [view, setView] = useState('source');
-  const entries = Object.entries(sources || {}).map(([name, value]) => ({ name, value }));
-  // Branch counts are keyed by preferred_brand_id; map them to the four brand names.
-  // Backend keys are normalized (lowercase, letters and digits only); look them up the same way.
-  const normalizeBrand = (name) => String(name).toLowerCase().replace(/[^a-z0-9]/g, '');
-  const branchEntries = BRAND_CATEGORIES.map((name) => ({ name, value: Number(branches?.[normalizeBrand(name)] || 0) }));
-  const isBranch = view === 'branch';
-  return (
-    <PanelShell
-      chart
-      title="Inquiry by source"
-      subtitle={isBranch ? 'Lead share per branch' : 'Lead share per acquisition channel'}
-      actions={<ViewDropdown value={view} onChange={setView} />}
-    >
-      <PanelBody loading={loading} error={error}>
-        {isBranch ? (
-          <SourceDonut entries={branchEntries} categories={BRAND_CATEGORIES} colors={BRAND_COLORS} />
-        ) : (
-          <SourceDonut entries={entries} />
-        )}
-      </PanelBody>
-    </PanelShell>
-  );
-}
-
-function ApplicantFunnelPanel({ funnel, loading, error }) {
-  return (
-    <PanelShell chart title="Applicant funnel" subtitle="Drop-off between pipeline stages">
-      <PanelBody loading={loading} error={error}>
-        <ApplicantFunnel funnel={funnel ?? (loading ? SAMPLE.funnel : undefined)} />
-      </PanelBody>
-    </PanelShell>
-  );
-}
 
 function InventoryHealthPanel({ status, loading, error, title, subtitle }) {
   return (
@@ -543,47 +423,25 @@ function ExportButtons({ rows, label, onCsv, onPdf }) {
   );
 }
 
-function RecentApplicationsPanel({ applications, loading, error }) {
-  const rows = applications || [];
-  const headers = ['Candidate', 'Brand', 'Status', 'Application date'];
-  const exportRows = rows.map((applicant) => [
-    applicant.full_name,
-    applicant.brand || 'No brand',
-    titleCase(String(applicant.status || '').replaceAll('_', ' ')),
-    applicant.application_date,
-  ]);
-
+function RecentApplicantsPanel({ rows = [], range, loading, error }) {
+  const headers = ['Applicant', 'Applicant ID', 'Brand', 'Stage', 'Waiting on', 'Application date'];
+  const exportRows = rows.map((row) => [row.name, row.code, row.brand || 'No brand', row.stage_label, row.waiting_on || '', row.applied]);
   return (
     <PanelShell
       large
-      title="Recent franchise applications"
-      subtitle="Newest candidates in the pipeline"
+      title="Recent applicants"
+      subtitle="The newest in the chosen dates"
       actions={(
         <ExportButtons
           rows={rows}
-          label="applications"
-          onCsv={() => downloadCsv('recent-franchise-applications', headers, exportRows)}
-          onPdf={() => downloadPdf('recent-franchise-applications', headers, exportRows, 'Recent franchise applications', `Range ${formatDate(exportRows[0]?.[3])} — today`)}
+          label="applicants"
+          onCsv={() => downloadCsv('recent-applicants', headers, exportRows)}
+          onPdf={() => downloadPdf('recent-applicants', headers, exportRows, 'Recent applicants', `${formatDate(range.from)} to ${formatDate(range.to)}`)}
         />
       )}
     >
-      <PanelBody
-        loading={loading}
-        error={error}
-        empty={rows.length ? null : <EmptyState small art="people" label="No *applications* to show" detail="New applicants will show up here." />}
-      >
-        <div className="p-[5px_18px_15px] [&>div]:min-h-[42px] [&>div]:flex [&>div]:items-center [&>div]:justify-between [&>div]:gap-3 [&>div]:border-b [&>div]:border-b-line [&>div]:text-text-secondary [&>div]:text-[9px] [&>div:last-child]:border-b-0 [&_strong]:text-text">
-          {(loading && !rows.length ? SAMPLE.applications : rows).map((applicant) => (
-            <div key={applicant.id}>
-              <span>
-                {applicant.full_name}
-                {applicant.applicant_code && <> · <RecordCode code={applicant.applicant_code} label="Applicant ID" /></>}
-                <small className="muted-note text-muted text-[8px] leading-[1.6]"> · {applicant.brand || 'No brand'} · {formatDate(applicant.application_date)}</small>
-              </span>
-              <StatusBadge value={applicant.status} />
-            </div>
-          ))}
-        </div>
+      <PanelBody loading={loading} error={error} empty={rows.length ? null : <EmptyState small art="people" label="No *applicants* in these dates" detail="Choose wider dates to see more." />}>
+        <RecentApplicants rows={rows} />
       </PanelBody>
     </PanelShell>
   );
@@ -771,22 +629,22 @@ function FulfillmentTrendPanel({ rows, loading, error }) {
 /* Role dashboards driven by the central panel config                   */
 /* ------------------------------------------------------------------ */
 
-const OVERVIEW_PANELS = ['kpi', 'inquirySource', 'applicantFunnel', 'inventoryHealth', 'fulfillmentTrend'];
-const FRANCHISE_PANELS = ['salesTrend', 'topBranches', 'insights', 'recentApplications'];
+const OVERVIEW_PANELS = ['inventoryHealth', 'fulfillmentTrend'];
+const PIPELINE_PANELS = ['kpi', 'inquiryTrend', 'leadSources', 'applicantProgress', 'stagesNow', 'followUpBySales', 'followUpMine', 'recentApplications'];
+const FRANCHISE_PANELS = ['salesTrend', 'topBranches', 'insights'];
 
-/**
- * Renders panels in config order. Inquiry acquisition and Inquiry by source are
- * wrapped in one side-by-side row when they are adjacent (Marketing); every
- * other layout is rendered exactly as before.
- */
+/** Panels shown side by side when the second follows the first. */
+const PAIRS = { inquiryTrend: ['leadSources'], stagesNow: ['followUpBySales', 'followUpMine'] };
+
+/** Renders the panels in their order. */
 function renderPanelList(panels, renderPanel) {
   return panels.flatMap((panel, index) => {
-    if (panel === 'inquirySource' && panels[index - 1] === 'inquiryAcquisition') return [];
-    if (panel === 'inquiryAcquisition' && panels[index + 1] === 'inquirySource') {
+    if (PAIRS[panels[index - 1]]?.includes(panel)) return [];
+    if (PAIRS[panel]?.includes(panels[index + 1])) {
       return [(
-        <div key="chart-row-2" className="chart-row-2 [.dashboard-page_&]:grid [.dashboard-page_&]:grid-cols-[repeat(2,_minmax(0,_1fr))] [.dashboard-page_&]:gap-[18px] [.dashboard-page_&]:items-stretch [.dashboard-page_&]:mb-[18px] [.dashboard-page_&>.data-panel]:min-w-0 [.dashboard-page_&>.data-panel]:h-full [.dashboard-page_&>.data-panel]:m-0 max-[1121px]:later:[.dashboard-page_&]:grid-cols-[1fr]">
+        <div key={`row-${panel}`} className="chart-row-2 [.dashboard-page_&]:grid [.dashboard-page_&]:grid-cols-[repeat(2,_minmax(0,_1fr))] [.dashboard-page_&]:gap-[18px] [.dashboard-page_&]:items-stretch [.dashboard-page_&]:mb-[18px] [.dashboard-page_&>.data-panel]:min-w-0 [.dashboard-page_&>.data-panel]:h-full [.dashboard-page_&>.data-panel]:m-0 max-[1121px]:later:[.dashboard-page_&]:grid-cols-[1fr]">
           {renderPanel(panel)}
-          {renderPanel('inquirySource')}
+          {renderPanel(panels[index + 1])}
         </div>
       )];
     }
@@ -799,7 +657,7 @@ function renderPanelList(panels, renderPanel) {
  * Rendered one after another for now; the groups are the future tab contents.
  */
 const ADMIN_PANEL_GROUPS = {
-  inquiries: ['inquiryAcquisition', 'inquirySource', 'applicantFunnel', 'followUpBySales', 'recentApplications'],
+  inquiries: ['inquiryTrend', 'leadSources', 'applicantProgress', 'stagesNow', 'followUpBySales', 'recentApplications'],
   operation: ['salesTrend', 'topBranches', 'insights'],
   supply: ['stageChevrons', 'supplyPerformance', 'inventoryHealth', 'fulfillmentTrend', 'transactions'],
 };
@@ -815,6 +673,7 @@ function DashboardBody({ role, panels }) {
   const [range, setRange] = useState(() => presetRange('12m'));
   const [period, setPeriod] = useState('month');
   const [includeArchived, setIncludeArchived] = useState(false);
+  const [leadView, setLeadView] = useState('source'); // kept here, so it stays when the dates change
   const [tabState, setTabState] = useState({ active: 'inquiries', direction: 'slide-from-right' });
   const activeTab = tabState.active;
   const slideClass = tabState.direction;
@@ -848,6 +707,16 @@ function DashboardBody({ role, panels }) {
     include_archived: includeArchived ? 1 : 0,
   };
 
+  // Inquiries and applicants: one answer for all of their cards and charts, so they always agree.
+  const needsLeads = panels.some((panel) => PIPELINE_PANELS.includes(panel));
+  const leads = useRemote(
+    async () => (needsLeads ? (await api.get('/analytics/pipeline', rangeQuery)).data : null),
+    [needsLeads, rangeQuery.from, rangeQuery.to, rangeQuery.include_archived],
+  );
+  const lead = leads.data ?? (leads.loading ? SAMPLE.pipeline : {});
+  const mine = role === 'sales';
+
+  // Admin's cards and the Supply tab; Logistics' supply charts.
   const needsOverview = panels.some((panel) => OVERVIEW_PANELS.includes(panel));
   const overview = useRemote(
     async () => (needsOverview ? (await api.get('/analytics/overview', rangeQuery)).data : null),
@@ -898,39 +767,20 @@ function DashboardBody({ role, panels }) {
             )}
           </div>
         );
-      case 'followUpBySales':
-        return <PanelShell key="followUpBySales" large title="Follow-up by Sales" subtitle="Overdue and Stalled applicants per Sales user"><FollowUpBySalesTable /></PanelShell>;
       case 'kpi':
-        return <KpiGrid key="kpi" role={role} kpi={overview.data?.kpis} loading={overview.loading} error={overview.error} />;
-      case 'inquiryAcquisition':
-        return (
-          <AcquisitionPanel
-            key="acquisition"
-            rows={overview.data?.inquiries_by_source_conversion}
-            loading={overview.loading}
-            error={overview.error}
-            range={range}
-          />
-        );
-      case 'inquirySource':
-        return (
-          <InquirySourcePanel
-            key="source"
-            sources={overview.data?.inquiries_by_source}
-            branches={overview.data?.inquiries_by_branch}
-            loading={overview.loading}
-            error={overview.error}
-          />
-        );
-      case 'applicantFunnel':
-        return (
-          <ApplicantFunnelPanel
-            key="funnel"
-            funnel={overview.data?.applicant_funnel}
-            loading={overview.loading}
-            error={overview.error}
-          />
-        );
+        return <KpiGrid key="kpi" role={role} kpi={leads.data && (!needsOverview || overview.data) ? { ...overview.data?.kpis, ...leads.data.kpis } : null} loading={leads.loading || overview.loading} error={leads.error || overview.error} />;
+      case 'inquiryTrend':
+        return <PanelShell key="trend-inquiries" chart title="Inquiries over time" actions={<span className="text-[12.5px]! whitespace-nowrap">{formatDate(range.from)} to {formatDate(range.to)}</span>}><PanelBody loading={leads.loading} error={leads.error}><InquiriesOverTime rows={lead.trend} unit={lead.trend_unit} /></PanelBody></PanelShell>;
+      case 'leadSources':
+        return <PanelShell key="sources" chart title={mine ? 'Where my applicants came from' : 'Where inquiries come from'}><PanelBody loading={leads.loading} error={leads.error}><LeadBreakdown bySource={lead.by_source} byBrand={lead.by_brand} mine={mine} view={leadView} onView={setLeadView} /></PanelBody></PanelShell>;
+      case 'applicantProgress':
+        return <PanelShell key="progress" chart title={mine ? 'Progress of my applicants' : 'From inquiry to franchisee'}><PanelBody loading={leads.loading} error={leads.error}><ApplicantProgress steps={lead.progress} mine={mine} withoutInquiry={lead.without_inquiry} /></PanelBody></PanelShell>;
+      case 'stagesNow':
+        return <PanelShell key="stages-now" chart title={mine ? 'My applicants by stage' : 'Applicants by stage'} actions={<span className="text-[12.5px]! whitespace-nowrap">Now, any date</span>}><PanelBody loading={leads.loading} error={leads.error}><StagesNow stages={lead.stages_now} /></PanelBody></PanelShell>;
+      case 'followUpBySales':
+        return <PanelShell key="followUpBySales" chart title="Follow-up by Sales" actions={<span className="text-[12.5px]! whitespace-nowrap">Now, any date</span>}><PanelBody loading={leads.loading} error={leads.error}><FollowUpBySales data={lead.follow_up} /></PanelBody></PanelShell>;
+      case 'followUpMine':
+        return <PanelShell key="followUpMine" chart title="Need a follow-up" actions={<span className="text-[12.5px]! whitespace-nowrap">Now, any date</span>}><PanelBody loading={leads.loading} error={leads.error}><FollowUpMine data={lead.follow_up} /></PanelBody></PanelShell>;
       case 'inventoryHealth':
         if (role === 'logistics') {
           return (
@@ -977,14 +827,7 @@ function DashboardBody({ role, panels }) {
       case 'insights':
         return <FranchisingInsights key="insights" data={franchising.data} loading={franchising.loading} error={franchising.error} />;
       case 'recentApplications':
-        return (
-          <RecentApplicationsPanel
-            key="applications"
-            applications={franchising.data?.recent_applications}
-            loading={franchising.loading}
-            error={franchising.error}
-          />
-        );
+        return <RecentApplicantsPanel key="applications" rows={lead.recent} range={range} loading={leads.loading} error={leads.error} />;
       case 'transactions':
         return <TransactionsPanel key="transactions" from={activeRange?.from} to={activeRange?.to} />;
       case 'stageTracker':
@@ -1108,10 +951,10 @@ const DASH_META = {
     subtitle: 'Executive overview of inquiries, applicants, inventory and fulfillment.',
   },
   sales: {
-    subtitle: 'Leads, endorsements and applicant conversion — the sales pipeline only.',
+    subtitle: 'Your applicants: where they are, who needs a follow-up, and how far they go.',
   },
   marketing: {
-    subtitle: 'Acquisition channels, lead sources and conversion performance.',
+    subtitle: 'How many inquiries come in, where they come from, and how many become applicants.',
   },
   logistics: {
     subtitle: 'Live supply records, warehouse stock status, and fulfillment analytics.',

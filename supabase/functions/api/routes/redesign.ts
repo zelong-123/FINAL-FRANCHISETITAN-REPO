@@ -44,7 +44,7 @@ const editable = (a: Row) => {
 const daysSince = (d: unknown) => (d ? Math.max(0, Math.floor((Date.now() - new Date(d as string).getTime()) / 86_400_000)) : 0);
 
 /** Many applicants at once: everything their rows need is loaded first in a handful of queries. */
-async function summaries(db: Db, rows: Row[], thresholds: Row): Promise<Row[]> {
+export async function summaries(db: Db, rows: Row[], thresholds: Row): Promise<Row[]> {
   if (!rows.length) return [];
   const pre = await preload(db, rows);
   return Promise.all(rows.map((a) => summary(db, a, thresholds, pre)));
@@ -71,7 +71,7 @@ async function summary(db: Db, a: Row, thresholds: Row, pre?: Preload): Promise<
   };
 }
 
-const LIST_SQL = `select a.*, (select name from brands b where b.id = a.preferred_brand_id) as brand_name,
+export const LIST_SQL = `select a.*, (select name from brands b where b.id = a.preferred_brand_id) as brand_name,
   (select full_name from users u where u.id = a.assigned_sales_user_id) as sales_name from applicants a`;
 
 redesignRoutes.get('/pipeline/applicants', staff, async (c) => {
