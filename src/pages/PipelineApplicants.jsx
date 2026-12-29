@@ -15,6 +15,7 @@ import useRecordNews, { newsPages } from '../lib/useRecordNews';
 import { Button, MetricCard, NewsDot, Pager, StageBar, WaitingChip, WHO_STYLE, usePaged, PANEL_STICKY, usePanelInView } from '../components/redesign/ui';
 import { FaCalendarDay, FaChevronDown, FaCircleCheck, FaCircleExclamation, FaRegCircle, FaTriangleExclamation, FaUserClock } from 'react-icons/fa6';
 import EmptyArt from '../components/EmptyArt';
+import { ClearButton } from '../components/Clearable';
 
 const FLAG = { Overdue: 'text-[#d97706]', Stalled: 'text-[#ef4444]' };
 const days = (n) => `${n} day${n === 1 ? '' : 's'}`;
@@ -114,15 +115,19 @@ export default function PipelineApplicants() {
       <div className="flex flex-wrap gap-2">
         <label className="filter-box flex-[1_1_260px] flex items-center gap-2 min-h-[40px] px-3 border border-input-line rounded-[10px] bg-input-bg text-muted text-[13px]">Search
           <input aria-label="Search applicants" placeholder="Name, code, phone, email" value={query} onChange={(e) => setQuery(e.target.value)} className="flex-1 min-w-0 border-0 bg-transparent text-text text-[14px] outline-none" />
+          <ClearButton show={query} onClear={() => setQuery('')} what="search" />
         </label>
         <label className="filter-box flex items-center gap-[6px] min-h-[40px] px-3 border border-input-line rounded-[10px] bg-input-bg text-muted text-[12.5px]">Brand
           <select value={brand} onChange={(e) => setBrand(e.target.value)} className="border-0 bg-transparent text-text text-[13px] font-semibold"><option value="">All brands</option>{brands.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select>
+          <ClearButton show={brand} onClear={() => setBrand('')} what="brand" />
         </label>
         <label className="filter-box flex items-center gap-[6px] min-h-[40px] px-3 border border-input-line rounded-[10px] bg-input-bg text-muted text-[12.5px]">Waiting on
           <select value={waiting} onChange={(e) => setWaiting(e.target.value)} className="border-0 bg-transparent text-text text-[13px] font-semibold"><option value="">Anyone</option><option>Admin</option><option>Sales</option><option>Applicant</option></select>
+          <ClearButton show={waiting} onClear={() => setWaiting('')} what="waiting on" />
         </label>
         <label className="filter-box flex items-center gap-[6px] min-h-[40px] px-3 border border-input-line rounded-[10px] bg-input-bg text-muted text-[12.5px]">Follow-up
           <select value={flag} onChange={(e) => setFlag(e.target.value)} className="border-0 bg-transparent text-text text-[13px] font-semibold"><option value="">Any</option><option value="overdue">Overdue</option><option value="stalled">Stalled</option></select>
+          <ClearButton show={flag} onClear={() => setFlag('')} what="follow-up" />
         </label>
       </div>
 

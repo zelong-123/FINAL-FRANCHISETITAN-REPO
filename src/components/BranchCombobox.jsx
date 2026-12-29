@@ -1,4 +1,5 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { ClearButton } from './Clearable';
 
 /**
  * One searchable Branch control (combobox): type to filter by branch name or franchisee / business name
@@ -6,7 +7,7 @@ import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
  * `extra` options (e.g. "All branches — network view") stay at the top of the list.
  * Same look and keyboard behaviour as the searchable Province / City fields (LocationPicker).
  */
-export default function BranchCombobox({ branches, value, onChange, extra = [], label = 'Branch', placeholder = 'Type a branch or franchisee…', disabled = false, className = 'w-full' }) {
+export default function BranchCombobox({ branches, value, onChange, extra = [], label = 'Branch', placeholder = 'Type a branch or franchisee…', disabled = false, className = 'w-full', required = false }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
@@ -42,7 +43,7 @@ export default function BranchCombobox({ branches, value, onChange, extra = [], 
   const activeId = open && options[active] ? `${listId}-${active}` : undefined;
 
   return (
-    <span className="relative block">
+    <div className="relative block">
       <input
         role="combobox"
         aria-label={label}
@@ -58,7 +59,10 @@ export default function BranchCombobox({ branches, value, onChange, extra = [], 
         onBlur={() => { setOpen(false); setQuery(''); }}
         onChange={(event) => { setQuery(event.target.value); setOpen(true); setActive(0); }}
         onKeyDown={onKeyDown}
+        style={{ paddingRight: required ? undefined : 36 }}
       />
+      {/* Typed words first, then the chosen branch (a page that always needs one keeps it: `required`). */}
+      <ClearButton show={!disabled && ((open && query) || (value && !required))} onClear={() => { if (open && query) { setQuery(''); setActive(0); } else pick({ value: '' }); }} what={label.toLowerCase()} className="absolute! right-[8px] top-1/2 -translate-y-1/2 z-2" />
       {open && (
         <ul id={listId} ref={listRef} role="listbox" aria-label={label}
           className="absolute top-[calc(100%_+_4px)] left-0 right-0 z-30 m-0 p-1 [list-style:none] max-h-[280px] overflow-y-auto [background:var(--panel)] border border-[color:var(--border-strong)] rounded-[10px] [box-shadow:var(--shadow-md)]">
@@ -79,6 +83,6 @@ export default function BranchCombobox({ branches, value, onChange, extra = [], 
           )) : <li className="p-[8px_11px] text-[13px] text-muted" role="option" aria-disabled="true" aria-selected="false">No branch matches</li>}
         </ul>
       )}
-    </span>
+    </div>
   );
 }

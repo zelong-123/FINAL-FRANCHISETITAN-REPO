@@ -6,6 +6,7 @@ import { SkeletonShape } from '../SkeletonView';
 import { BRANCH_PRODUCTS } from '../../lib/skeletonSamples';
 import ProductImage from '../ProductImage';
 import { formatNumber } from '../../lib/format';
+import { ClearButton } from '../Clearable';
 
 /**
  * Products: the published brand products of this branch, with a franchisee-only
@@ -113,7 +114,7 @@ export default function BranchProductsPanel({ branchQuery = {}, role }) {
                   </button>
                 ))}
               </div>
-            <label className="flex items-center gap-2 flex-none w-[240px] max-w-[45%] px-3 py-2 border rounded-[8px] [border-color:var(--branch-accent)] [background:var(--input-bg)] text-muted focus-within:[box-shadow:0_0_0_3px_color-mix(in_srgb,_var(--branch-accent)_17%,_transparent)] max-[640px]:w-full max-[640px]:max-w-none">
+            <label className="filter-box flex items-center gap-2 focus-within:[border-color:var(--branch-accent)]! flex-none w-[240px] max-w-[45%] px-3 py-2 border rounded-[8px] [border-color:var(--branch-accent)] [background:var(--input-bg)] text-muted focus-within:[box-shadow:0_0_0_3px_color-mix(in_srgb,_var(--branch-accent)_17%,_transparent)] max-[640px]:w-full max-[640px]:max-w-none">
               <FaMagnifyingGlass aria-hidden="true" className="flex-none text-[12px]" />
               <input
                 type="search"
@@ -121,8 +122,9 @@ export default function BranchProductsPanel({ branchQuery = {}, role }) {
                 onChange={(event) => setQuery(event.target.value)}
                 placeholder="Search products…"
                 aria-label="Search products"
-                className="w-full min-w-0 bg-transparent border-0 outline-none text-text text-[12px] placeholder:text-placeholder"
+                className="w-full min-w-0 bg-transparent border-0 outline-none text-text text-[12px] placeholder:text-placeholder [&::-webkit-search-cancel-button]:hidden"
               />
+              <ClearButton show={query} onClear={() => setQuery('')} what="search" className="my-[-4px]" />
             </label>
             </div>
           )}

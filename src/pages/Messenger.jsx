@@ -25,6 +25,7 @@ import {
   getInitials,
 } from '../components/Messenger/MessengerWidget';
 import EmptyArt from '../components/EmptyArt';
+import Clearable from '../components/Clearable';
 
 const QUICK_REACTIONS = ['👍', '❤️', '👏', '🎉', '🚀', '📦', '💡', '🔥'];
 
@@ -134,13 +135,15 @@ export default function Messenger() {
 
           {/* Search bar */}
           <div className="p-[4px_14px_10px]">
-            <input
-              type="text"
-              className="w-full p-[8px_12px] [background:var(--input-bg)] border border-input-line rounded-[10px] text-text text-[12px] later:[outline:none] [transition:border-color_0.15s_ease] focus:border-accent"
-              placeholder={activeTab === 'chats' ? 'Search channels…' : 'Search colleagues…'}
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-            />
+            <Clearable on={searchQuery} onClear={() => setSearchQuery('')} what="search" className="flex w-full">
+              <input
+                type="text"
+                className="w-full p-[8px_12px] [background:var(--input-bg)] border border-input-line rounded-[10px] text-text text-[12px] later:[outline:none] [transition:border-color_0.15s_ease] focus:border-accent"
+                placeholder={activeTab === 'chats' ? 'Search channels…' : 'Search colleagues…'}
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+              />
+            </Clearable>
           </div>
 
           {/* List area */}

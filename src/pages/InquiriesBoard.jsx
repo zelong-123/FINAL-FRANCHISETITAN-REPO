@@ -18,6 +18,7 @@ import ShareForm from '../components/inquiries/ShareForm';
 import WalkInForm from '../components/inquiries/WalkInForm';
 import { FILTER_BOX, FILTER_INPUT, NEEDS_ACTION, NEW_HINT, RECENT_MS, STATUS, ageTone, agoText, brandLabel, daysAgo, locationLabel, sourceLabel } from '../components/inquiries/constants';
 import EmptyArt from '../components/EmptyArt';
+import { ClearButton } from '../components/Clearable';
 
 // A column title sorts the table: first click A to Z, second Z to A, third back to the latest action first.
 const COLUMNS = [
@@ -146,9 +147,11 @@ export default function InquiriesBoard() {
         <div className="flex flex-wrap items-center gap-[8px]">
           <label className={`flex-[1_1_240px] ${FILTER_BOX}`}><FaMagnifyingGlass aria-hidden="true" />
             <input aria-label="Search inquiries" placeholder="Search name, code, phone or email" value={search} onChange={(e) => setSearch(e.target.value)} className="flex-1 min-w-0 border-0 bg-transparent text-text text-[14px] outline-none placeholder:text-placeholder" />
+            <ClearButton show={search} onClear={() => setSearch('')} what="search" />
           </label>
           <label className={FILTER_BOX}>Status
             <select value={view} onChange={(e) => setView(e.target.value)} className={FILTER_INPUT}>{views.map(([k, l]) => <option key={k} value={k}>{l}</option>)}<option value="">All statuses</option></select>
+            <ClearButton show={view && view !== needs} onClear={() => setView(needs)} what="status" />
           </label>
           {/* Date range: "To" appears once "From" is set; clearing "From" clears both. */}
           <label className={FILTER_BOX}>From
@@ -157,9 +160,11 @@ export default function InquiriesBoard() {
             <input type="date" aria-label="To date" value={dateTo} min={dateFrom} onChange={(e) => setDateTo(e.target.value)} className={FILTER_INPUT} /></label>}
           <label className={FILTER_BOX}>Brand
             <select value={brandId} onChange={(e) => setBrandId(e.target.value)} className={FILTER_INPUT}><option value="">All brands</option>{brands.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select>
+            <ClearButton show={brandId} onClear={() => setBrandId('')} what="brand" />
           </label>
           <label className={FILTER_BOX}>Source
             <select value={source} onChange={(e) => setSource(e.target.value)} className={FILTER_INPUT}><option value="">Any source</option>{SOURCES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
+            <ClearButton show={source} onClear={() => setSource('')} what="source" />
           </label>
           {filtered && <button type="button" className="ui-btn ui-btn-tertiary" onClick={clearFilters}>Clear filters</button>}
           <button type="button" aria-label={SHORTCUTS} title={SHORTCUTS} className="ui-focus grid place-items-center w-[32px] h-[32px] rounded-full border-0 bg-transparent text-muted text-[15px] cursor-help hover:text-text"><FaCircleQuestion aria-hidden="true" /></button>

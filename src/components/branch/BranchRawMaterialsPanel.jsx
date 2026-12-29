@@ -9,6 +9,7 @@ import useCosting from '../../lib/useCosting';
 import {
   lastCountClass, lastCountLabel, sortWorstFirst, STOCK_STATUS_LABELS, STOCK_TEXT_CLASS, stockStatusOf, toMilli, varianceText,
 } from '../../lib/stockView';
+import Clearable, { ClearButton } from '../Clearable';
 
 const money = (value) => new Intl.NumberFormat(undefined, { style: 'currency', currency: 'PHP' }).format(Number(value || 0));
 const newKey = () => globalThis.crypto?.randomUUID?.() || `mat-${Date.now()}-${Math.random().toString(16).slice(2)}`;
@@ -118,7 +119,7 @@ export default function BranchRawMaterialsPanel({ branchQuery = {}, preview = fa
           </div>
           {!readOnly && (
             <div className="flex flex-wrap gap-2 justify-end items-center">
-              <label className="flex items-center gap-2 w-[200px] max-w-full px-3 py-2 border rounded-[8px] [border-color:var(--branch-accent)] [background:var(--input-bg)] text-muted focus-within:[box-shadow:0_0_0_3px_color-mix(in_srgb,_var(--branch-accent)_17%,_transparent)]">
+              <label className="filter-box flex items-center gap-2 focus-within:[border-color:var(--branch-accent)]! w-[200px] max-w-full px-3 py-2 border rounded-[8px] [border-color:var(--branch-accent)] [background:var(--input-bg)] text-muted focus-within:[box-shadow:0_0_0_3px_color-mix(in_srgb,_var(--branch-accent)_17%,_transparent)]">
                 <FaMagnifyingGlass aria-hidden="true" className="flex-none text-[12px]" />
                 <input
                   type="search"
@@ -126,21 +127,24 @@ export default function BranchRawMaterialsPanel({ branchQuery = {}, preview = fa
                   onChange={(event) => { setQuery(event.target.value); setPage(1); }}
                   placeholder="Search materials…"
                   aria-label="Search raw materials"
-                  className="w-full min-w-0 bg-transparent border-0 outline-none text-text text-[12px] placeholder:text-placeholder"
+                  className="w-full min-w-0 bg-transparent border-0 outline-none text-text text-[12px] placeholder:text-placeholder [&::-webkit-search-cancel-button]:hidden"
                 />
+                <ClearButton show={query} onClear={() => { setQuery(''); setPage(1); }} what="search" className="my-[-4px]" />
               </label>
-              <select
-                value={sortStatus}
-                onChange={(event) => { setSortStatus(event.target.value); setPage(1); }}
-                aria-label="Sort by status"
-                className="min-h-[38px] px-3 py-2 border rounded-[8px] [border-color:var(--branch-accent)] [background:var(--input-bg)] text-text text-[12px] font-[600] cursor-pointer focus:[outline:0] [&>option]:[background:var(--panel)] [&>option]:text-text"
-              >
-                <option value="">Status</option>
-                <option value="ok">Normal</option>
-                <option value="low">Low</option>
-                <option value="critical">Critical</option>
-                <option value="out">No stock</option>
-              </select>
+              <Clearable on={sortStatus} onClear={() => { setSortStatus(''); setPage(1); }} what="status">
+                <select
+                  value={sortStatus}
+                  onChange={(event) => { setSortStatus(event.target.value); setPage(1); }}
+                  aria-label="Sort by status"
+                  className="min-h-[38px] px-3 py-2 border rounded-[8px] [border-color:var(--branch-accent)] [background:var(--input-bg)] text-text text-[12px] font-[600] cursor-pointer focus:[outline:0] [&>option]:[background:var(--panel)] [&>option]:text-text"
+                >
+                  <option value="">Status</option>
+                  <option value="ok">Normal</option>
+                  <option value="low">Low</option>
+                  <option value="critical">Critical</option>
+                  <option value="out">No stock</option>
+                </select>
+              </Clearable>
               <button type="button" className={GHOST} onClick={open(setReceiveOpen)}>Receive Stock</button>
               <button type="button" className={GHOST} onClick={open(setAddOpen)}>Add Material</button>
               <button type="button" className={PRIMARY} disabled={waiting || !sorted.length || countOpen} onClick={open(setCountOpen)}>Physical count</button>

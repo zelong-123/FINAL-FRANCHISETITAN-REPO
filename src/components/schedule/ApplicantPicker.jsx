@@ -1,6 +1,7 @@
 // The applicants of a session: one box to search or open, and a checkbox list of who is free for the activity.
 import React, { useEffect, useRef, useState } from 'react';
 import { FaChevronDown, FaXmark } from 'react-icons/fa6';
+import { ClearButton } from '../Clearable';
 
 export default function ApplicantPicker({ rows, loading, error, chosen, max = 0, emptyText, detail, onToggle }) {
   const [search, setSearch] = useState('');
@@ -51,6 +52,7 @@ export default function ApplicantPicker({ rows, loading, error, chosen, max = 0,
             placeholder={chosen.length ? '' : max === 1 ? 'Select an applicant' : 'Select applicants'} className="ms-applicant-input flex-1 min-w-[90px]"
             onChange={(event) => { setSearch(event.target.value); setOpen(true); }} onKeyDown={onKey} />
         </div>
+        <ClearButton show={search} onClear={() => { setSearch(''); input.current?.focus(); }} />
         <button type="button" aria-label={open ? 'Close the list' : 'Open the list'} tabIndex={-1} className="flex-none w-[24px] h-[24px] grid place-items-center border-0 bg-transparent text-muted text-[12px] cursor-pointer"
           onClick={(event) => { event.stopPropagation(); setOpen(!open); }}><FaChevronDown aria-hidden="true" className={`transition-transform ${open ? 'rotate-180' : ''}`} /></button>
       </div>

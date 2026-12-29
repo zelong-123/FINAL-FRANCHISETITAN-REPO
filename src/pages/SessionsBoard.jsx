@@ -25,6 +25,7 @@ import { SESSIONS } from '../lib/skeletonSamples';
 import { Button, MetricCard, Pager, usePaged, PANEL_STICKY, usePanelInView } from '../components/redesign/ui';
 import { FaBan, FaCalendarDay, FaCalendarCheck, FaClipboardList, FaClock, FaHourglassHalf, FaRightLeft, FaTriangleExclamation } from 'react-icons/fa6';
 import EmptyArt from '../components/EmptyArt';
+import { ClearButton } from '../components/Clearable';
 
 const TYPE_COLOR = ACTIVITY_COLORS;
 /** Status as coloured text, no background. */
@@ -174,8 +175,9 @@ export default function SessionsBoard() {
           </span>
         )}
         {focusApplicant && <span className="inline-flex items-center gap-2 ml-2 text-[12.5px] text-muted">Showing one applicant only<Link to="/activities" onClick={() => setPicked(null)} className="font-semibold text-accent">Show everyone</Link></span>}
-        <label className="ml-auto flex-[0_1_420px] min-w-[240px] flex items-center gap-2 min-h-[38px] px-3 border border-input-line rounded-[10px] bg-input-bg text-muted text-[13px]">Search
+        <label className="filter-box ml-auto flex-[0_1_420px] min-w-[240px] flex items-center gap-2 min-h-[38px] px-3 border border-input-line rounded-[10px] bg-input-bg text-muted text-[13px]">Search
           <input aria-label="Search sessions" placeholder="Applicant, code, handler, place" value={searchText} onChange={(e) => setSearchText(e.target.value)} className="flex-1 min-w-0 border-0 bg-transparent text-text text-[14px] outline-none" />
+          <ClearButton show={searchText} onClear={() => setSearchText('')} what="search" />
         </label>
       </div>
       {(error || done.error) && <Notice type="error">{error || done.error}</Notice>}

@@ -39,6 +39,7 @@ import goDoLogo from '../assets/godo_new.png';
 import kkopiLogo from '../assets/kkopi_new.png';
 import laPastaLogo from '../assets/lapasta_new.png';
 import EmptyArt from '../components/EmptyArt';
+import Clearable, { ClearButton } from '../components/Clearable';
 
 const metrics = [
   ['active_branches', 'Active branches', FaStore, (summary) => activeBreakdown(summary)],
@@ -330,19 +331,23 @@ function BranchSections({ ops, loading, error, role, onOpenRequests, onEditLevel
         <div className="flex flex-wrap items-center gap-[10px] p-[12px_16px] border-b border-line">
           <h2 id="branch-inventory-title" className="m-0 mr-auto text-[15px] font-bold tracking-[.03em] uppercase text-text">Branch inventory monitoring</h2>
           {brandCategories.length > 0 && (
-            <select aria-label="Filter by category" value={activeCategoryFilter} onChange={(e) => { setCategoryFilter(e.target.value); setInventoryPage(1); }} className="ui-field w-auto max-w-[220px] min-h-[38px] px-3 text-[13px] font-semibold cursor-pointer">
-              <option value="">All categories</option>
-              {brandCategories.map((category) => <option key={category.id} value={categoryKey(category.name)}>{category.name}</option>)}
-            </select>
+            <Clearable on={activeCategoryFilter} onClear={() => { setCategoryFilter(''); setInventoryPage(1); }} what="category">
+              <select aria-label="Filter by category" value={activeCategoryFilter} onChange={(e) => { setCategoryFilter(e.target.value); setInventoryPage(1); }} className="ui-field w-auto max-w-[220px] min-h-[38px] px-3 text-[13px] font-semibold cursor-pointer">
+                <option value="">All categories</option>
+                {brandCategories.map((category) => <option key={category.id} value={categoryKey(category.name)}>{category.name}</option>)}
+              </select>
+            </Clearable>
           )}
-          <span className="relative block w-[200px]">
+          <Clearable on={inventorySearch} onClear={() => { setInventorySearch(''); setInventoryPage(1); }} className="block w-[200px]">
             <input type="search" value={inventorySearch} onChange={(event) => { setInventorySearch(event.target.value); setInventoryPage(1); }} placeholder="Search material" aria-label="Search material in this branch's inventory" className="ui-field min-h-[38px] pl-3 pr-[34px] text-[13px]" />
             {!inventorySearch && <FaMagnifyingGlass aria-hidden="true" className="absolute right-[12px] top-1/2 -translate-y-1/2 text-[13px] text-muted pointer-events-none" />}
-          </span>
-          <select aria-label="Filter by status" value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setInventoryPage(1); }} className="ui-field w-auto min-h-[38px] px-3 text-[13px] font-semibold cursor-pointer">
-            <option value="">All statuses</option>
-            {Object.keys(STOCK_ORDER).map((key) => <option key={key} value={key}>{STOCK_STATUS_LABELS[key]}</option>)}
-          </select>
+          </Clearable>
+          <Clearable on={statusFilter} onClear={() => { setStatusFilter(''); setInventoryPage(1); }} what="status">
+            <select aria-label="Filter by status" value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setInventoryPage(1); }} className="ui-field w-auto min-h-[38px] px-3 text-[13px] font-semibold cursor-pointer">
+              <option value="">All statuses</option>
+              {Object.keys(STOCK_ORDER).map((key) => <option key={key} value={key}>{STOCK_STATUS_LABELS[key]}</option>)}
+            </select>
+          </Clearable>
           {filtered && <button type="button" className="ui-btn ui-btn-tertiary ui-btn-sm" onClick={() => { setCategoryFilter(''); setStatusFilter(''); setInventorySearch(''); setInventoryPage(1); }}>Clear filters</button>}
         </div>
         {(inventory.length > 0 || filtered) && (
@@ -498,14 +503,16 @@ function BranchSections({ ops, loading, error, role, onOpenRequests, onEditLevel
                   </button>
                 ))}
               </div>
-              <input
-                type="search"
-                value={attentionSearch}
-                onChange={(event) => setAttentionSearch(event.target.value)}
-                placeholder="Search material"
-                aria-label="Search material"
-                className="min-h-[34px] w-full p-[6px_11px] border border-line-strong rounded-[9px] [background:var(--input-bg)] text-text text-[13.5px] [outline:none] placeholder:text-placeholder focus:border-accent focus:[box-shadow:0_0_0_3px_color-mix(in_srgb,_var(--accent)_14%,_transparent)]"
-              />
+              <Clearable on={attentionSearch} onClear={() => setAttentionSearch('')} what="search" className="flex w-full">
+                <input
+                  type="search"
+                  value={attentionSearch}
+                  onChange={(event) => setAttentionSearch(event.target.value)}
+                  placeholder="Search material"
+                  aria-label="Search material"
+                  className="min-h-[34px] w-full p-[6px_11px] border border-line-strong rounded-[9px] [background:var(--input-bg)] text-text text-[13.5px] [outline:none] placeholder:text-placeholder focus:border-accent focus:[box-shadow:0_0_0_3px_color-mix(in_srgb,_var(--accent)_14%,_transparent)]"
+                />
+              </Clearable>
             </div>
 
             <div ref={attentionListRef} className="h-[480px] overflow-y-auto">
@@ -1211,7 +1218,9 @@ function BranchPicker({ branches, value, onChange }) {
       </button>
       {open && createPortal(
         <div style={{ position: 'fixed', top: pos.top, right: pos.right, zIndex: 1000 }} className="w-[260px] p-2 border border-line-strong rounded-[12px] [background:var(--panel)] [box-shadow:var(--shadow-sm)]">
-          <input type="search" autoFocus value={term} onChange={(e) => setTerm(e.target.value)} placeholder="Search branch…" aria-label="Search branch" className="w-full min-h-[34px] mb-2 p-[6px_10px] border border-line-strong rounded-[8px] [background:var(--input-bg)] text-text text-[13px]" />
+          <Clearable on={term} onClear={() => setTerm('')} what="search" className="flex w-full mb-2">
+            <input type="search" autoFocus value={term} onChange={(e) => setTerm(e.target.value)} placeholder="Search branch…" aria-label="Search branch" className="w-full min-h-[34px] p-[6px_10px] border border-line-strong rounded-[8px] [background:var(--input-bg)] text-text text-[13px]" />
+          </Clearable>
           <ul role="listbox" className="m-0 p-0 [list-style:none] max-h-[220px] overflow-y-auto">
             <li><button type="button" onClick={() => pick('')} className="w-full text-left p-[6px_8px] border-0 rounded-[8px] [background:none] text-text text-[13px] cursor-pointer hover:[background:var(--hover)]">All branches</button></li>
             {shown.map((branch) => (
@@ -1263,15 +1272,17 @@ function AlertList({ kind, closing = false, items, branches, newCount, marking, 
         </div>
         <span className="flex gap-2">
           <BranchPicker branches={branches} value={branchFilter} onChange={setBranchFilter} />
-          <select
-            aria-label="Filter by brand"
-            value={brandFilter}
-            onChange={(event) => setBrandFilter(event.target.value)}
-            className="min-h-[36px] p-[0_12px] border border-line-strong rounded-[10px] [background:var(--panel)] text-text text-[13px] font-[600] cursor-pointer"
-          >
-            <option value="">All brands</option>
-            {Object.entries(BRANDS).map(([key, brand]) => <option key={key} value={key}>{brand.label}</option>)}
-          </select>
+          <Clearable on={brandFilter} onClear={() => setBrandFilter('')} what="brand">
+            <select
+              aria-label="Filter by brand"
+              value={brandFilter}
+              onChange={(event) => setBrandFilter(event.target.value)}
+              className="min-h-[36px] p-[0_12px] border border-line-strong rounded-[10px] [background:var(--panel)] text-text text-[13px] font-[600] cursor-pointer"
+            >
+              <option value="">All brands</option>
+              {Object.entries(BRANDS).map(([key, brand]) => <option key={key} value={key}>{brand.label}</option>)}
+            </select>
+          </Clearable>
           {kind !== 'stale' && (
             <button type="button" className="ghost-button min-h-[36px] p-[0_14px] border border-line-strong rounded-[10px] text-text-secondary text-[13px] font-[650] disabled:opacity-50" disabled={marking || !newCount} onClick={onMarkSeen}>
               {marking ? 'Saving…' : 'Mark as seen'}
@@ -1404,18 +1415,7 @@ function BranchLookup({ branches, value, onChange, placeholder = 'Search branche
         onChange={(event) => { setQuery(event.target.value); setOpen(true); setActive(0); }}
         onKeyDown={onKeyDown}
       />
-      {(query || value) && (
-        <button
-          type="button"
-          aria-label="Clear search"
-          title="Clear search"
-          className="absolute right-[8px] top-[50%] [transform:translateY(-50%)] z-2 inline-grid place-items-center w-[24px] h-[24px] p-0 border-0 rounded-[7px] [background:transparent] text-muted cursor-pointer [transition:color_.15s_ease,_background_.15s_ease] hover:text-text hover:[background:var(--hover)] focus-visible:[outline:2px_solid_var(--accent)] focus-visible:[outline-offset:2px]"
-          onMouseDown={(event) => event.preventDefault()}
-          onClick={clear}
-        >
-          <FaXmark aria-hidden="true" />
-        </button>
-      )}
+      <ClearButton show={query || value} onClear={clear} className="absolute! right-[9px] top-1/2 -translate-y-1/2 z-2" />
       {open && (
         <ul
           id={listId}
@@ -1839,10 +1839,12 @@ export default function Branches() {
                 <div className="flex flex-col gap-[10px] p-[16px_18px] border-b border-line">
                   <div className="flex flex-wrap items-center gap-[12px]">
                     <span className="flex flex-col mr-auto"><h2 id="bp-list-title" className="m-0 text-[18px] font-bold text-text">Branches</h2><span className="text-[12.5px] text-muted">{filtered.length} of {branches.length} branches</span></span>
-                    <select aria-label="Filter by brand" value={brandFilter} onChange={(event) => setBrandFilter(event.target.value)} className="ui-field w-auto px-3 font-semibold cursor-pointer">
-                      <option value="">All brands</option>
-                      {Object.entries(BRANDS).map(([key, brand]) => <option key={key} value={key}>{brand.label}</option>)}
-                    </select>
+                    <Clearable on={brandFilter} onClear={() => setBrandFilter('')} what="brand">
+                      <select aria-label="Filter by brand" value={brandFilter} onChange={(event) => setBrandFilter(event.target.value)} className="ui-field w-auto px-3 font-semibold cursor-pointer">
+                        <option value="">All brands</option>
+                        {Object.entries(BRANDS).map(([key, brand]) => <option key={key} value={key}>{brand.label}</option>)}
+                      </select>
+                    </Clearable>
                     <span className="flex flex-[0_1_300px] min-w-[200px] [&_input]:min-h-[42px] [&_input]:px-3 [&_input]:rounded-[10px] [&_input]:border [&_input]:border-input-line [&_input]:bg-input-bg [&_input]:text-text [&_input]:text-[14px] [&_input]:outline-none [&_input:focus]:border-primary [&_input:focus]:shadow-[0_0_0_3px_var(--primary-soft)] [&_input::placeholder]:text-placeholder">
                       <BranchLookup branches={lookupBranches} value={branchPick} onChange={setBranchPick} />
                     </span>

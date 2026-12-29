@@ -12,6 +12,7 @@ import { formatNumber } from '../lib/format';
 import { EmptyState, Field, Notice, PageHeader, Pagination } from '../components/ApiUi';
 import { SkeletonShape } from '../components/SkeletonView';
 import { NETWORK } from '../lib/skeletonSamples';
+import Clearable from '../components/Clearable';
 
 const PAGE_SIZE = 10;
 
@@ -87,12 +88,14 @@ export default function ForecastNetwork() {
 
       <div className="fn-filters grid grid-cols-[repeat(auto-fit,_minmax(190px,_1fr))] gap-3 p-[14px] mb-4 [background:var(--panel)] border border-line rounded-[14px]">
         <Field label="Brand">
-          <select value={brandId} onChange={(event) => setBrandId(event.target.value)}>
-            <option value="">All brands</option>
-            {(remote.data?.data?.brands || []).map((brand) => (
-              <option key={brand.id} value={brand.id}>{brand.name}</option>
-            ))}
-          </select>
+          <Clearable on={brandId} onClear={() => setBrandId('')} what="brand" className="flex [&>select]:w-full">
+            <select value={brandId} onChange={(event) => setBrandId(event.target.value)}>
+              <option value="">All brands</option>
+              {(remote.data?.data?.brands || []).map((brand) => (
+                <option key={brand.id} value={brand.id}>{brand.name}</option>
+              ))}
+            </select>
+          </Clearable>
         </Field>
         <Field label="Horizon">
           <select value={horizon} onChange={(event) => setHorizon(Number(event.target.value))}>

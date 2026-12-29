@@ -4,6 +4,7 @@ import { FaMagnifyingGlass } from 'react-icons/fa6';
 import { SkeletonShape } from '../SkeletonView';
 import { formatSessionRange } from '../../lib/scheduleSessions';
 import EmptyArt from '../EmptyArt';
+import { ClearButton } from '../Clearable';
 
 export const sessionButton = 'inline-flex items-center justify-center gap-[7px] h-[34px] px-[13px] rounded-[8px] border border-line-strong bg-transparent text-text text-[12.5px] font-[600] whitespace-nowrap cursor-pointer transition-colors hover:bg-hover disabled:opacity-50 disabled:cursor-not-allowed';
 
@@ -12,7 +13,8 @@ export function SearchBox({ value, onChange, placeholder, className = '' }) {
     <label className={`relative block max-w-full ${className}`}>
       <FaMagnifyingGlass aria-hidden="true" className="absolute left-[12px] top-1/2 -translate-y-1/2 text-muted text-[12px]" />
       <input type="search" aria-label={placeholder} placeholder={placeholder} value={value} onChange={(e) => onChange(e.target.value)}
-        className="w-full h-[36px] pl-[34px]! pr-[12px]! rounded-[8px]! border border-line-strong bg-transparent text-text text-[13px]!" />
+        className="w-full h-[36px] pl-[34px]! pr-[36px]! rounded-[8px]! border border-line-strong bg-transparent text-text text-[13px]! [&::-webkit-search-cancel-button]:hidden" />
+      <ClearButton show={value} onClear={() => onChange('')} className="absolute! right-[8px] top-1/2 -translate-y-1/2" />
     </label>
   );
 }

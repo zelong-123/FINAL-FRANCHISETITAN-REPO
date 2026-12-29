@@ -39,6 +39,7 @@ import { RECORD_FOLDERS } from '../lib/recordFolders';
 import { loiHalves, qualificationFill } from '../lib/stepperProgress';
 import { brandColor } from '../lib/brandColors';
 import SectionTabs from '../components/redesign/SectionTabs';
+import Clearable, { ClearButton } from '../components/Clearable';
 
 const statuses = [
   'converted', 'qualified', 'scheduled', 'loi_submitted',
@@ -3990,26 +3991,32 @@ export default function Applicants() {
           <DatePickerField aria-label="From" placeholder="From" pickerOnly clearable inputClassName="w-[140px]! min-w-[140px]!" value={filters.from} max={filters.to} onChange={(next) => { setPage(1); setFilters({ ...filters, from: next }); }} />
           <DatePickerField aria-label="To" placeholder="To" pickerOnly clearable inputClassName="w-[140px]! min-w-[140px]!" value={filters.to} min={filters.from} onChange={(next) => { setPage(1); setFilters({ ...filters, to: next }); }} />
           <label><span className="sr-only">Date basis</span>
-            <select aria-label="Date basis" value={filters.date_basis} onChange={(e) => { setPage(1); setFilters({ ...filters, date_basis: e.target.value }); }}>
-              <option value="applied">Date applied</option>
-              <option value="approved">Approved</option>
-              <option value="rejected">Rejected</option>
-              <option value="updated">Last Updated</option>
-            </select>
+            <Clearable on={filters.date_basis !== 'applied'} onClear={() => { setPage(1); setFilters({ ...filters, date_basis: 'applied' }); }} what="date basis">
+              <select aria-label="Date basis" value={filters.date_basis} onChange={(e) => { setPage(1); setFilters({ ...filters, date_basis: e.target.value }); }}>
+                <option value="applied">Date applied</option>
+                <option value="approved">Approved</option>
+                <option value="rejected">Rejected</option>
+                <option value="updated">Last Updated</option>
+              </select>
+            </Clearable>
           </label>
           <label><span className="sr-only">Brand</span>
-            <select aria-label="Brand" value={filters.brand_id} onChange={(e) => { setPage(1); setFilters({ ...filters, brand_id: e.target.value }); }}>
-              <option value="">Brand</option>
-              {(remote.data?.brands || []).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-            </select>
+            <Clearable on={filters.brand_id} onClear={() => { setPage(1); setFilters({ ...filters, brand_id: '' }); }} what="brand">
+              <select aria-label="Brand" value={filters.brand_id} onChange={(e) => { setPage(1); setFilters({ ...filters, brand_id: e.target.value }); }}>
+                <option value="">Brand</option>
+                {(remote.data?.brands || []).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+              </select>
+            </Clearable>
           </label>
           <label><span className="sr-only">Assigned Sales</span>
-            <select aria-label="Assigned Sales" value={filters.assigned_sales_user_id} onChange={(e) => { setPage(1); setFilters({ ...filters, assigned_sales_user_id: e.target.value }); }}>
-              <option value="">Assigned Sales</option>
-              {role === 'sales' && user?.id && <option value={user.id}>Assigned to me</option>}
-              {salesChoices.map((u) => <option key={u.id} value={u.id}>{u.full_name}</option>)}
-              <option value="unassigned">Unassigned</option>
-            </select>
+            <Clearable on={filters.assigned_sales_user_id} onClear={() => { setPage(1); setFilters({ ...filters, assigned_sales_user_id: '' }); }} what="assigned Sales">
+              <select aria-label="Assigned Sales" value={filters.assigned_sales_user_id} onChange={(e) => { setPage(1); setFilters({ ...filters, assigned_sales_user_id: e.target.value }); }}>
+                <option value="">Assigned Sales</option>
+                {role === 'sales' && user?.id && <option value={user.id}>Assigned to me</option>}
+                {salesChoices.map((u) => <option key={u.id} value={u.id}>{u.full_name}</option>)}
+                <option value="unassigned">Unassigned</option>
+              </select>
+            </Clearable>
           </label>
           {tab === 'pipeline' && (
             <div className="relative" ref={pipelineColumnsRef}>
@@ -4051,6 +4058,7 @@ export default function Applicants() {
             aria-label="Search applicants"
             className="flex-1 min-w-0 h-auto! p-0! border-0! bg-transparent! text-text text-[14px] outline-none shadow-none!"
           />
+          <ClearButton show={search} onClear={() => { setPage(1); setSearch(''); }} what="search" />
         </label>
         {tab !== 'franchisees' && (
           <label className="flex items-center gap-[6px] min-h-[40px] px-3 border border-input-line rounded-[10px] bg-input-bg text-muted text-[12.5px]">Status
@@ -4068,6 +4076,7 @@ export default function Applicants() {
                 </optgroup>
               )}
             </select>
+            <ClearButton show={status} onClear={() => { setPage(1); setStatus(''); }} what="status" />
           </label>
         )}
       </div>

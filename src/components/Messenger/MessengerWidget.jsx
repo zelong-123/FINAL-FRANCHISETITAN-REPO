@@ -23,6 +23,7 @@ import {
 } from 'react-icons/fa6';
 import { useAuth } from '../../context/AuthContext';
 import { useChat } from '../../context/ChatContext';
+import Clearable from '../Clearable';
 
 const QUICK_REACTIONS = ['👍', '❤️', '👏', '🎉', '🚀', '📦', '💡', '🔥'];
 
@@ -497,17 +498,19 @@ export default function MessengerWidget() {
                   </div>
 
                   <div className="p-[4px_14px_10px]">
-                    <input
-                      type="text"
-                      className="w-full p-[8px_12px] [background:var(--input-bg)] border border-input-line rounded-[10px] text-text text-[12px] later:[outline:none] [transition:border-color_0.15s_ease] focus:border-accent"
-                      placeholder={
-                        activeTab === 'chats'
-                          ? 'Search department channels…'
-                          : 'Search staff by name or role…'
-                      }
-                      value={searchQuery}
-                      onChange={(e) => setSearchQuery(e.target.value)}
-                    />
+                    <Clearable on={searchQuery} onClear={() => setSearchQuery('')} what="search" className="flex w-full">
+                      <input
+                        type="text"
+                        className="w-full p-[8px_12px] [background:var(--input-bg)] border border-input-line rounded-[10px] text-text text-[12px] later:[outline:none] [transition:border-color_0.15s_ease] focus:border-accent"
+                        placeholder={
+                          activeTab === 'chats'
+                            ? 'Search department channels…'
+                            : 'Search staff by name or role…'
+                        }
+                        value={searchQuery}
+                        onChange={(e) => setSearchQuery(e.target.value)}
+                      />
+                    </Clearable>
                   </div>
 
                   {activeTab === 'chats' ? (

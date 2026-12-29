@@ -23,6 +23,7 @@ import { ReasonModal } from '../supply/SupplyModals';
 import { Callout, Chip, UrgencyText } from '../supply/supplyUi';
 import { BTN_GHOST, BTN_SMALL, qty } from '../supply/supplyStyles';
 import EmptyArt from '../EmptyArt';
+import Clearable from '../Clearable';
 
 const NO_PICK = { product_id: '', quantity: '' };
 const STATUS_FILTERS = [['', 'All requests'], ['open', 'Open'], ['returned', 'Returned'], ['draft', 'Drafts'], ['in_transit', 'On the way'], ['done', 'Received'], ['closed', 'Cancelled or rejected']];
@@ -543,9 +544,11 @@ export default function BranchSupplyPanel({ branchQuery = {}, location = null, p
         <section className={REQUESTS_PANEL}>
           <header className={REQUESTS_HEAD}>
             <h2 className="m-0 text-[#e8ebf3] text-[20px] font-[700]">My requests</h2>
-            <select aria-label="Show" className={GHOST_FILTER} value={filter} onChange={(e) => setFilter(e.target.value)}>
-              {STATUS_FILTERS.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-            </select>
+            <Clearable on={filter} onClear={() => setFilter('')} what="view" className="inline-flex max-[640px]:w-full">
+              <select aria-label="Show" className={GHOST_FILTER} value={filter} onChange={(e) => setFilter(e.target.value)}>
+                {STATUS_FILTERS.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+              </select>
+            </Clearable>
           </header>
           {remote.error && (
             <div className="p-[12px_16px_0]">

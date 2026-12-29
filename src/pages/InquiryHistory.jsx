@@ -9,6 +9,7 @@ import { SkeletonShape } from '../components/SkeletonView';
 import { HISTORY } from '../lib/skeletonSamples';
 import { FILTER_BOX, FILTER_INPUT } from '../components/inquiries/constants';
 import EmptyArt from '../components/EmptyArt';
+import { ClearButton } from '../components/Clearable';
 
 const PER_PAGE = 10;
 // The server stores Manila times: shown in Manila whatever the viewer's machine says.
@@ -105,12 +106,14 @@ export default function InquiryHistory() {
         <div className="ml-auto max-[760px]:ml-0 max-[760px]:w-full flex items-center gap-[10px] min-w-0">
           <label className={`flex-1 min-w-0 min-[761px]:w-[340px] ${FILTER_BOX}`}><FaMagnifyingGlass aria-hidden="true" />
             <input value={text} onChange={(event) => setText(event.target.value)} aria-label="Search the history" placeholder="Search name, ID, source, concept" className="flex-1 min-w-0 border-0 bg-transparent text-text text-[14px] outline-none placeholder:text-placeholder" />
+            <ClearButton show={text} onClear={() => setText('')} what="search" />
           </label>
           <label className={FILTER_BOX}>Concept
             <select value={brand} onChange={(event) => setBrand(event.target.value)} className={FILTER_INPUT}>
               <option value="">All concepts</option>
               {brands.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
             </select>
+            <ClearButton show={brand} onClear={() => setBrand('')} what="concept" />
           </label>
         </div>
       </div>

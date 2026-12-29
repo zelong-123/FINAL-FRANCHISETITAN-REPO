@@ -11,6 +11,7 @@ import { EmptyState, Field, Modal, Notice, PageHeader, Pagination } from '../com
 import SlidingPagination from '../components/SlidingPagination';
 import StockStatus from '../components/StockStatus';
 import { useAuth } from '../context/AuthContext';
+import Clearable from '../components/Clearable';
 
 const PAGE_SIZE = 10;
 
@@ -272,18 +273,22 @@ function WarehouseInventory({ role }) {
           {brands.length === 0 && <option value="">Loading brands…</option>}
           {brands.map((option) => <option key={option.id} value={option.id}>{option.name.toUpperCase()}</option>)}
         </select>
-        <select className="min-h-[36px] p-[0_12px] border border-line rounded-[8px] [background:var(--input-bg,_var(--surface-subtle))] text-text text-[11px] font-[600] tracking-[.04em] uppercase [outline:none] cursor-pointer hover:border-line-strong focus:border-accent w-[176px]" value={range} onChange={(event) => { setRange(event.target.value); setPage(1); }} aria-label="Date range">
-          <option value="all">All time</option>
-          <optgroup label="Stock activity">
-            {RANGE_PERIODS.map(([key]) => <option key={`activity-${key}`} value={`activity:${key}`}>{rangeLabel(`activity:${key}`)}</option>)}
-          </optgroup>
-          <optgroup label="Date added">
-            {RANGE_PERIODS.map(([key]) => <option key={`added-${key}`} value={`added:${key}`}>{rangeLabel(`added:${key}`)}</option>)}
-          </optgroup>
-        </select>
-        <select className="min-h-[36px] p-[0_12px] border border-line rounded-[8px] [background:var(--input-bg,_var(--surface-subtle))] text-text text-[11px] font-[600] tracking-[.02em] [outline:none] cursor-pointer hover:border-line-strong focus:border-accent w-[158px]" value={sort} onChange={(event) => { setSort(event.target.value); setPage(1); }} aria-label="Sort by">
-          {SORT_OPTIONS.map(([key, label]) => <option key={key} value={key}>{`Sort By: (${label.toUpperCase()})`}</option>)}
-        </select>
+        <Clearable on={range !== 'all'} onClear={() => { setRange('all'); setPage(1); }} what="date range" className={range !== 'all' ? 'inline-flex [&>select]:min-w-[216px]' : 'inline-flex'}>
+          <select className="min-h-[36px] p-[0_12px] border border-line rounded-[8px] [background:var(--input-bg,_var(--surface-subtle))] text-text text-[11px] font-[600] tracking-[.04em] uppercase [outline:none] cursor-pointer hover:border-line-strong focus:border-accent w-[176px]" value={range} onChange={(event) => { setRange(event.target.value); setPage(1); }} aria-label="Date range">
+            <option value="all">All time</option>
+            <optgroup label="Stock activity">
+              {RANGE_PERIODS.map(([key]) => <option key={`activity-${key}`} value={`activity:${key}`}>{rangeLabel(`activity:${key}`)}</option>)}
+            </optgroup>
+            <optgroup label="Date added">
+              {RANGE_PERIODS.map(([key]) => <option key={`added-${key}`} value={`added:${key}`}>{rangeLabel(`added:${key}`)}</option>)}
+            </optgroup>
+          </select>
+        </Clearable>
+        <Clearable on={sort !== 'item'} onClear={() => { setSort('item'); setPage(1); }} what="sort" className={sort !== 'item' ? 'inline-flex [&>select]:min-w-[216px]' : 'inline-flex'}>
+          <select className="min-h-[36px] p-[0_12px] border border-line rounded-[8px] [background:var(--input-bg,_var(--surface-subtle))] text-text text-[11px] font-[600] tracking-[.02em] [outline:none] cursor-pointer hover:border-line-strong focus:border-accent w-[158px]" value={sort} onChange={(event) => { setSort(event.target.value); setPage(1); }} aria-label="Sort by">
+            {SORT_OPTIONS.map(([key, label]) => <option key={key} value={key}>{`Sort By: (${label.toUpperCase()})`}</option>)}
+          </select>
+        </Clearable>
         <div className="relative" ref={columnsRef}>
           <button
             type="button"
@@ -305,20 +310,24 @@ function WarehouseInventory({ role }) {
             </div>
           )}
         </div>
-        <input
-          type="search"
-          className="flex-[1_1_160px] min-w-[140px] min-h-[36px] p-[0_18px] border border-line-strong rounded-[999px] [background:var(--input-bg,_var(--surface-subtle))] text-text text-[12px] [outline:none] placeholder:uppercase placeholder:tracking-[.06em] placeholder:text-[color:var(--placeholder,_var(--muted))] focus:border-accent"
-          value={search}
-          onChange={(event) => setSearch(event.target.value)}
-          placeholder="Search"
-          aria-label={`Search ${brand?.name || 'this brand'} products`}
-        />
-        <select className="min-h-[36px] p-[0_12px] border border-line rounded-[8px] [background:var(--input-bg,_var(--surface-subtle))] text-text text-[11px] font-[600] tracking-[.04em] uppercase [outline:none] cursor-pointer hover:border-line-strong focus:border-accent w-[150px]" value={status} onChange={(event) => { setStatus(event.target.value); setPage(1); }} aria-label="Filter stock status">
-          <option value="">All items/status</option>
-          <option value="normal">Normal</option>
-          <option value="low">Low</option>
-          <option value="critical">Critical</option>
-        </select>
+        <Clearable on={search} onClear={() => setSearch('')} what="search" className="flex flex-[1_1_160px] min-w-[140px]">
+          <input
+            type="search"
+            className="flex-[1_1_160px] min-w-[140px] min-h-[36px] p-[0_18px] border border-line-strong rounded-[999px] [background:var(--input-bg,_var(--surface-subtle))] text-text text-[12px] [outline:none] placeholder:uppercase placeholder:tracking-[.06em] placeholder:text-[color:var(--placeholder,_var(--muted))] focus:border-accent"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder="Search"
+            aria-label={`Search ${brand?.name || 'this brand'} products`}
+          />
+        </Clearable>
+        <Clearable on={status} onClear={() => { setStatus(''); setPage(1); }} what="status">
+          <select className="min-h-[36px] p-[0_12px] border border-line rounded-[8px] [background:var(--input-bg,_var(--surface-subtle))] text-text text-[11px] font-[600] tracking-[.04em] uppercase [outline:none] cursor-pointer hover:border-line-strong focus:border-accent w-[150px]" value={status} onChange={(event) => { setStatus(event.target.value); setPage(1); }} aria-label="Filter stock status">
+            <option value="">All items/status</option>
+            <option value="normal">Normal</option>
+            <option value="low">Low</option>
+            <option value="critical">Critical</option>
+          </select>
+        </Clearable>
       </div>
       </SkeletonShape>
 

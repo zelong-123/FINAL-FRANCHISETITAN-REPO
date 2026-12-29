@@ -13,6 +13,7 @@ import { SkeletonShape } from '../components/SkeletonView';
 import { PAGE_META, USERS } from '../lib/skeletonSamples';
 import SlidingPagination from '../components/SlidingPagination';
 import { accountBadge, localDateTimeInput } from '../lib/accountStatus';
+import Clearable from '../components/Clearable';
 
 const blank = { full_name: '', email: '', phone: '', role: 'marketing', applicant_id: '' };
 
@@ -284,14 +285,18 @@ export default function Users() {
           <button type="button" role="tab" aria-selected={tab === 'branch'} className={tab === 'branch' ? 'active' : ''} onClick={() => { setTab('branch'); setPage(1); }}>Active Franchisees{tabDot('branch')}</button>
         </div>
         <div className="flex-[1_1_160px] min-w-[120px] flex [&_input]:flex-[1_1_auto] [&_input]:w-full [&_input]:min-w-0 [&_input]:h-[44px] [&_input]:[box-sizing:border-box] [&_input]:p-[0_14px] [&_input]:border [&_input]:border-input-line [&_input]:rounded-[10px] [&_input]:[outline:none] [&_input]:text-text [&_input]:[background:var(--input-bg)] [&_input]:text-[13px] [&_input]:[transition:border-color_.18s_ease,_box-shadow_.18s_ease,_background_.18s_ease] [&_input::placeholder]:text-placeholder [&_input:hover]:border-line-strong later:[&_input:focus]:border-accent [&_input:focus]:[box-shadow:0_0_0_4px_color-mix(in_srgb,_var(--accent)_11%,_transparent)] [&_input:focus]:[background:var(--input-focus-bg)] max-[721px]:later:flex-[1_1_100%] max-[721px]:later:[&_input]:h-[42px]">
-          <input value={search} onChange={(e) => { setPage(1); setSearch(e.target.value); }} placeholder="Search by name, email or User ID" aria-label="Search users" />
+          <Clearable on={search} onClear={() => { setPage(1); setSearch(''); }} what="search" className="flex flex-1 min-w-0">
+            <input value={search} onChange={(e) => { setPage(1); setSearch(e.target.value); }} placeholder="Search by name, email or User ID" aria-label="Search users" />
+          </Clearable>
         </div>
         {tab === 'staff' && (
           <div className="flex-[0_0_180px] flex [&_select]:w-full [&_select]:h-[44px] [&_select]:[box-sizing:border-box] [&_select]:p-[0_12px] [&_select]:border [&_select]:border-input-line [&_select]:rounded-[10px] [&_select]:[outline:none] [&_select]:text-text [&_select]:[background:var(--input-bg)] [&_select]:text-[13px] [&_select]:[transition:border-color_.18s_ease,_box-shadow_.18s_ease,_background_.18s_ease] [&_select:hover]:border-line-strong later:[&_select:focus]:border-accent [&_select:focus]:[box-shadow:0_0_0_4px_color-mix(in_srgb,_var(--accent)_11%,_transparent)] [&_select:focus]:[background:var(--input-focus-bg)] max-[721px]:later:flex-[1_1_100%] max-[721px]:later:[&_select]:h-[42px]">
-            <select value={roleFilter} onChange={(e) => { setPage(1); setRoleFilter(e.target.value); }} aria-label="Filter by role">
-              <option value="">All roles</option>
-              {['admin', 'marketing', 'sales', 'logistics'].map((item) => <option key={item} value={item}>{titleCase(item)}</option>)}
-            </select>
+            <Clearable on={roleFilter} onClear={() => { setPage(1); setRoleFilter(''); }} what="role" className="flex w-full">
+              <select value={roleFilter} onChange={(e) => { setPage(1); setRoleFilter(e.target.value); }} aria-label="Filter by role">
+                <option value="">All roles</option>
+                {['admin', 'marketing', 'sales', 'logistics'].map((item) => <option key={item} value={item}>{titleCase(item)}</option>)}
+              </select>
+            </Clearable>
           </div>
         )}
         <button

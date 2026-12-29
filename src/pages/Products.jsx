@@ -12,6 +12,7 @@ import ProductImage from '../components/ProductImage';
 import SlidingPagination from '../components/SlidingPagination';
 import { PRODUCT_IMAGE_ACCEPT, productImageError } from '../lib/productImage';
 import EmptyArt from '../components/EmptyArt';
+import Clearable from '../components/Clearable';
 
 const EMPTY_FORM = { name: '', brand_id: '', description: '', is_active: false };
 const PAGE_SIZE = 10;
@@ -99,17 +100,21 @@ export default function Products() {
       <section className="data-panel overflow-hidden mb-[18px] border border-line rounded-[19px] [background:color-mix(in_srgb,_var(--panel)_96%,_transparent)] [box-shadow:var(--shadow-sm)] [transition:border-color_.2s_ease,_box-shadow_.2s_ease] hover:border-line-strong hover:[box-shadow:var(--shadow-md)] [.branch-detail-grid_&]:m-0 [.branch-portal-financial>&]:p-[18px] [.branch-portal-financial>section&]:p-[18px] [.branch-portal-financial_&>h2]:m-[0_0_8px] [.branch-portal-financial_&>h2]:text-text [.branch-portal-financial_&>h2]:text-[14px] [.branch-portal-financial_&>h2]:tracking-[-.02em] [.branch-portal-financial_&>p]:m-[0_0_14px] [.branch-portal-financial_&>p]:text-muted [.branch-portal-financial_&>p]:text-[10px] [.branch-portal-financial_&>p]:leading-[1.65]">
         <SkeletonShape when={remote.loading && !remote.data} label="Loading the filters">
         <div className="[.products-page_&]:grid [.products-page_&]:grid-cols-[190px_minmax(0,_1fr)_auto] [.products-page_&]:gap-[10px] [.products-page_&]:items-center [.products-page_&_select]:min-h-[40px] [.products-page_&_select]:w-full [.products-page_&_select]:p-[0_12px] [.products-page_&_select]:border [.products-page_&_select]:border-line [.products-page_&_select]:rounded-[10px] [.products-page_&_select]:text-text [.products-page_&_select]:[background:var(--input-bg,_var(--surface-subtle))] max-[981px]:later:[.products-page_&]:grid-cols-[minmax(0,_1fr)] later:[.products-page_&]:m-0 [.products-page_&]:p-[14px_18px] [.products-page_&]:border-b [.products-page_&]:border-b-line later:[.products-page_&_select]:text-[14px]">
-          <select value={brandId} onChange={(event) => { setBrandId(event.target.value); setPage(1); }} aria-label="Filter by brand">
-            <option value="">All brands</option>
-            {brands.map((brand) => <option key={brand.id} value={brand.id}>{brand.name}</option>)}
-          </select>
-          <input
-            className="[.products-page_&]:min-h-[40px] [.products-page_&]:w-full [.products-page_&]:p-[0_12px] [.products-page_&]:border [.products-page_&]:border-line [.products-page_&]:rounded-[10px] [.products-page_&]:text-text [.products-page_&]:[background:var(--input-bg,_var(--surface-subtle))] [.products-page_&::placeholder]:text-[color:var(--placeholder,_var(--muted))] later:[.products-page_&]:text-[14px]"
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-            placeholder="Search product name or SKU"
-            aria-label="Search products"
-          />
+          <Clearable on={brandId} onClear={() => { setBrandId(''); setPage(1); }} what="brand" className="flex w-full min-w-0">
+            <select value={brandId} onChange={(event) => { setBrandId(event.target.value); setPage(1); }} aria-label="Filter by brand">
+              <option value="">All brands</option>
+              {brands.map((brand) => <option key={brand.id} value={brand.id}>{brand.name}</option>)}
+            </select>
+          </Clearable>
+          <Clearable on={search} onClear={() => setSearch('')} what="search" className="flex w-full min-w-0">
+            <input
+              className="[.products-page_&]:min-h-[40px] [.products-page_&]:w-full [.products-page_&]:p-[0_12px] [.products-page_&]:border [.products-page_&]:border-line [.products-page_&]:rounded-[10px] [.products-page_&]:text-text [.products-page_&]:[background:var(--input-bg,_var(--surface-subtle))] [.products-page_&::placeholder]:text-[color:var(--placeholder,_var(--muted))] later:[.products-page_&]:text-[14px]"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="Search product name or SKU"
+              aria-label="Search products"
+            />
+          </Clearable>
           <button type="button" className="primary-button [-webkit-tap-highlight-color:transparent] min-h-[40px] inline-flex items-center justify-center gap-2 p-[0_16px] border border-transparent rounded-[12px] text-[#fff] [background:linear-gradient(135deg,_var(--accent),_var(--accent-2))] [box-shadow:0_12px_28px_color-mix(in_srgb,_var(--accent)_20%,_transparent)] text-[12px] font-[760] tracking-[.01em] whitespace-nowrap [transition:transform_.18s_ease,_box-shadow_.18s_ease,_filter_.18s_ease] [&:hover:not(:disabled)]:[transform:translateY(-2px)] [&:hover:not(:disabled)]:[box-shadow:0_17px_34px_color-mix(in_srgb,_var(--accent)_27%,_transparent)] [&:hover:not(:disabled)]:[filter:saturate(1.08)]" onClick={() => { setEditing(null); setActionError(''); setNotice(''); setFormOpen(true); }}>
             <FaUtensils aria-hidden="true" /> Add product
           </button>

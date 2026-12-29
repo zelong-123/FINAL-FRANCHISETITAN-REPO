@@ -48,6 +48,7 @@ import useScheduleConfig from '../lib/useScheduleConfig';
 import MasterSchedule from './MasterSchedule';
 import { activitiesView } from '../lib/navigation';
 import SectionTabs from '../components/redesign/SectionTabs';
+import Clearable from '../components/Clearable';
 
 /** Same rule as the API (isSchedulable): older records at Orientation keep an earlier status. */
 const canBook = (a) => a.status === 'scheduled' || ((a.stage ?? 'orientation') === 'orientation' && ['new', 'converted', 'qualified'].includes(a.status));
@@ -1138,13 +1139,17 @@ export default function Activities() {
         {view === 'table' && (
           <>
             <div className="flex-[1_1_160px] min-w-[120px] flex [&_input]:flex-[1_1_auto] [&_input]:w-full [&_input]:min-w-0 [&_input]:h-[44px] [&_input]:[box-sizing:border-box] [&_input]:p-[0_14px] [&_input]:border [&_input]:border-input-line [&_input]:rounded-[10px] [&_input]:[outline:none] [&_input]:text-text [&_input]:[background:var(--input-bg)] [&_input]:text-[13px] [&_input]:[transition:border-color_.18s_ease,_box-shadow_.18s_ease,_background_.18s_ease] [&_input::placeholder]:text-placeholder [&_input:hover]:border-line-strong later:[&_input:focus]:border-accent [&_input:focus]:[box-shadow:0_0_0_4px_color-mix(in_srgb,_var(--accent)_11%,_transparent)] [&_input:focus]:[background:var(--input-focus-bg)] max-[721px]:later:flex-[1_1_100%] max-[721px]:later:[&_input]:h-[42px]">
-              <input value={search} onChange={(event) => { setPage(1); setSearch(event.target.value); }} placeholder="Search applicants" aria-label="Search applicants" />
+              <Clearable on={search} onClear={() => { setPage(1); setSearch(''); }} what="search" className="flex flex-1 min-w-0">
+                <input value={search} onChange={(event) => { setPage(1); setSearch(event.target.value); }} placeholder="Search applicants" aria-label="Search applicants" />
+              </Clearable>
             </div>
             <div className="flex-[0_0_180px] flex [&_select]:w-full [&_select]:h-[44px] [&_select]:[box-sizing:border-box] [&_select]:p-[0_12px] [&_select]:border [&_select]:border-input-line [&_select]:rounded-[10px] [&_select]:[outline:none] [&_select]:text-text [&_select]:[background:var(--input-bg)] [&_select]:text-[13px] [&_select]:[transition:border-color_.18s_ease,_box-shadow_.18s_ease,_background_.18s_ease] [&_select:hover]:border-line-strong later:[&_select:focus]:border-accent [&_select:focus]:[box-shadow:0_0_0_4px_color-mix(in_srgb,_var(--accent)_11%,_transparent)] [&_select:focus]:[background:var(--input-focus-bg)] max-[721px]:later:flex-[1_1_100%] max-[721px]:later:[&_select]:h-[42px]">
-              <select value={activityFilter} onChange={(event) => { setPage(1); setActivityFilter(event.target.value); }} aria-label="Filter activity">
-                <option value="">All activities</option>
-                {trackedTypes.map((type) => <option key={type} value={type}>{titleCase(type)}</option>)}
-              </select>
+              <Clearable on={activityFilter} onClear={() => { setPage(1); setActivityFilter(''); }} what="activity" className="flex w-full">
+                <select value={activityFilter} onChange={(event) => { setPage(1); setActivityFilter(event.target.value); }} aria-label="Filter activity">
+                  <option value="">All activities</option>
+                  {trackedTypes.map((type) => <option key={type} value={type}>{titleCase(type)}</option>)}
+                </select>
+              </Clearable>
             </div>
             <label className="inline-flex items-center gap-2 flex-none whitespace-nowrap text-[13px] text-muted cursor-pointer" title="People with both activities done are hidden from this table">
               <input type="checkbox" checked={showCompleted} onChange={(event) => { setPage(1); setShowCompleted(event.target.checked); }} />

@@ -1,6 +1,7 @@
 // Shared pieces of the redesigned Inquiry -> Active Franchisee screens (design canvas, Nov 29):
 // one button color system, stage bars, chips, a searchable PSGC address, a signature pad.
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { ClearButton } from '../Clearable';
 
 /** Indigo = submit/save/next · green = approve/verify · amber = return · red = reject/delete · outline = cancel. */
 const BUTTON = {
@@ -79,7 +80,7 @@ export function Combo({ label, value, options, onPick, placeholder, disabled, in
   return (
     <span className="relative block">
       <input role="combobox" aria-label={label} aria-expanded={open} aria-controls={listId} aria-invalid={invalid || undefined}
-        className={`w-full min-h-[44px] px-3 rounded-[6px] border text-[15px] ${base} ${invalid ? 'border-[#ef4444]' : ''}`}
+        className={`w-full min-h-[44px] pl-3 pr-9 rounded-[6px] border text-[15px] ${base} ${invalid ? 'border-[#ef4444]' : ''}`}
         value={open ? query : (value?.name ?? '')} placeholder={value?.name ?? placeholder} disabled={disabled}
         onFocus={() => { setOpen(true); setQuery(''); setActive(0); }} onBlur={() => setTimeout(() => setOpen(false), 120)}
         onChange={(e) => { setQuery(e.target.value); setOpen(true); setActive(0); }}
@@ -89,6 +90,7 @@ export function Combo({ label, value, options, onPick, placeholder, disabled, in
           else if (e.key === 'Enter' && open && shown[active]) { e.preventDefault(); pick(shown[active]); }
           else if (e.key === 'Escape' && open) { e.stopPropagation(); setOpen(false); }
         }} />
+      <ClearButton show={!disabled && ((open && query) || value)} onClear={() => { if (open && query) { setQuery(''); setActive(0); } else pick(null); }} what={label.toLowerCase()} className="absolute! right-[8px] top-1/2 -translate-y-1/2" />
       {open && !disabled && (
         <ul id={listId} role="listbox" aria-label={label}
           className={`absolute z-40 left-0 right-0 top-[calc(100%+4px)] m-0 p-1 list-none max-h-[240px] overflow-y-auto rounded-[6px] border shadow-xl ${light ? 'bg-white border-[#cfd4e2]' : 'bg-panel border-line-strong'}`}>

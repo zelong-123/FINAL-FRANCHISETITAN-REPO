@@ -31,6 +31,7 @@ import {
 import { Chip, StatusChip, Stepper, UrgencyText } from '../components/supply/supplyUi';
 import { BTN_GHOST, BTN_PRIMARY, BTN_SMALL, TOOL, PANEL, branchLabel, waitingText } from '../components/supply/supplyStyles';
 import { useAuth } from '../context/AuthContext';
+import Clearable from '../components/Clearable';
 
 /** Icon shown before a row action label; labels without a match stay text-only. */
 const ACTION_ICONS = {
@@ -377,18 +378,24 @@ export default function SupplyRequests() {
             onChange={(next) => update({ location_id: next })}
           />
         </div>
-        <select aria-label="Brand" className={`${TOOL}`} value={filters.brand_id} onChange={(e) => setFilter('brand_id', e.target.value)}>
-          <option value="">All brands</option>
-          {brands.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-        </select>
-        <select aria-label="Urgency" className={`${TOOL}`} value={filters.urgency} onChange={(e) => setFilter('urgency', e.target.value)}>
-          <option value="">All urgency</option><option value="critical">Critical</option><option value="urgent">Urgent</option><option value="normal">Normal</option>
-        </select>
+        <Clearable on={filters.brand_id} onClear={() => setFilter('brand_id', '')} what="brand">
+          <select aria-label="Brand" className={`${TOOL}`} value={filters.brand_id} onChange={(e) => setFilter('brand_id', e.target.value)}>
+            <option value="">All brands</option>
+            {brands.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+          </select>
+        </Clearable>
+        <Clearable on={filters.urgency} onClear={() => setFilter('urgency', '')} what="urgency">
+          <select aria-label="Urgency" className={`${TOOL}`} value={filters.urgency} onChange={(e) => setFilter('urgency', e.target.value)}>
+            <option value="">All urgency</option><option value="critical">Critical</option><option value="urgent">Urgent</option><option value="normal">Normal</option>
+          </select>
+        </Clearable>
         <label className="flex items-center gap-[6px] text-muted text-[11.5px]">From <DatePickerField ariaLabel="Requested from" value={filters.from} onChange={(next) => setFilter('from', next)} inputClassName={`${TOOL} w-[150px] min-w-0!`} /></label>
         <label className="flex items-center gap-[6px] text-muted text-[11.5px]">To <DatePickerField ariaLabel="Requested to" value={filters.to} min={filters.from || undefined} onChange={(next) => setFilter('to', next)} inputClassName={`${TOOL} w-[150px] min-w-0!`} /></label>
-        <select aria-label="Sort" className={`${TOOL}`} value={filters.sort} onChange={(e) => setFilter('sort', e.target.value)}>
-          {SORTS.map(([key, label]) => <option key={key} value={key}>Sort: {label}</option>)}
-        </select>
+        <Clearable on={filters.sort !== 'activity'} onClear={() => setFilter('sort', 'activity')} what="sort">
+          <select aria-label="Sort" className={`${TOOL}`} value={filters.sort} onChange={(e) => setFilter('sort', e.target.value)}>
+            {SORTS.map(([key, label]) => <option key={key} value={key}>Sort: {label}</option>)}
+          </select>
+        </Clearable>
         {(Object.entries(filters).some(([k, v]) => v !== EMPTY_FILTERS[k]) || locationId) && (
           <button type="button" className={BTN_GHOST} onClick={() => { setFilters(EMPTY_FILTERS); setSearch(''); update({ ...Object.fromEntries(Object.keys(EMPTY_FILTERS).map((k) => [k, ''])), location_id: '' }); }}>Clear filters</button>
         )}
