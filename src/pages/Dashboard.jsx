@@ -16,7 +16,7 @@ import useRemote from '../lib/useRemote';
 import { formatDate, formatNumber, localDateInputValue, titleCase } from '../lib/format';
 import { kpiConversionRate } from '../lib/conversion';
 import { downloadCsv, downloadPdf } from '../lib/export';
-import { EmptyState, Notice, PageHeader, Pagination } from '../components/ApiUi';
+import { EmptyState, Notice, PageHeader, Pagination, StatusBadge } from '../components/ApiUi';
 import { useAuth } from '../context/AuthContext';
 import { can, panelsFor } from '../lib/roleAccess';
 import {
@@ -634,7 +634,7 @@ const PIPELINE_PANELS = ['kpi', 'inquiryTrend', 'leadSources', 'applicantProgres
 const FRANCHISE_PANELS = ['salesTrend', 'topBranches', 'insights'];
 
 /** Panels shown side by side when the second follows the first. */
-const PAIRS = { inquiryTrend: ['leadSources'], stagesNow: ['followUpBySales', 'followUpMine'] };
+const PAIRS = { inquiryTrend: ['leadSources'], stagesNow: ['followUpBySales', 'leadSources'] };
 
 /** Renders the panels in their order. */
 function renderPanelList(panels, renderPanel) {
@@ -642,7 +642,7 @@ function renderPanelList(panels, renderPanel) {
     if (PAIRS[panels[index - 1]]?.includes(panel)) return [];
     if (PAIRS[panel]?.includes(panels[index + 1])) {
       return [(
-        <div key={`row-${panel}`} className="chart-row-2 [.dashboard-page_&]:grid [.dashboard-page_&]:grid-cols-[repeat(2,_minmax(0,_1fr))] [.dashboard-page_&]:gap-[18px] [.dashboard-page_&]:items-stretch [.dashboard-page_&]:mb-[18px] [.dashboard-page_&>.data-panel]:min-w-0 [.dashboard-page_&>.data-panel]:h-full [.dashboard-page_&>.data-panel]:m-0 max-[1121px]:later:[.dashboard-page_&]:grid-cols-[1fr]">
+        <div key={`row-${panel}`} className={`chart-row-2 [.dashboard-page_&]:grid ${panel === 'stagesNow' && panels[index + 1] === 'leadSources' ? '[.dashboard-page_&]:grid-cols-[minmax(0,_0.8fr)_minmax(0,_1.2fr)]' : '[.dashboard-page_&]:grid-cols-[repeat(2,_minmax(0,_1fr))]'} [.dashboard-page_&]:gap-[18px] [.dashboard-page_&]:items-stretch [.dashboard-page_&]:mb-[18px] [.dashboard-page_&>.data-panel]:min-w-0 [.dashboard-page_&>.data-panel]:h-full [.dashboard-page_&>.data-panel]:m-0 max-[1121px]:later:[.dashboard-page_&]:grid-cols-[1fr]`}>
           {renderPanel(panel)}
           {renderPanel(panels[index + 1])}
         </div>
