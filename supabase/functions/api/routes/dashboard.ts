@@ -3,6 +3,8 @@
 //   later step can never be higher than the one before it.
 //   "Now" numbers (applicants by stage, follow-ups) come from the same rows as the Applicants page and do not
 //   follow the dates.
+//   One chart can ask for its own dates: `now_dates=1` counts only the applicants who applied
+//   in the dates, as they are today.
 //   Sales sees only the applicants assigned to them; their group is those applicants, by application date.
 //   Marketing gets the lead numbers only, never the applicant stages.
 import { Hono } from 'hono';
@@ -44,7 +46,7 @@ dashboardRoutes.get('/analytics/pipeline', role('admin', 'marketing', 'sales'), 
   const { db } = c.get('deps');
   const who = roleName(c);
   const isSales = who === 'sales';
-  const v = await validate(db, await readInput(c), { from: ['nullable', 'date'], to: ['nullable', 'date', 'after_or_equal:from'], include_archived: ['nullable', 'boolean'] });
+  const v = await validate(db, await readInput(c), { from: ['nullable', 'date'], to: ['nullable', 'date', 'after_or_equal:from'], include_archived: ['nullable', 'boolean'], now_dates: ['nullable', 'boolean'] });
   const today = manilaToday();
   const from = v.from ? dayOnly(v.from) : `${shiftMonth(today.slice(0, 7), -11)}-01`;
   const to = v.to ? dayOnly(v.to) : today;
@@ -105,9 +107,13 @@ dashboardRoutes.get('/analytics/pipeline', role('admin', 'marketing', 'sales'), 
   })).slice(isSales ? FIRST_APPLICANT_STEP : 0);
 
   // Now, for every date: the same rows and the same Overdue / Stalled as the Applicants page.
-  const open = await db.query(`${LIST_SQL} where a.archived_at is null and a.status <> 'rejected' ${isSales ? 'and a.assigned_sales_user_id = $1' : ''}`, isSales ? [c.get('user').id] : []);
+  const limited = Boolean(v.now_dates);
+  const params: unknown[] = isSales ? [c.get('user').id] : [];
+  if (limited) params.push(from, to);
+  const open = await db.query(`${LIST_SQL} where a.archived_at is null and a.status <> 'rejected' ${isSales ? 'and a.assigned_sales_user_id = $1' : ''}
+    ${limited ? `and a.application_date between $${params.length - 1}::date and $${params.length}::date` : ''}`, params);
   // Applicants added without an inquiry are in no group of inquiries: the chart says how many.
-  if (!isSales) out.without_inquiry = open.filter((a) => !a.inquiry_id).length;
+  if (!isSales) out.without_inquiry = (await db.query(`select count(*)::int as n from applicants where archived_at is null and status <> 'rejected' and inquiry_id is null`))[0].n;
   const thresholds = await followUpSettings(db);
   const now = await summaries(db, open, thresholds);
   const flagged = now.filter((r) => r.flag).sort((x, y) => y.idle_days - x.idle_days);

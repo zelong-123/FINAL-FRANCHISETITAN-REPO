@@ -52,6 +52,13 @@ test('now: the same stage counts and follow-up flags as the Applicants page', as
   assert.ok(mine.overdue >= 1 && mine.stalled >= 1);
 });
 
+test('a chart about today with its own dates counts only the applicants who applied in them', async () => {
+  const data = await get(admin, `from=${day}&to=${day}&now_dates=1`);
+  assert.deepEqual(data.stages_now.map((s: any) => s.count), [1, 0, 0, 1, 1, 0, 1], 'o1, direct, t1, a1; not the rejected one');
+  assert.deepEqual([data.kpis.active_applicants, data.follow_up.total], [3, 2]);
+  assert.deepEqual((await get(sales, `from=${day}&to=${day}&now_dates=1`)).stages_now.map((s: any) => s.count), [1, 0, 0, 1, 1, 0, 0]);
+});
+
 test('Sales sees only their own applicants; Marketing never gets the applicant stages', async () => {
   const own = await get(sales);
   assert.equal(own.scope, 'mine');

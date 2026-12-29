@@ -13,7 +13,7 @@ import {
 } from 'react-icons/fa6';
 import { api } from '../lib/api';
 import useRemote from '../lib/useRemote';
-import { formatDate, formatNumber, localDateInputValue, titleCase } from '../lib/format';
+import { formatDate, formatNumber, titleCase } from '../lib/format';
 import { kpiConversionRate } from '../lib/conversion';
 import { downloadCsv, downloadPdf } from '../lib/export';
 import { EmptyState, Notice, PageHeader, Pagination, StatusBadge } from '../components/ApiUi';
@@ -29,6 +29,8 @@ import {
   SupplyStageTracker,
   TopBranchesBars,
 } from '../components/dashboard/Charts';
+import { RANGE_PRESETS, presetRange } from '../lib/dateRanges';
+import ChartDates from '../components/dashboard/ChartDates';
 import SkeletonView from '../components/SkeletonView';
 import { ApplicantProgress, FollowUpBySales, FollowUpMine, InquiriesOverTime, LeadBreakdown, RecentApplicants, StagesNow } from '../components/dashboard/InquiryCharts';
 
@@ -99,29 +101,6 @@ function PanelBody({ loading, error, empty, children }) {
 /* ------------------------------------------------------------------ */
 /* Global / chart date filter                                          */
 /* ------------------------------------------------------------------ */
-
-const RANGE_PRESETS = [
-  { key: 'today', label: 'Today' },
-  { key: 'this_month', label: 'This month' },
-  { key: '7d', label: '7 days' },
-  { key: '30d', label: '30 days' },
-  { key: '90d', label: '90 days' },
-  { key: '12m', label: '12 months' },
-];
-
-function presetRange(key) {
-  const to = new Date();
-  const from = new Date();
-  if (key === 'today') {
-    // from and to are both today.
-  } else if (key === 'this_month') from.setDate(1);
-  else if (key === '7d') from.setDate(from.getDate() - 6);
-  else if (key === '30d') from.setDate(from.getDate() - 29);
-  else if (key === '90d') from.setDate(from.getDate() - 89);
-  else if (key === 'custom') return null;
-  else from.setMonth(from.getMonth() - 11, 1); // 12 whole months, this one included
-  return { from: localDateInputValue(from), to: localDateInputValue(to), preset: key };
-}
 
 function DateRangeFilter({ value, onChange, compact = false, variant = 'chips', plain = false }) {
   // Dropdown variant only: an invalid custom range (start after end) is held here
@@ -423,26 +402,38 @@ function ExportButtons({ rows, label, onCsv, onPdf }) {
   );
 }
 
-function RecentApplicantsPanel({ rows = [], range, loading, error }) {
+/** The saved copies of Recent applicants. */
+function RecentExport({ rows = [], range }) {
   const headers = ['Applicant', 'Applicant ID', 'Brand', 'Stage', 'Waiting on', 'Application date'];
   const exportRows = rows.map((row) => [row.name, row.code, row.brand || 'No brand', row.stage_label, row.waiting_on || '', row.applied]);
   return (
-    <PanelShell
-      large
-      title="Recent applicants"
-      subtitle="The newest in the chosen dates"
-      actions={(
-        <ExportButtons
-          rows={rows}
-          label="applicants"
-          onCsv={() => downloadCsv('recent-applicants', headers, exportRows)}
-          onPdf={() => downloadPdf('recent-applicants', headers, exportRows, 'Recent applicants', `${formatDate(range.from)} to ${formatDate(range.to)}`)}
-        />
-      )}
-    >
-      <PanelBody loading={loading} error={error} empty={rows.length ? null : <EmptyState small art="people" label="No *applicants* in these dates" detail="Choose wider dates to see more." />}>
-        <RecentApplicants rows={rows} />
-      </PanelBody>
+    <ExportButtons
+      rows={rows}
+      label="applicants"
+      onCsv={() => downloadCsv('recent-applicants', headers, exportRows)}
+      onPdf={() => downloadPdf('recent-applicants', headers, exportRows, 'Recent applicants', `${formatDate(range.from)} to ${formatDate(range.to)}`)}
+    />
+  );
+}
+
+/**
+ * One panel about inquiries or applicants, with its own date filter in the corner. It shows the page's answer
+ * (`main`), or its own answer while it has its own dates. `now`: a panel about today, for every date by default;
+ * its dates are the application dates.
+ */
+function LeadPanel({ title, page, main, archived, dates, onDates, onAll, now = false, large = false, extra, children }) {
+  const own = useRemote(
+    async () => (dates ? (await api.get('/analytics/pipeline', { from: dates.from, to: dates.to, include_archived: archived, ...(now ? { now_dates: 1 } : {}) })).data : null),
+    [dates?.from, dates?.to, archived, now],
+  );
+  const loading = dates ? own.loading || own.stale || !own.data : main.loading;
+  const error = dates ? own.error : main.error;
+  const data = (dates ? own.data : main.data) ?? SAMPLE.pipeline;
+  const range = dates ?? page;
+  return (
+    <PanelShell chart={!large} large={large} title={title}
+      actions={<div className="flex flex-wrap items-center justify-end gap-2">{extra?.(data, range)}<ChartDates title={title} page={page} value={dates} onChange={onDates} onAll={onAll} anyDate={now} /></div>}>
+      <PanelBody loading={loading && !error} error={error}>{children(data, Boolean(dates))}</PanelBody>
     </PanelShell>
   );
 }
@@ -673,6 +664,7 @@ function DashboardBody({ role, panels }) {
   const [range, setRange] = useState(() => presetRange('12m'));
   const [period, setPeriod] = useState('month');
   const [includeArchived, setIncludeArchived] = useState(false);
+  const [chartDates, setChartDates] = useState({}); // the charts that have their own dates
   const [leadView, setLeadView] = useState('source'); // kept here, so it stays when the dates change
   const [tabState, setTabState] = useState({ active: 'inquiries', direction: 'slide-from-right' });
   const activeTab = tabState.active;
@@ -713,8 +705,15 @@ function DashboardBody({ role, panels }) {
     async () => (needsLeads ? (await api.get('/analytics/pipeline', rangeQuery)).data : null),
     [needsLeads, rangeQuery.from, rangeQuery.to, rangeQuery.include_archived],
   );
-  const lead = leads.data ?? (leads.loading ? SAMPLE.pipeline : {});
   const mine = role === 'sales';
+  const leadPanel = (key) => ({
+    page: range,
+    main: leads,
+    archived: rangeQuery.include_archived,
+    dates: chartDates[key] ?? null,
+    onDates: (dates) => setChartDates((all) => ({ ...all, [key]: dates })),
+    onAll: (dates) => { setChartDates({}); setRange(dates); },
+  });
 
   // Admin's cards and the Supply tab; Logistics' supply charts.
   const needsOverview = panels.some((panel) => OVERVIEW_PANELS.includes(panel));
@@ -770,17 +769,17 @@ function DashboardBody({ role, panels }) {
       case 'kpi':
         return <KpiGrid key="kpi" role={role} kpi={leads.data && (!needsOverview || overview.data) ? { ...overview.data?.kpis, ...leads.data.kpis } : null} loading={leads.loading || overview.loading} error={leads.error || overview.error} />;
       case 'inquiryTrend':
-        return <PanelShell key="trend-inquiries" chart title="Inquiries over time" actions={<span className="text-[12.5px]! whitespace-nowrap">{formatDate(range.from)} to {formatDate(range.to)}</span>}><PanelBody loading={leads.loading} error={leads.error}><InquiriesOverTime rows={lead.trend} unit={lead.trend_unit} /></PanelBody></PanelShell>;
+        return <LeadPanel key={panel} {...leadPanel(panel)} title="Inquiries over time">{(data) => <InquiriesOverTime rows={data.trend} unit={data.trend_unit} />}</LeadPanel>;
       case 'leadSources':
-        return <PanelShell key="sources" chart title={mine ? 'Where my applicants came from' : 'Where inquiries come from'}><PanelBody loading={leads.loading} error={leads.error}><LeadBreakdown bySource={lead.by_source} byBrand={lead.by_brand} mine={mine} view={leadView} onView={setLeadView} /></PanelBody></PanelShell>;
+        return <LeadPanel key={panel} {...leadPanel(panel)} title={mine ? 'Where my applicants came from' : 'Where inquiries come from'}>{(data) => <LeadBreakdown bySource={data.by_source} byBrand={data.by_brand} mine={mine} view={leadView} onView={setLeadView} />}</LeadPanel>;
       case 'applicantProgress':
-        return <PanelShell key="progress" chart title={mine ? 'Progress of my applicants' : 'From inquiry to franchisee'}><PanelBody loading={leads.loading} error={leads.error}><ApplicantProgress steps={lead.progress} mine={mine} withoutInquiry={lead.without_inquiry} /></PanelBody></PanelShell>;
+        return <LeadPanel key={panel} {...leadPanel(panel)} title={mine ? 'Progress of my applicants' : 'From inquiry to franchisee'}>{(data) => <ApplicantProgress steps={data.progress} mine={mine} withoutInquiry={data.without_inquiry} />}</LeadPanel>;
       case 'stagesNow':
-        return <PanelShell key="stages-now" chart title={mine ? 'My applicants by stage' : 'Applicants by stage'} actions={<span className="text-[12.5px]! whitespace-nowrap">Now, any date</span>}><PanelBody loading={leads.loading} error={leads.error}><StagesNow stages={lead.stages_now} /></PanelBody></PanelShell>;
+        return <LeadPanel key={panel} {...leadPanel(panel)} now title={mine ? 'My applicants by stage' : 'Applicants by stage'}>{(data, dated) => <StagesNow stages={data.stages_now} dated={dated} />}</LeadPanel>;
       case 'followUpBySales':
-        return <PanelShell key="followUpBySales" chart title="Follow-up by Sales" actions={<span className="text-[12.5px]! whitespace-nowrap">Now, any date</span>}><PanelBody loading={leads.loading} error={leads.error}><FollowUpBySales data={lead.follow_up} /></PanelBody></PanelShell>;
+        return <LeadPanel key={panel} {...leadPanel(panel)} now title="Follow-up by Sales">{(data, dated) => <FollowUpBySales data={data.follow_up} dated={dated} />}</LeadPanel>;
       case 'followUpMine':
-        return <PanelShell key="followUpMine" chart title="Need a follow-up" actions={<span className="text-[12.5px]! whitespace-nowrap">Now, any date</span>}><PanelBody loading={leads.loading} error={leads.error}><FollowUpMine data={lead.follow_up} /></PanelBody></PanelShell>;
+        return <LeadPanel key={panel} {...leadPanel(panel)} now title="Need a follow-up">{(data, dated) => <FollowUpMine data={data.follow_up} dated={dated} />}</LeadPanel>;
       case 'inventoryHealth':
         if (role === 'logistics') {
           return (
@@ -827,7 +826,11 @@ function DashboardBody({ role, panels }) {
       case 'insights':
         return <FranchisingInsights key="insights" data={franchising.data} loading={franchising.loading} error={franchising.error} />;
       case 'recentApplications':
-        return <RecentApplicantsPanel key="applications" rows={lead.recent} range={range} loading={leads.loading} error={leads.error} />;
+        return (
+          <LeadPanel key={panel} {...leadPanel(panel)} large title="Recent applicants" extra={(data, dates) => <RecentExport rows={data.recent} range={dates} />}>
+            {(data) => (data.recent?.length ? <RecentApplicants rows={data.recent} /> : <EmptyState small art="people" label="No *applicants* in these dates" detail="Choose wider dates to see more." />)}
+          </LeadPanel>
+        );
       case 'transactions':
         return <TransactionsPanel key="transactions" from={activeRange?.from} to={activeRange?.to} />;
       case 'stageTracker':

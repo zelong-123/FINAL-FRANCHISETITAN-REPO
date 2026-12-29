@@ -198,11 +198,13 @@ export const ApplicantProgress = memo(function ApplicantProgress({ steps = [], m
 });
 
 /** Where every applicant is today: the same counts as the Applicants page. Each row opens that stage. */
-export function StagesNow({ stages = [] }) {
+const APPLIED = 'Only applicants who applied in these dates, as they are today.';
+export function StagesNow({ stages = [], dated = false }) {
   const [ref, seen] = useSeen();
   const most = Math.max(1, ...stages.map((stage) => stage.count));
   return (
-    <ul ref={ref} className="m-0 p-[8px_10px_12px] list-none grid gap-[1px]">
+    <div ref={ref}>
+    <ul className="m-0 p-[8px_10px_12px] list-none grid gap-[1px]">
       {stages.map((stage, order) => (
         <li key={stage.key}>
           <Link to={`/applicants?stage=${stage.key}`} className="ui-focus grid grid-cols-[minmax(130px,1.1fr)_minmax(60px,1.4fr)_34px] items-center gap-3 px-[8px] py-[8px] rounded-[8px] no-underline text-[13px] text-text hover:bg-hover">
@@ -213,6 +215,8 @@ export function StagesNow({ stages = [] }) {
         </li>
       ))}
     </ul>
+    {dated && <p className={NOTE}>{APPLIED}</p>}
+    </div>
   );
 }
 
@@ -220,7 +224,7 @@ const LATE = { Overdue: 'text-[#fb923c] light:text-[#c2410c]', Stalled: 'text-[#
 const rule = (t) => (t ? `Overdue: ${t.overdue_days} days in a stage without a contact. Stalled: ${t.stalled_days} days.` : '');
 
 /** Admin: how many applicants each Sales user holds, and how many are late. */
-export function FollowUpBySales({ data }) {
+export function FollowUpBySales({ data, dated = false }) {
   const [ref, seen] = useSeen();
   const rows = data?.by_sales ?? [];
   const late = (value, flag) => (value ? <strong className={LATE[flag]}><CountUp value={value} start={seen} /></strong> : <span className="text-muted">0</span>);
@@ -236,15 +240,15 @@ export function FollowUpBySales({ data }) {
           </table>
         </div>
       )}
-      <p className={NOTE}>{rule(data?.thresholds)}</p>
+      <p className={NOTE}>{rule(data?.thresholds)}{dated && ` ${APPLIED}`}</p>
     </div>
   );
 }
 
 /** Sales: their own late applicants, the longest first. */
-export function FollowUpMine({ data }) {
+export function FollowUpMine({ data, dated = false }) {
   const rows = data?.list ?? [];
-  if (!rows.length) return <Nothing><span className="inline-flex items-center gap-2"><FaCircleCheck aria-hidden="true" className="text-success-text" />None of your applicants needs a follow-up.</span></Nothing>;
+  if (!rows.length) return <Nothing><span className="inline-flex items-center gap-2"><FaCircleCheck aria-hidden="true" className="text-success-text" />None of your applicants{dated ? ' from these dates' : ''} needs a follow-up.</span></Nothing>;
   return (
     <>
       <ul className={`m-0 p-[8px_10px] list-none ${rows.length > 1 ? 'min-[1100px]:grid min-[1100px]:grid-cols-2 min-[1100px]:gap-x-[24px]' : ''}`}>
@@ -255,7 +259,7 @@ export function FollowUpMine({ data }) {
           </Link></li>
         ))}
       </ul>
-      <p className={NOTE}>{data.total > rows.length ? `${data.total - rows.length} more on the Applicants page. ` : ''}{rule(data.thresholds)}</p>
+      <p className={NOTE}>{data.total > rows.length ? `${data.total - rows.length} more on the Applicants page. ` : ''}{rule(data.thresholds)}{dated && ` ${APPLIED}`}</p>
     </>
   );
 }
