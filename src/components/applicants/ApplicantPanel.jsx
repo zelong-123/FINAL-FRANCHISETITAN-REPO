@@ -114,7 +114,7 @@ export default function ApplicantPanel({ row, role, closing, onChanged, onClose 
         <StageTab key={tab} step={STEPS.find((s) => s.key === tab)} state={stateOf(STEPS.findIndex((s) => s.key === tab))} row={row} data={data} failed={failed} again={again} />
 
         <div className="flex-none flex flex-wrap justify-end gap-[12px]">
-          <Button variant="outline" className={ACTION} title="Open the full record" onClick={() => navigate(`/applicants/${row.id}/detail`)}>Open record</Button>
+          <Button variant="outline" className={ACTION} title="Open the full record" onClick={() => navigate(`/applicants/${row.id}/detail`, { state: { fromList: true } })}>Open record</Button>
           <Button variant="primary" className={ACTION} title="Open the page of this stage" onClick={() => navigate(`/applicants/${row.id}`, { state: { stage: tab } })}>{primary}</Button>
         </div>
 

@@ -11,6 +11,7 @@ import FormalDocument, { DownloadPdf } from '../components/redesign/FormalDocume
 import { api, fetchBlob, firstValidationMessage } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { Notice } from '../components/ApiUi';
+import { readLastList } from '../lib/lastList';
 import ProfileIcon from '../components/ProfileIcon';
 import PaperSkeleton from '../components/redesign/PaperSkeleton';
 import { SkeletonShape } from '../components/SkeletonView';
@@ -48,7 +49,7 @@ function sessionLinks(data, stage) {
 
 export default function ApplicantRecord() {
   const { id } = useParams();
-  const { role } = useAuth();
+  const { role, user } = useAuth();
   const navigate = useNavigate();
   const [loaded, setData] = useState(null);
   const [error, setError] = useState('');
@@ -93,7 +94,7 @@ export default function ApplicantRecord() {
   const headerAction = data.closed ? null
     : reviewing && files.length > 0 ? (panel && side === 'documents' ? null : <button type="button" className="ui-btn ui-btn-sm rounded-[6px]! ui-btn-primary" onClick={() => setShowFiles(true)}><FaRegEye aria-hidden="true" /> Open files ({files.length})</button>)
       : sess?.can_log && isSales ? <Link to={links.focus} className="ui-btn ui-btn-sm rounded-[6px]! ui-btn-primary inline-flex no-underline"><FaClipboardCheck aria-hidden="true" /> Log attendance</Link>
-        : sess?.can_book && (isSales || isAdmin) ? <Link to={links.book} className="ui-btn ui-btn-sm rounded-[6px]! ui-btn-primary inline-flex no-underline"><FaRegCalendarPlus aria-hidden="true" /> Book {what}</Link>
+        : sess?.can_book && (isSales || isAdmin) ? <Link to={links.book} className="ui-btn ui-btn-sm rounded-[6px]! ui-btn-secondary inline-flex no-underline"><FaRegCalendarPlus aria-hidden="true" /> Book {what}</Link>
           : canEdit && current.key !== 'activation' && !(bySession && missing.length) ? <SubmitButton data={data} sub={sub} missing={missing} onDone={done} /> : null;
   const steps = [{ key: 'inquiry', number: 1, short: 'Inquiry', state: 'done' }, ...data.stages];
   const selected = view === 'inquiry' ? 'inquiry' : shown?.key;
@@ -114,7 +115,7 @@ export default function ApplicantRecord() {
 
           {/* The name and the buttons stay in view while the page scrolls. */}
           <header className="lg:sticky lg:top-[var(--header-height,72px)] z-[5] py-[8px] flex flex-wrap items-center gap-x-[12px] gap-y-[10px] lg:bg-[color-mix(in_srgb,var(--bg)_90%,transparent)] lg:backdrop-blur-[8px]">
-            <Link to="/applicants" aria-label="Back to Applicants" title="Back to Applicants" className={`${ICON_BUTTON} border-transparent -ml-[8px] -mr-[4px]`}><FaChevronLeft aria-hidden="true" /></Link>
+            <Link to={`/applicants${readLastList(user?.id)?.search ?? ''}`} state={{ back: true }} aria-label="Back to Applicants" title="Back to Applicants" className={`${ICON_BUTTON} border-transparent -ml-[8px] -mr-[4px]`}><FaChevronLeft aria-hidden="true" /></Link>
             <ProfileIcon size={42} />
             <div className="flex-[1_1_200px] min-w-0 flex flex-wrap items-baseline gap-x-[10px]">
               <h1 className="m-0 text-[20px] leading-tight font-bold text-text break-words">{data.name}</h1>
@@ -323,7 +324,7 @@ function Documents({ data, files, unopened, onOpenAll, reload }) {
   const seen = files.find((f) => f.kind === 'document' && Number(f.id) === Number(id));
   const shots = slots.map((slot) => ({ slot, photo: photos.find((p) => Number(p.id) === Number(ids?.[slot.key])) })).filter((x) => x.photo);
   return (
-    <div className="flex flex-col gap-[8px]">
+    <div className="flex flex-col gap-[10px]">
       {unopened !== null && files.length > 0 && (
         <div className="flex items-center justify-between gap-3 pb-[6px]">
           <span className={`text-[12.5px] ${unopened ? 'text-[#fbbf24] light:text-[#b45309]' : 'text-muted'}`}>{unopened ? `${unopened} not opened yet` : 'All files opened'}</span>
@@ -341,7 +342,7 @@ function Documents({ data, files, unopened, onOpenAll, reload }) {
       )}
       {shots.length > 0 && (
         <>
-          <span className="flex justify-between px-[2px] pt-[8px] text-[12px] text-muted"><span>Site photos</span>{unopened !== null && <span>{shots.filter((x) => x.photo.opened_by_me).length} of {shots.length} opened</span>}</span>
+          <span className="flex justify-between px-[2px] pt-[12px] text-[12px] text-muted"><span>Site photos</span>{unopened !== null && <span>{shots.filter((x) => x.photo.opened_by_me).length} of {shots.length} opened</span>}</span>
           <div className="grid grid-cols-2 gap-[8px]">
             {shots.map(({ slot, photo }) => (
               <button key={slot.key} type="button" aria-label={`Open ${slot.label} photo`} onClick={() => setViewing({ slot, photo })} className="ui-focus p-0 rounded-[6px] border border-line bg-surface-subtle text-left overflow-hidden cursor-pointer transition-colors hover:border-line-strong">

@@ -262,10 +262,11 @@ export function useDebounced(value, ms = 300) {
 
 /** 10 rows a page, client-side. The page goes back to 1 when `resetKey` (the filters) changes.
  * `turn`: how the last page change went, for <PageTurn>. */
-export function usePaged(items, resetKey = '', perPage = 10) {
-  const [page, goTo] = useState(1);
+export function usePaged(items, resetKey = '', perPage = 10, start = 1) {
+  const [page, goTo] = useState(start);
+  const key = useRef(resetKey);
   const [turn, setTurn] = useState({ n: 0, way: '' });
-  useEffect(() => { goTo(1); }, [resetKey]);
+  useEffect(() => { if (key.current !== resetKey) { key.current = resetKey; goTo(1); } }, [resetKey]);
   const pages = Math.max(1, Math.ceil(items.length / perPage));
   const current = Math.min(page, pages);
   const setPage = (to) => { if (to !== current) setTurn((t) => ({ n: t.n + 1, way: to > current ? 'next' : 'prev' })); goTo(to); };

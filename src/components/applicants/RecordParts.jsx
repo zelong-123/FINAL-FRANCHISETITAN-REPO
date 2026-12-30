@@ -71,9 +71,9 @@ export const FileBox = ({ children }) => <div className="rounded-[6px] border bo
 /** One file: its whole row opens it. `opened` is undefined where nobody has to open it. */
 export function FileRow({ icon: Icon = FaRegFileLines, name, sub, opened, onOpen }) {
   return (
-    <button type="button" onClick={onOpen} className="ui-focus w-full min-h-[46px] px-[12px] py-[7px] flex items-center gap-[11px] border-0 bg-transparent text-left cursor-pointer transition-colors hover:bg-hover">
+    <button type="button" onClick={onOpen} className="ui-focus w-full min-h-[60px] px-[14px] py-[11px] flex items-center gap-[13px] border-0 bg-transparent text-left cursor-pointer transition-colors hover:bg-hover">
       <Icon aria-hidden="true" className="flex-none text-[15px] text-muted" />
-      <span className="flex-1 min-w-0"><span className="block text-[13px] font-medium text-text truncate">{name}</span>{sub && <span className="block text-[11.5px] text-muted">{sub}</span>}</span>
+      <span className="flex-1 min-w-0"><span className="block text-[13px] font-medium text-text truncate">{name}</span>{sub && <span className="block mt-[3px] text-[11.5px] text-muted">{sub}</span>}</span>
       <span className={`flex-none text-[12px] ${opened ? 'text-muted' : 'text-text underline underline-offset-[3px]'}`}>{opened ? 'Opened' : 'Open'}</span>
     </button>
   );
@@ -146,10 +146,10 @@ export function SidePanel({ data, tab, onTab, shown, documents, documentCount, f
         <div role="tablist" aria-label="Notes, history and documents" onKeyDown={onKey} className="flex-none flex px-[12px] border-b border-line">
           {tabs.map(([k, label, n]) => (
             <button key={k} type="button" role="tab" id={`side-tab-${k}`} aria-controls="side-tab-panel" aria-selected={tab === k} tabIndex={tab === k ? 0 : -1} onClick={() => onTab(k)}
-              className={`ui-focus min-h-[44px] px-[10px] border-0 border-b-2 bg-transparent text-[13px] font-medium cursor-pointer transition-colors ${tab === k ? 'border-b-primary text-text' : 'border-b-transparent text-muted hover:text-text'}`}>{label}{n > 0 && <span className="ml-[6px] text-[12px] font-normal text-muted tabular-nums">{n}</span>}</button>
+              className={`ui-focus min-h-[52px] px-[10px] border-0 border-b-2 bg-transparent text-[13px] font-medium cursor-pointer transition-colors ${tab === k ? 'border-b-primary text-text' : 'border-b-transparent text-muted hover:text-text'}`}>{label}{n > 0 && <span className="ml-[6px] text-[12px] font-normal text-muted tabular-nums">{n}</span>}</button>
           ))}
         </div>
-        <div key={tab} role="tabpanel" id="side-tab-panel" aria-labelledby={`side-tab-${tab}`} className="ui-fade ui-scroll flex-1 min-h-[120px] lg:overflow-y-auto p-[14px_16px]">
+        <div key={tab} role="tabpanel" id="side-tab-panel" aria-labelledby={`side-tab-${tab}`} className="ui-fade ui-scroll flex-1 min-h-[120px] lg:overflow-y-auto p-[20px_16px_18px]">
           {tab === 'notes' && (data.follow_ups.length ? (
             <ul className="m-0 p-0 list-none flex flex-col divide-y divide-line">
               {data.follow_ups.map((f) => (

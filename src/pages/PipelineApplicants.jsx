@@ -2,7 +2,7 @@
 // next action, who it waits on and how long; a side panel with the tracker and the current stage.
 // Canvas: "Applicants — list + side panel". Older records stay readable at /applicants/older.
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useNavigationType, useSearchParams } from 'react-router-dom';
 import SectionTabs from '../components/redesign/SectionTabs';
 import { SkeletonShape } from '../components/SkeletonView';
 import { APPLICANTS, lastApplicants } from '../lib/skeletonSamples';
@@ -12,11 +12,11 @@ import useLiveRefresh from '../lib/useLiveRefresh';
 import { useAuth } from '../context/AuthContext';
 import { Notice } from '../components/ApiUi';
 import useRecordNews, { newsPages } from '../lib/useRecordNews';
-import { NewsDot, Pager, StageBar, WaitingChip, WHO_STYLE, usePaged, PageTurn, useAutoPosition, useSlideOut } from '../components/redesign/ui';
+import { MetricCard, NewsDot, Pager, StageBar, WaitingChip, WHO_STYLE, usePaged, PageTurn, useAutoPosition, useSlideOut } from '../components/redesign/ui';
 import ApplicantPanel from '../components/applicants/ApplicantPanel';
 import ProfileIcon from '../components/ProfileIcon';
-import TrendCard from '../components/applicants/TrendCard';
-import { FLAG, GOALS, buildUp, stageDays } from '../components/applicants/stages';
+import { readLastList, saveLastList } from '../lib/lastList';
+import { FLAG, GOALS, stageDays } from '../components/applicants/stages';
 import { FaCalendarDay, FaChevronDown, FaCircleExclamation, FaTriangleExclamation, FaUserClock } from 'react-icons/fa6';
 import EmptyArt from '../components/EmptyArt';
 import { ClearButton } from '../components/Clearable';
@@ -36,11 +36,14 @@ export default function PipelineApplicants() {
     if (['franchisees', 'archived', 'detail'].includes(tab)) navigate(`/applicants/older?tab=${tab}`, { replace: true, state: location.state });
     else if (location.state?.focusApplicantId) navigate(`/applicants/${location.state.focusApplicantId}`, { replace: true });
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  const [query, setQuery] = useState('');
-  const [brand, setBrand] = useState('');
-  const [waiting, setWaiting] = useState('');
-  const [flag, setFlag] = useState('');
-  const [picked, setPicked] = useState(null);
+  // Back from an applicant's page: the filters, the page and the picked row are as they were left (the category is in the address).
+  const cameBack = useNavigationType() === 'POP' || Boolean(location.state?.back);
+  const [left] = useState(() => { const v = cameBack ? readLastList(user?.id) : null; return v?.search === location.search ? v : {}; });
+  const [query, setQuery] = useState(left.query ?? '');
+  const [brand, setBrand] = useState(left.brand ?? '');
+  const [waiting, setWaiting] = useState(left.waiting ?? '');
+  const [flag, setFlag] = useState(left.flag ?? '');
+  const [picked, setPicked] = useState(left.picked ?? null);
   const [toast, setToast] = useState('');
   useEffect(() => { if (!toast) return undefined; const t = setTimeout(() => setToast(''), 4000); return () => clearTimeout(t); }, [toast]);
   // The stage bars are hidden until the Stage title is clicked.
@@ -66,7 +69,8 @@ export default function PipelineApplicants() {
     && (!waiting || r.waiting_on === waiting) && (!flag || (r.flag ?? '').toLowerCase() === flag)), [base, stage, waiting, flag]);
   const countOf = (key) => base.filter((r) => (key === 'all' ? r.stage !== 'active' : r.stage === key)).length;
   // The side panel stays hidden until a row is picked; Esc or × hides it again.
-  const paged = usePaged(rows, `${stage}|${query}|${brand}|${waiting}|${flag}`);
+  const paged = usePaged(rows, `${stage}|${query}|${brand}|${waiting}|${flag}`, 10, left.page);
+  useEffect(() => { if (!loading) saveLastList(user?.id, { search: location.search, query, brand, waiting, flag, picked, page: paged.page }); }, [loading, user?.id, location.search, query, brand, waiting, flag, picked, paged.page]);
   const selected = rows.find((r) => r.id === picked) ?? null;
   const { shown: detail, closing } = useSlideOut(selected);
   const { toolbar, board: listBox } = useAutoPosition(board ? null : selected?.id);
@@ -97,13 +101,11 @@ export default function PipelineApplicants() {
   const setStage = (s) => setParams(s === 'all' ? {} : { stage: s });
   const setView = (v) => { setPicked(null); setParams(v === 'board' ? { view: 'board' } : {}); };
 
-  // The lines on the cards: of the applicants counted now, how many were already there on each of the last 14 days.
-  const { overdue_days: late, stalled_days: stuck } = data?.thresholds ?? {};
   const queues = q ? [
-    { icon: FaUserClock, label: `Waiting on me (${q.me})`, count: q.waiting_on_me, hint: q.me === 'Admin' ? 'Stages to review, branches to create' : 'Stages to fill in and submit', color: '#6366f1', values: buildUp(base.filter((r) => r.waiting_on === me).map((r) => r.days_in_stage)), on: waiting === q.me, pick: () => setWaiting(waiting === q.me ? '' : q.me) },
-    { icon: FaTriangleExclamation, label: 'Overdue', count: q.overdue, hint: `${data.thresholds.overdue_days}+ days in the same stage without a contact`, color: '#d97706', values: buildUp(base.filter((r) => r.flag === 'Overdue').map((r) => r.idle_days - late)), on: flag === 'overdue', pick: () => setFlag(flag === 'overdue' ? '' : 'overdue') },
-    { icon: FaCircleExclamation, label: 'Stalled', count: q.stalled, hint: `${data.thresholds.stalled_days}+ days in the same stage without a contact: needs Admin`, color: '#ef4444', values: buildUp(base.filter((r) => r.flag === 'Stalled').map((r) => r.idle_days - stuck)), on: flag === 'stalled', pick: () => setFlag(flag === 'stalled' ? '' : 'stalled') },
-    { icon: FaCalendarDay, label: 'Sessions today', count: q.sessions_today, hint: q.sessions_list || 'None booked today', color: '#0ea5e9', values: q.sessions_days, on: false, pick: () => navigate('/activities') },
+    { icon: FaUserClock, label: `Waiting on me (${q.me})`, count: q.waiting_on_me, hint: q.me === 'Admin' ? 'Stages to review, branches to create' : 'Stages to fill in and submit', color: '#6366f1', on: waiting === q.me, pick: () => setWaiting(waiting === q.me ? '' : q.me) },
+    { icon: FaTriangleExclamation, label: 'Overdue', count: q.overdue, hint: `${data.thresholds.overdue_days}+ days in the same stage without a contact`, color: '#d97706', on: flag === 'overdue', pick: () => setFlag(flag === 'overdue' ? '' : 'overdue') },
+    { icon: FaCircleExclamation, label: 'Stalled', count: q.stalled, hint: `${data.thresholds.stalled_days}+ days in the same stage without a contact: needs Admin`, color: '#ef4444', on: flag === 'stalled', pick: () => setFlag(flag === 'stalled' ? '' : 'stalled') },
+    { icon: FaCalendarDay, label: 'Sessions today', count: q.sessions_today, hint: q.sessions_list || 'None booked today', color: '#0ea5e9', on: false, pick: () => navigate('/activities') },
   ] : [];
 
   return (
@@ -116,7 +118,7 @@ export default function PipelineApplicants() {
 
       <SkeletonShape when={loading} label="Loading applicants" className="flex flex-col gap-[18px]">
       <section aria-label="Applicant summary" className="flex flex-wrap items-center gap-[10px]">
-        {queues.map((x) => <TrendCard key={x.label} icon={x.icon} label={x.label} count={x.count} color={x.color} hint={x.hint} values={x.values} on={x.on} onClick={x.pick} />)}
+        {queues.map((x) => <MetricCard quiet key={x.label} icon={x.icon} label={x.label} count={x.count} color={x.color} hint={x.hint} on={x.on} onClick={x.pick} />)}
         <div className="ml-auto inline-flex p-[2px] rounded-[6px] border border-line bg-panel" role="group" aria-label="Layout">
           {[['list', 'List'], ['board', 'Board']].map(([k, l]) => {
             const on = (k === 'board') === board;
