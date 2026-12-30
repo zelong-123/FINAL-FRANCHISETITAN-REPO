@@ -2,14 +2,15 @@
 // of the moment at the bottom. A row opens only what is needed there (brand, reason, request, approval).
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { FaTrashCan, FaXmark } from 'react-icons/fa6';
+import { LuMapPin, LuStore, LuTrash2, LuUser, LuX } from 'react-icons/lu';
+import { useAuth } from '../../context/AuthContext';
 import { api, firstValidationMessage } from '../../lib/api';
 import { initialsOf } from '../../lib/initials';
 import { Modal } from '../ApiUi';
 import PickList from '../PickList';
 import { Button, PANEL_STICKY, usePanelInView } from '../redesign/ui';
 import SessionConfirm from './SessionConfirm';
-import { asksToMove, dayLabel, fullDate, nearDay, time, timeRange, toApprove, TO_LOG } from './sessionRows';
+import { asksToMove, dayLabel, fullDate, nearDay, time, timeNote, timeRange, toApprove, TO_LOG } from './sessionRows';
 
 /** What happened to an applicant within the last two days: the "New" status of the Master schedule. */
 const RECENT_LABEL = { new: 'Scheduled', joined: 'Joined', merged: 'Merged', moved: 'Rescheduled', change: 'Asked to move', approved: 'Approved' };
@@ -189,24 +190,9 @@ export default function SessionPanel({ session, role, focusApplicant, freshIds, 
 
   return (
     <aside ref={panelRef} aria-label="Session detail" className={`flex-[1_1_440px] max-w-[480px] min-w-0 border border-line rounded-[12px] bg-panel flex flex-col animate-[panel-in_.22s_ease-out] ${PANEL_STICKY} lg:overflow-hidden!`}>
-      <header className="flex-none flex items-center gap-[10px] p-[16px_20px]">
-        <button type="button" aria-label="Close details" title="Close (Esc)" onClick={onClose} className="ui-focus flex-none w-[32px] h-[32px] ml-[-8px] grid place-items-center rounded-[8px] border-0 bg-transparent text-muted text-[16px] cursor-pointer transition-colors hover:text-text hover:bg-hover"><FaXmark aria-hidden="true" /></button>
-        <h2 className="m-0 flex-1 min-w-0 text-[16.5px] font-semibold text-text">Session details</h2>
-        <span className={`flex-none text-[13px] font-medium ${TONE[session.status] ?? 'text-text-secondary'}`}>{session.status}</span>
-        {canCancel && <button type="button" aria-label="Cancel session" title="Cancel session" onClick={() => { setRemarks(''); setCancelling(true); }} className="ui-focus flex-none w-[32px] h-[32px] mr-[-8px] grid place-items-center rounded-[8px] border-0 bg-transparent text-muted text-[13.5px] cursor-pointer transition-colors hover:text-[#f87171] hover:bg-[rgba(248,113,113,.1)]"><FaTrashCan aria-hidden="true" /></button>}
-      </header>
+      <SessionHeader session={session} onClose={onClose} onCancel={canCancel ? () => { setRemarks(''); setCancelling(true); } : null} />
 
-      <div className="flex-1 min-h-0 lg:overflow-y-auto p-[2px_20px_22px] flex flex-col gap-[20px]">
-        <section aria-label="Session" className="p-[14px_16px] rounded-[10px] border border-line bg-surface-subtle grid gap-[10px]">
-          <div className="flex justify-between items-start gap-4">
-            <span className="grid gap-[3px] min-w-0"><span className="text-[15px] font-semibold text-text">{session.label}</span><span className="text-[13.5px] text-text">{nearDay(session.starts_at)}, {timeRange(session.starts_at, session.ends_at)}</span></span>
-            {session.brand && <span className="max-w-[45%] text-right text-[13.5px] font-semibold text-text">{session.brand}</span>}
-          </div>
-          <div className="flex justify-between gap-4 text-[13px] text-muted">
-            <span title="Venue">{session.venue ? session.venue.replace(/\s*\(In-person\)$/i, '') : 'No venue'}</span><span title="Handler" className="text-right">{session.handler ?? 'No handler'}</span>
-          </div>
-        </section>
-
+      <div className="flex-1 min-h-0 lg:overflow-y-auto p-[16px_20px_22px] flex flex-col gap-[20px]">
         <section aria-label="Applicants" className="grid gap-[8px]">
           <div className="flex justify-between items-center min-h-[30px]">
             <span className="text-[13px] font-medium text-muted">Applicants</span>
@@ -337,6 +323,39 @@ export default function SessionPanel({ session, role, focusApplicant, freshIds, 
           participants={session.people.map((p) => ({ id: p.id, applicant: { full_name: p.full_name, applicant_code: p.applicant_code } }))} />
       )}
     </aside>
+  );
+}
+
+const HEAD_BUTTON = 'group ui-focus flex-none w-[36px] h-[36px] grid place-items-center rounded-[8px] border-0 bg-transparent text-[#9aa5bd] cursor-pointer transition-colors hover:bg-[#1f2534]';
+const HEAD_TONE = { 'Needs log': 'text-[var(--tone-amber)]', 'Log overdue': TONE['Log overdue'], Scheduled: 'text-[#9aa5bd]', 'Waiting for Admin': 'text-[#9aa5bd]' };
+
+/** What the session is, when, and who handles it where. It stays in place while the applicants scroll. */
+function SessionHeader({ session, onClose, onCancel }) {
+  const { user } = useAuth();
+  const venue = session.venue?.replace(/\s*\(In-person\)$/i, ', in person');
+  const mine = Boolean(session.handler) && session.handler === user?.full_name;
+  const facts = [
+    [LuStore, 'Brand', session.brand],
+    [LuMapPin, 'Location', venue],
+    [LuUser, 'Handler', mine ? 'Handled by you' : session.handler],
+  ].filter(([, , text]) => text);
+  return (
+    <header className="flex-none grid gap-[10px] p-[18px_24px_16px] border-b border-[#2a3040]">
+      <div className="flex items-center gap-[10px] min-w-0">
+        <h2 title={session.label} className="m-0 flex-1 min-w-0 truncate text-[20px] leading-[1.3] font-bold text-[#f1f4fb]">{session.label}</h2>
+        <span className={`flex-none text-[13px] font-medium ${HEAD_TONE[session.status] ?? TONE[session.status] ?? 'text-[#9aa5bd]'}`}>{session.status}</span>
+        <span className="flex-none flex mr-[-9px]">
+          {onCancel && <button type="button" aria-label="Cancel session" title="Cancel session" onClick={onCancel} className={`${HEAD_BUTTON} hover:text-[#f87171]`}><LuTrash2 aria-hidden="true" className="w-[16px] h-[16px]" /></button>}
+          <button type="button" aria-label="Close" title="Close (Esc)" onClick={onClose} className={`${HEAD_BUTTON} hover:text-[#f1f4fb]`}>
+            <LuX aria-hidden="true" className="w-[18px] h-[18px] motion-safe:transition-transform motion-safe:duration-200 motion-safe:group-hover:rotate-90" />
+          </button>
+        </span>
+      </div>
+      <p className="m-0 text-[15px] leading-[1.4] text-[#9aa5bd]"><span className="font-semibold text-[#f1f4fb]">{nearDay(session.starts_at)}, {timeRange(session.starts_at, session.ends_at)}</span> · <span className="whitespace-nowrap">{timeNote(session.starts_at, session.ends_at)}</span></p>
+      <ul className="list-none m-0 p-0 flex flex-wrap gap-x-[18px] gap-y-[6px] text-[14px] leading-[1.4] text-[#9aa5bd]">
+        {facts.map(([Icon, what, text]) => <li key={what} title={what} className="min-w-0 inline-flex items-center gap-[6px]"><Icon aria-hidden="true" className="flex-none w-[15px] h-[15px]" />{text}</li>)}
+      </ul>
+    </header>
   );
 }
 
