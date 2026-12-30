@@ -19,7 +19,7 @@ import ProfileIcon from '../components/ProfileIcon';
 import InquiryPanel from '../components/inquiries/InquiryPanel';
 import ShareForm from '../components/inquiries/ShareForm';
 import WalkInForm from '../components/inquiries/WalkInForm';
-import { GROUPS, NEEDS_ACTION, NEW_HINT, RECENT_MS, STATUS, ageText, ageTone, agoText, brandLabel, daysAgo, locationLabel, missingFor, nextStep, sourceLabel } from '../components/inquiries/constants';
+import { FORM_GROUP, GROUPS, NEEDS_ACTION, NEW_HINT, RECENT_MS, STATUS, ageText, ageTone, agoText, brandLabel, daysAgo, locationLabel, missingFor, nextStep, sourceLabel } from '../components/inquiries/constants';
 import EmptyArt from '../components/EmptyArt';
 import { ClearButton } from '../components/Clearable';
 
@@ -65,33 +65,45 @@ export default function InquiriesBoard() {
   useLiveRefresh(() => reload({ silent: true }));
   const rows = useMemo(() => (data ?? []).filter((r) => STATUS[r.status]), [data]);
   const fromForm = (r) => r.submitted_via === 'form' && daysAgo(r.created_at) <= 7;
-  const formOnly = view === 'form_week';
   const [sortKey, sortDir] = sort.split(':');
   const sorted = useMemo(() => {
-    const list = formOnly ? rows.filter(fromForm) : rows;
     const col = COLUMNS.find((c) => c.key === sortKey);
-    if (!col) return list; // the API's order: the latest action first
+    if (!col) return rows; // the API's order: the latest action first
     const way = sortDir === 'desc' ? -1 : 1;
-    return [...list].sort((a, b) => { const x = col.value(a); const y = col.value(b); return way * (typeof x === 'number' ? x - y : String(x).localeCompare(String(y))); });
-  }, [rows, formOnly, sort]); // eslint-disable-line react-hooks/exhaustive-deps
+    return [...rows].sort((a, b) => { const x = col.value(a); const y = col.value(b); return way * (typeof x === 'number' ? x - y : String(x).localeCompare(String(y))); });
+  }, [rows, sort]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // The groups of the chosen number are open and the others folded; a search opens every group with a match.
-  // Opening or folding one by hand holds until another number or another search.
-  const [byHand, setByHand] = useState({});
-  useEffect(() => { setByHand({}); }, [view, searchQuery]);
-  const groups = useMemo(() => (GROUPS[role] ?? GROUPS.admin).map((g) => ({ ...g, rows: sorted.filter(g.has) })), [role, sorted]);
-  const inView = (g) => !view || formOnly || g.view === view;
-  const isOpen = (g) => byHand[g.key] ?? (Boolean(searchQuery) || inView(g));
-  const nothing = groups.every((g) => !g.rows.length || !(inView(g) || searchQuery));
-  // Every row that is in an open group, in the order of the table.
-  const shown = groups.filter(isOpen).flatMap((g) => g.rows);
+  // Every group is in the table, one after the other. The chosen number only brings its groups to the top;
+  // "From the form this week" becomes a group of its own there. A group is folded only by hand.
+  const [folded, setFolded] = useState({});
+  const groups = useMemo(() => {
+    const all = GROUPS[role] ?? GROUPS.admin;
+    if (view === 'form_week') {
+      const rest = sorted.filter((r) => !fromForm(r));
+      return [{ ...FORM_GROUP, rows: sorted.filter(fromForm) }, ...all.map((g) => ({ ...g, rows: rest.filter(g.has) }))].filter((g) => g.rows.length);
+    }
+    const mine = (g) => Boolean(view) && g.view === view;
+    return [...all.filter(mine), ...all.filter((g) => !mine(g))].map((g) => ({ ...g, rows: sorted.filter(g.has) })).filter((g) => g.rows.length);
+  }, [role, sorted, view]);
+  // Every row that is not folded, in the order of the table: ten a page, whatever their group.
+  const shown = useMemo(() => groups.flatMap((g) => (folded[g.key] ? [] : g.rows)), [groups, folded]);
 
   // The blue dot: new to this user until the lead is opened.
   const { newsOf, see } = useRecordNews('inquiry', data, reload);
   const open = (r) => { setPicked(r?.id ?? null); see(r); };
 
-  // After an action the lead moves to the top of its group: go back to page 1, where it is.
+  // After an action the lead moves to the top of its group: go back to page 1.
   const [acted, setActed] = useState(0);
+  const paged = usePaged(shown, `${JSON.stringify(query)}|${view}|${sort}|${acted}`);
+  // What is on this page: the groups with a row on it, and a folded one where its rows would be.
+  const from = (paged.page - 1) * paged.perPage;
+  const onPage = new Set(paged.slice.map((r) => r.id));
+  const parts = groups.reduce((list, g) => {
+    const at = list.at;
+    if (folded[g.key]) return (at >= from && (at < from + paged.perPage || paged.page === paged.pages)) ? { at, items: [...list.items, { ...g, at, slice: [] }] } : list;
+    const slice = g.rows.filter((r) => onPage.has(r.id));
+    return { at: at + g.rows.length, items: slice.length ? [...list.items, { ...g, at, slice }] : list.items };
+  }, { at: 0, items: [] }).items;
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 30_000); return () => clearInterval(t); }, []);
   const selected = shown.find((r) => r.id === picked) ?? null;
@@ -120,14 +132,16 @@ export default function InquiriesBoard() {
     const left = shown.filter((r) => r.status === 'new');
     const at = left.findIndex((r) => r.id === row.id);
     const next = left[at + 1] ?? left[at - 1] ?? null;
-    say(message || `${row.lead_name} endorsed to Admin.`, view === 'new' ? { label: 'View', run: () => { setView('endorsed'); setPicked(row.id); } } : undefined);
+    say(message || `${row.lead_name} endorsed to Admin.`, view === 'new' ? { label: 'View', run: () => { setView('endorsed'); setPicked(row.id); setGoTo(row.id); } } : undefined);
     if (view !== 'new') { refresh(); return; }
     setLeaving(row.id);
     setTimeout(async () => { open(next); await reload({ silent: true }); setLeaving(null); if (next) setTimeout(() => table.current?.querySelector(`[data-row="${next.id}"]`)?.scrollIntoView({ block: 'nearest', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }), 60); }, 190);
   };
 
-  // `goTo`: a lead whose page of its group is shown, until the filters have settled.
+  // `goTo`: a lead whose page of the table is shown, until the filters have settled.
   const [goTo, setGoTo] = useState(null);
+  const goToAt = goTo ? shown.findIndex((r) => r.id === goTo) : -1;
+  useEffect(() => { if (goToAt >= 0) paged.setPage(Math.floor(goToAt / paged.perPage) + 1); }, [goToAt, JSON.stringify(query), view, sort, acted]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (!goTo) return undefined; const t = setTimeout(() => setGoTo(null), 2500); return () => clearTimeout(t); }, [goTo]);
   // From the bell: the inquiry opens by itself, whatever was filtered.
   const location = useLocation();
@@ -148,6 +162,7 @@ export default function InquiriesBoard() {
     clearFilters();
     setSort('default');
     setView(askedLead.status);
+    setFolded({});
     if (!rows.some((r) => r.id === askedLead.id)) setSearch(askedLead.lead_code ?? askedLead.lead_name);
     setPicked(askedLead.id);
     setGoTo(askedLead.id);
@@ -185,32 +200,33 @@ export default function InquiriesBoard() {
       </MetricStrip>
 
       <div ref={board} className="flex flex-wrap gap-[14px] items-start">
-        <div className="@container/table flex-[999_1_520px] min-w-0 border border-line rounded-[8px] bg-panel">
+        <div className="@container/table flex-[999_1_520px] min-w-0 border border-line rounded-[12px] bg-panel overflow-clip">
           <div ref={toolbar} className="flex flex-wrap items-center gap-[8px] p-[12px_16px] border-b border-line">
-            <label className={`flex-[1_1_220px] max-w-[420px] ${FILTER}`}><FaMagnifyingGlass aria-hidden="true" className="flex-none text-[13px]" />
+            <label className={`flex-[1_1_150px] min-w-[150px] max-w-[420px] ${FILTER}`}><FaMagnifyingGlass aria-hidden="true" className="flex-none text-[13px]" />
               <input aria-label="Search inquiries" placeholder="Search name, code, phone or email" value={search} onChange={(e) => setSearch(e.target.value)} className="flex-1 min-w-0 border-0 bg-transparent text-text text-[13px] outline-none placeholder:text-placeholder" />
               <ClearButton show={search} onClear={() => setSearch('')} what="search" />
             </label>
             <span className="ml-auto flex flex-wrap items-center gap-[8px]">
-              {filtered && <button type="button" className="ui-focus px-[4px] border-0 bg-transparent text-[12.5px] font-medium text-text-secondary underline underline-offset-[3px] cursor-pointer hover:text-text" onClick={clearFilters}>Clear filters</button>}
+              {filtered && <button type="button" className={`${more ? '@max-[720px]/table:hidden' : ''} whitespace-nowrap ui-focus px-[4px] border-0 bg-transparent text-[12.5px] font-medium text-text-secondary underline underline-offset-[3px] cursor-pointer hover:text-text`} onClick={clearFilters}>Clear filters</button>}
+              {/* Brand and source slide out beside the button, in the same row. */}
+              <span id="inquiry-filters" inert={!more} className={`grid transition-[grid-template-columns,opacity,margin] duration-[240ms] ease-[cubic-bezier(.4,0,.2,1)] motion-reduce:transition-none ${more ? 'grid-cols-[1fr]' : 'grid-cols-[0fr] opacity-0 -mr-[8px] max-sm:hidden'}`}>
+                <span className="min-w-0 overflow-hidden flex max-sm:flex-wrap gap-[8px]">
+                  <label className={`flex-none ${FILTER}`}>
+                    <select aria-label="Brand" value={brandId} onChange={(e) => setBrandId(e.target.value)} className={FILTER_SELECT}><option value="">All brands</option>{brands.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select>
+                    <ClearButton show={brandId} onClear={() => setBrandId('')} what="brand" />
+                  </label>
+                  <label className={`flex-none ${FILTER}`}>
+                    <select aria-label="Source" value={source} onChange={(e) => setSource(e.target.value)} className={FILTER_SELECT}><option value="">Any source</option>{SOURCES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
+                    <ClearButton show={source} onClear={() => setSource('')} what="source" />
+                  </label>
+                </span>
+              </span>
               <ChartDates title="the inquiries" anyDate value={dates} onChange={setDates} className={TOOL} />
-              <button type="button" aria-expanded={more} aria-controls="inquiry-filters" onClick={() => setMore(!more)}
-                className={`ui-focus inline-flex items-center gap-[7px] px-[11px] border text-[12.5px] font-semibold text-text-secondary cursor-pointer transition-colors hover:text-text hover:border-line-strong! ${TOOL}`}><FaFilter aria-hidden="true" className="text-[11px]" /> More filters{extra > 0 && <span className="text-primary-text tabular-nums">{extra}</span>}</button>
-              <button type="button" aria-label={SHORTCUTS} title={SHORTCUTS} className="ui-focus grid place-items-center w-[28px] h-[28px] rounded-full border-0 bg-transparent text-muted text-[14px] cursor-help hover:text-text"><FaCircleQuestion aria-hidden="true" /></button>
+              <button type="button" aria-expanded={more} aria-controls="inquiry-filters" title={more ? 'Hide the brand and source filters' : 'Brand and source'} onClick={() => setMore(!more)}
+                className={`ui-focus inline-flex items-center gap-[7px] px-[11px] border text-[12.5px] font-semibold text-text-secondary cursor-pointer transition-colors hover:text-text hover:border-line-strong! ${TOOL}`}><FaFilter aria-hidden="true" className="text-[11px]" /> <span className={more ? '@max-[720px]/table:hidden' : ''}>{more ? 'Less' : 'More filters'}</span>{extra > 0 && <span className="text-primary-text tabular-nums">{extra}</span>}</button>
+              <button type="button" aria-label={SHORTCUTS} title={SHORTCUTS} className={`${more ? '@max-[720px]/table:hidden' : ''} ui-focus grid place-items-center w-[28px] h-[28px] rounded-full border-0 bg-transparent text-muted text-[14px] cursor-help hover:text-text`}><FaCircleQuestion aria-hidden="true" /></button>
             </span>
           </div>
-          {more && (
-            <div className="ui-fold-in grid border-b border-line"><div id="inquiry-filters" className="min-h-0 overflow-hidden flex flex-wrap gap-[8px] p-[10px_16px] bg-surface-subtle">
-              <label className={FILTER}>Brand
-                <select value={brandId} onChange={(e) => setBrandId(e.target.value)} className={FILTER_SELECT}><option value="">All brands</option>{brands.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select>
-                <ClearButton show={brandId} onClear={() => setBrandId('')} what="brand" />
-              </label>
-              <label className={FILTER}>Source
-                <select value={source} onChange={(e) => setSource(e.target.value)} className={FILTER_SELECT}><option value="">Any source</option>{SOURCES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
-                <ClearButton show={source} onClear={() => setSource('')} what="source" />
-              </label>
-            </div></div>
-          )}
           <div ref={table} role="grid" aria-label="Inquiries" aria-busy={loading}>
             <div role="row" className={`${GRID} sticky top-[var(--header-height,72px)] z-[5] min-h-[42px] border-b border-line bg-panel`}>
               {COLUMNS.map((c) => {
@@ -233,22 +249,23 @@ export default function InquiriesBoard() {
                 <div role="alert" className="min-h-[inherit] flex flex-col items-center justify-center gap-3 p-10 text-center text-[13.5px] text-text-secondary">{error}<button type="button" className="ui-btn ui-btn-secondary" onClick={() => reload()}>Try again</button></div>
               ) : loading && !data ? <SkeletonRows /> : (
                 <>
-                  {nothing && (
+                  {!groups.length && (
                     <EmptyArt className="min-h-[360px] pt-[40px]!" art={search ? 'search' : 'people'}
-                      title={search ? 'No *inquiries* found' : filtered ? 'No *leads* match your filters' : view === 'new' ? 'No *new leads* to work on' : view === 'endorsed' ? 'No *endorsed leads* right now' : view ? 'No *inquiries* here' : 'No *inquiries* yet'}
+                      title={search ? 'No *inquiries* found' : filtered ? 'No *leads* match your filters' : role === 'admin' ? 'No *endorsed leads* right now' : 'No *inquiries* yet'}
                       text={filtered ? (search ? 'Check the spelling, or try a code, phone number or email.' : 'Try another brand, source or date.')
-                        : view === 'new' ? 'New leads from the form, walk-ins and calls will show up here.'
-                          : view === 'endorsed' ? 'Leads endorsed by Marketing will show up here.' : 'New leads will show up here as they come in.'}>
+                        : role === 'admin' ? 'Leads endorsed by Marketing will show up here.' : 'New leads from the form, walk-ins and calls will show up here.'}>
                       {filtered && <button type="button" className="ui-btn ui-btn-tertiary" onClick={clearFilters}>Clear filters</button>}
                     </EmptyArt>
                   )}
-                  {groups.filter((g) => g.rows.length).map((g) => (
-                    <Group key={g.key} group={g} open={isOpen(g)} onToggle={(to) => setByHand((h) => ({ ...h, [g.key]: to }))} resetKey={`${JSON.stringify(query)}|${view}|${sort}|${acted}`} goTo={goTo} rowProps={rowProps} />
-                  ))}
+                  <PageTurn paged={paged}>{parts.map((g) => (
+                    <Group key={g.key} group={g} open={!folded[g.key]} rowProps={rowProps}
+                      onToggle={(open) => { setFolded((f) => ({ ...f, [g.key]: !open })); if (open) paged.setPage(Math.floor(g.at / paged.perPage) + 1); }} />
+                  ))}</PageTurn>
                 </>
               )}
             </div>
           </div>
+          {!error && paged.pages > 1 && <Pager paged={paged} spread label="Inquiries" marks={newsPages(shown, newsOf)} />}
         </div>
         <InquiryPanel row={detail} closing={closing} role={role} onClose={() => setPicked(null)} onEndorsed={onEndorsed} onDone={(m, goTo) => { say(m); refresh(); if (goTo) navigate(goTo); }} />
       </div>
@@ -259,11 +276,8 @@ export default function InquiriesBoard() {
   );
 }
 
-/** One group: its title folds and opens it, sliding. Ten rows at a time. */
-function Group({ group, open, onToggle, resetKey, goTo, rowProps }) {
-  const paged = usePaged(group.rows, resetKey);
-  const at = goTo ? group.rows.findIndex((r) => r.id === goTo) : -1;
-  useEffect(() => { if (at >= 0) paged.setPage(Math.floor(at / paged.perPage) + 1); }, [at, resetKey]); // eslint-disable-line react-hooks/exhaustive-deps
+/** One group: its title folds and opens it, sliding. Shows the rows of it that are on this page (`slice`). */
+function Group({ group, open, onToggle, rowProps }) {
   const [move, setMove] = useState(''); // in | out, only after a click
   useEffect(() => {
     if (move !== 'out') return undefined;
@@ -272,20 +286,18 @@ function Group({ group, open, onToggle, resetKey, goTo, rowProps }) {
   }, [move]); // eslint-disable-line react-hooks/exhaustive-deps
   const toggle = () => { if (open) setMove('out'); else { setMove('in'); onToggle(true); } };
   const down = open && move !== 'out';
-  const marks = newsPages(group.rows, rowProps.newsOf);
   return (
     <div role="rowgroup" aria-label={group.label}>
       <button type="button" aria-expanded={down} onClick={toggle} className="ui-focus w-full min-h-[42px] px-[16px] flex items-center gap-[10px] border-0 border-b border-line bg-surface-subtle text-left text-text cursor-pointer transition-colors hover:bg-hover">
         <FaChevronDown aria-hidden="true" className={`flex-none text-[10px] text-muted transition-transform duration-200 ${down ? '' : '-rotate-90'}`} />
         <span className="flex-none text-[13px] font-semibold">{group.label}</span><span className="flex-none text-[12.5px] text-muted tabular-nums">{group.rows.length}</span>
-        {!down && marks.length > 0 && <NewsDot news="Something new in this group" />}
+        {!down && group.rows.some((r) => rowProps.newsOf(r)) && <NewsDot news="Something new in this group" />}
         <span className="ml-auto min-w-0 truncate text-[12.5px] text-muted @max-[480px]/table:hidden">{group.note}</span>
       </button>
       {open && (
         <div className={`grid ${move === 'out' ? 'ui-fold-out' : move === 'in' ? 'ui-fold-in' : ''}`} onAnimationEnd={(e) => { if (e.target === e.currentTarget && move === 'in') setMove(''); }}>
           <div className={`min-h-0 min-w-0 ${move ? 'overflow-hidden' : ''}`}>
-            <PageTurn paged={paged}>{paged.slice.map((r, i) => <LeadRow key={r.id} r={r} first={i === 0} {...rowProps} />)}</PageTurn>
-            {paged.pages > 1 && <div className="border-b border-line"><Pager paged={paged} spread label={group.label} marks={marks} /></div>}
+            {group.slice.map((r, i) => <LeadRow key={r.id} r={r} first={i === 0} {...rowProps} />)}
           </div>
         </div>
       )}

@@ -50,6 +50,8 @@ export const GROUPS = {
     { key: 'applicant', view: 'converted', label: 'Applicant', note: 'Already an applicant', has: (r) => r.status === 'converted' },
   ],
 };
+/** Shown at the top while "From the form this week" is chosen. */
+export const FORM_GROUP = { key: 'form', label: 'From the form this week', note: 'Every status' };
 /** What the row's button says: the next step of this lead for this role. */
 export const nextStep = (r, role) => (role === 'marketing'
   ? (r.status === 'endorsed' && r.follow_up_count === 0 ? 'Contact' : r.status !== 'new' ? 'View' : r.contact_state === 'reached' ? 'Endorse' : r.contact_state === 'not_interested' ? 'Archive' : 'Contact')

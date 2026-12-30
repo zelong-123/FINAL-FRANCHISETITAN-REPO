@@ -12,12 +12,13 @@ import useLiveRefresh from '../lib/useLiveRefresh';
 import { useAuth } from '../context/AuthContext';
 import { Notice } from '../components/ApiUi';
 import useRecordNews, { newsPages } from '../lib/useRecordNews';
-import { MetricCard, NewsDot, Pager, StageBar, WaitingChip, WHO_STYLE, usePaged, PageTurn, useAutoPosition, useSlideOut } from '../components/redesign/ui';
+import MetricStrip from '../components/redesign/MetricStrip';
+import { NewsDot, Pager, StageBar, WaitingChip, WHO_STYLE, usePaged, PageTurn, useAutoPosition, useSlideOut } from '../components/redesign/ui';
 import ApplicantPanel from '../components/applicants/ApplicantPanel';
 import ProfileIcon from '../components/ProfileIcon';
 import { readLastList, saveLastList } from '../lib/lastList';
 import { FLAG, GOALS, stageDays } from '../components/applicants/stages';
-import { FaCalendarDay, FaChevronDown, FaCircleExclamation, FaTriangleExclamation, FaUserClock } from 'react-icons/fa6';
+import { FaChevronDown } from 'react-icons/fa6';
 import EmptyArt from '../components/EmptyArt';
 import { ClearButton } from '../components/Clearable';
 
@@ -102,10 +103,10 @@ export default function PipelineApplicants() {
   const setView = (v) => { setPicked(null); setParams(v === 'board' ? { view: 'board' } : {}); };
 
   const queues = q ? [
-    { icon: FaUserClock, label: `Waiting on me (${q.me})`, count: q.waiting_on_me, hint: q.me === 'Admin' ? 'Stages to review, branches to create' : 'Stages to fill in and submit', color: '#6366f1', on: waiting === q.me, pick: () => setWaiting(waiting === q.me ? '' : q.me) },
-    { icon: FaTriangleExclamation, label: 'Overdue', count: q.overdue, hint: `${data.thresholds.overdue_days}+ days in the same stage without a contact`, color: '#d97706', on: flag === 'overdue', pick: () => setFlag(flag === 'overdue' ? '' : 'overdue') },
-    { icon: FaCircleExclamation, label: 'Stalled', count: q.stalled, hint: `${data.thresholds.stalled_days}+ days in the same stage without a contact: needs Admin`, color: '#ef4444', on: flag === 'stalled', pick: () => setFlag(flag === 'stalled' ? '' : 'stalled') },
-    { icon: FaCalendarDay, label: 'Sessions today', count: q.sessions_today, hint: q.sessions_list || 'None booked today', color: '#0ea5e9', on: false, pick: () => navigate('/activities') },
+    { key: 'me', label: `Waiting on me (${q.me})`, count: q.waiting_on_me, hint: q.me === 'Admin' ? 'Stages to review, branches to create' : 'Stages to fill in and submit', color: '#6366f1', on: waiting === q.me, onClick: () => setWaiting(waiting === q.me ? '' : q.me) },
+    { key: 'overdue', label: 'Overdue', count: q.overdue, hint: `${data.thresholds.overdue_days}+ days in the same stage without a contact`, color: '#d97706', on: flag === 'overdue', onClick: () => setFlag(flag === 'overdue' ? '' : 'overdue') },
+    { key: 'stalled', label: 'Stalled', count: q.stalled, hint: `${data.thresholds.stalled_days}+ days in the same stage without a contact: needs Admin`, color: '#ef4444', on: flag === 'stalled', onClick: () => setFlag(flag === 'stalled' ? '' : 'stalled') },
+    { key: 'today', label: 'Sessions today', count: q.sessions_today, hint: q.sessions_list || 'None booked today', color: '#0ea5e9', on: false, onClick: () => navigate('/activities') },
   ] : [];
 
   return (
@@ -117,15 +118,14 @@ export default function PipelineApplicants() {
       </div>
 
       <SkeletonShape when={loading} label="Loading applicants" className="flex flex-col gap-[18px]">
-      <section aria-label="Applicant summary" className="flex flex-wrap items-center gap-[10px]">
-        {queues.map((x) => <MetricCard quiet key={x.label} icon={x.icon} label={x.label} count={x.count} color={x.color} hint={x.hint} on={x.on} onClick={x.pick} />)}
-        <div className="ml-auto inline-flex p-[2px] rounded-[6px] border border-line bg-panel" role="group" aria-label="Layout">
+      <MetricStrip compact label="Applicant summary" items={queues}>
+        <div className="flex-none inline-flex mb-[8px] p-[2px] rounded-[6px] border border-line bg-panel" role="group" aria-label="Layout">
           {[['list', 'List'], ['board', 'Board']].map(([k, l]) => {
             const on = (k === 'board') === board;
             return <button key={k} type="button" aria-pressed={on} onClick={() => setView(k)} className={`min-h-[28px] px-3 rounded-[5px] border-0 text-[12px] font-semibold cursor-pointer ${on ? 'bg-surface-strong text-text' : 'bg-transparent text-muted hover:text-text'}`}>{l}</button>;
           })}
         </div>
-      </section>
+      </MetricStrip>
 
       <div className="flex flex-wrap gap-2">
         <label className="filter-box flex-[1_1_260px] flex items-center gap-2 min-h-[40px] px-3 border border-input-line rounded-[10px] bg-input-bg text-muted text-[13px]">Search

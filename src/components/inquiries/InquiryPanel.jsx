@@ -19,10 +19,10 @@ export default function InquiryPanel({ row, role, closing = false, onDone, onEnd
   const { box, slide } = usePanelSlide(closing);
   if (!row) return null; // no lead picked: the table takes the full width
   return (
-    <aside ref={box} aria-label="Inquiry detail" inert={closing} className={`flex-[1_1_350px] max-w-[430px] min-w-0 border border-line rounded-[8px] bg-panel lg:relative lg:self-stretch lg:min-h-[min(600px,calc(100vh-var(--header-height,72px)-24px))] ${slide}`}>
+    <aside ref={box} aria-label="Inquiry detail" inert={closing} className={`flex-[1_1_350px] max-w-[430px] min-w-0 border border-line rounded-[12px] bg-panel lg:relative lg:self-stretch lg:min-h-[min(600px,calc(100vh-var(--header-height,72px)-24px))] ${slide}`}>
       {/* The box is as long as the table; what is in it stays in view while the page scrolls. */}
       <div className="lg:absolute lg:inset-0">
-        <div ref={panel} className={`flex flex-col rounded-[7px] lg:h-full ${PANEL_STICKY} lg:overflow-hidden!`}>
+        <div ref={panel} className={`flex flex-col rounded-[11px] lg:h-full ${PANEL_STICKY} lg:overflow-hidden!`}>
           <PanelBody key={row.id} row={row} role={role} onDone={onDone} onEndorsed={onEndorsed} onClose={onClose} />
         </div>
       </div>

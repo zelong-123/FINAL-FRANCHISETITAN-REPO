@@ -24,8 +24,9 @@ import { useAuth } from '../context/AuthContext';
 import { Notice } from '../components/ApiUi';
 import { SkeletonShape } from '../components/SkeletonView';
 import { SESSIONS } from '../lib/skeletonSamples';
-import { Button, MetricCard, Pager, PageTurn, useAutoPosition, usePaged, useSlideOut } from '../components/redesign/ui';
-import { FaBan, FaCalendarDay, FaCalendarCheck, FaChevronRight, FaClipboardList, FaClock, FaHourglassHalf, FaRightLeft, FaTriangleExclamation } from 'react-icons/fa6';
+import MetricStrip from '../components/redesign/MetricStrip';
+import { Button, Pager, PageTurn, useAutoPosition, usePaged, useSlideOut } from '../components/redesign/ui';
+import { FaCalendarCheck, FaChevronRight } from 'react-icons/fa6';
 import EmptyArt from '../components/EmptyArt';
 import { ClearButton } from '../components/Clearable';
 import SessionPanel from '../components/schedule/SessionPanel';
@@ -150,13 +151,13 @@ export default function SessionsBoard() {
   const newPages = [...new Set(ordered.flatMap((s, i) => (hasNews(s) ? [Math.floor(i / paged.perPage) + 1] : [])))];
   const c = data?.counts ?? (first ? SESSIONS.counts : null);
   const queues = c ? [
-    { key: 'Awaiting approval', icon: FaHourglassHalf, label: 'Awaiting approval', count: c.awaiting_approval, hint: 'Set or moved by Sales: Admin approves', color: '#c084fc' },
-    { key: 'Needs log', icon: FaClipboardList, label: 'Needs log', count: c.needs_log, hint: 'Ended, attendance not logged yet', color: '#d97706' },
-    { key: 'Log overdue', icon: FaTriangleExclamation, label: 'Log overdue', count: c.overdue, hint: 'Not logged by the end of the next working day: Did Not Attend only', color: '#ef4444' },
-    { key: 'today', icon: FaCalendarDay, label: 'Today', count: c.today, hint: 'Sessions today', color: '#0ea5e9' },
-    { key: 'Waiting for Admin', icon: FaClock, label: 'Waiting for Admin', count: c.waiting_admin, hint: 'Logged, to verify', color: '#6366f1' },
-    { key: 'requests', icon: FaRightLeft, label: 'Schedule requests', count: c.requests ?? 0, hint: 'Applicants who asked for another schedule: Sales reviews first, then Admin approves', color: '#a855f7' },
-    ...(c.not_approved ? [{ key: 'Not approved', icon: FaBan, label: 'Not approved', count: c.not_approved, hint: 'Returned by Admin: Sales sets another schedule', color: '#ef4444' }] : []),
+    { key: 'Awaiting approval', label: 'Awaiting approval', count: c.awaiting_approval, hint: 'Set or moved by Sales: Admin approves', color: '#c084fc' },
+    { key: 'Needs log', label: 'Needs log', count: c.needs_log, hint: 'Ended, attendance not logged yet', color: '#d97706' },
+    { key: 'Log overdue', label: 'Log overdue', count: c.overdue, hint: 'Not logged by the end of the next working day: Did Not Attend only', color: '#ef4444' },
+    { key: 'today', label: 'Today', count: c.today, hint: 'Sessions today', color: '#0ea5e9' },
+    { key: 'Waiting for Admin', label: 'Waiting for Admin', count: c.waiting_admin, hint: 'Logged, to verify', color: '#6366f1' },
+    { key: 'requests', label: 'Schedule requests', count: c.requests ?? 0, hint: 'Applicants who asked for another schedule: Sales reviews first, then Admin approves', color: '#a855f7' },
+    ...(c.not_approved ? [{ key: 'Not approved', label: 'Not approved', count: c.not_approved, hint: 'Returned by Admin: Sales sets another schedule', color: '#ef4444' }] : []),
   ] : [];
   const after = (m) => { setToast(m); reload({ silent: true }); if (showDone) done.reload?.({ silent: true }); };
 
@@ -166,10 +167,9 @@ export default function SessionsBoard() {
       <SectionTabs set="activities" />
 
       <SkeletonShape when={first} label="Loading activities" className="flex flex-col gap-[18px]">
-      <section aria-label="Session summary" className="flex flex-wrap items-center gap-[8px]">
-        {queues.map((x) => <MetricCard quiet fill key={x.key} icon={x.icon} label={x.label} count={x.count} color={x.color} hint={x.hint} on={!showDone && queue === x.key} onClick={() => { setShowDone(false); setQueue(queue === x.key ? '' : x.key); }} />)}
-        <Button variant="primary" className="flex-none ml-auto" onClick={() => navigate('/activities/older?view=master-schedule&book=1')}>Schedule activity</Button>
-      </section>
+      <MetricStrip compact label="Session summary" items={queues.map((x) => ({ ...x, on: !showDone && queue === x.key, onClick: () => { setShowDone(false); setQueue(queue === x.key ? '' : x.key); } }))}>
+        <Button variant="primary" className="flex-none mb-[8px] min-h-[34px]! px-[14px]! text-[12.5px]! font-semibold!" onClick={() => navigate('/activities/older?view=master-schedule&book=1')}>Schedule activity</Button>
+      </MetricStrip>
 
       <div ref={toolbar} className="flex gap-[6px] flex-wrap items-center">
         {[['all', 'All', 'var(--muted)'], ['orientation', 'Orientation & Tasting', TYPE_COLOR.orientation], ['training', 'Crew training', TYPE_COLOR.training]].map(([k, l, col]) => (
