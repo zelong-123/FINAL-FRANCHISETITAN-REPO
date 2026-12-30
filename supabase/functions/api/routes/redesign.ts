@@ -507,6 +507,7 @@ async function sessionRows(c: Context<AppEnv>, completed: { from: string; to: st
        case when s.news_at is not null and (s.news_by_user_id is distinct from $1::bigint or (s.news_kind in ${OWN_NEWS} and s.news_at > now() - interval '2 days'))
          and not exists (select 1 from activity_schedule_views v where v.activity_schedule_id = s.id and v.user_id = $1::bigint and v.seen_at >= s.news_at) then s.news_kind end as news,
        case when ${RECENT} then s.news_kind end as recent, s.news_at as recent_at,
+       coalesce(s.placed_kind, 'new') as placed, coalesce(s.placed_at, s.created_at) as placed_at,
        s.completed_at, a.full_name, a.applicant_code, a.stage, a.preferred_brand_id,
        exists (select 1 from activity_schedules x where x.applicant_id = s.applicant_id and x.activity_type = s.activity_type and x.id > s.id and x.status <> 'cancelled' and x.approval_status <> 'rejected') as rebooked,
        (select name from brands b where b.id = coalesce(s.selected_brand_id, a.preferred_brand_id)) as brand,

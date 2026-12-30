@@ -185,6 +185,7 @@ export async function noteNews(db: Db, before: Row | null, after: Row, actorId: 
       : before.approval_status === 'pending_admin' && after.approval_status === 'immediate' ? 'approved' : null);
   if (!kind) return;
   await db.query(`update activity_schedules set news_kind = $2, news_at = now(), news_by_user_id = $3 where id = $1`, [after.id, kind, actorId]);
+  if (kind !== 'approved') await db.query(`update activity_schedules set placed_kind = $2, placed_at = now() where id = $1`, [after.id, kind]);
   if (!news.quiet) await tellChange(db, before, after, kind, actorId);
 }
 

@@ -424,7 +424,8 @@ test('schedule news: joining, merging and moving name the applicant to Admin, Sa
   assert.equal((await bell('schedule_moved', two.id)).length, 0, 'one notification for one change');
   for (const token of [admin, sales]) {
     const r = await row(token, ids[1]);
-    assert.deepEqual([r.news, r.recent], ['merged', 'merged']);
+    assert.deepEqual([r.news, r.recent, r.placed], ['merged', 'merged', 'merged']);
+    assert.ok(Date.now() - new Date(r.placed_at).getTime() < 60_000);
   }
 
   await call('POST', '/pipeline/sessions/seen', { token: admin, body: { ids: [ids[1]] } });

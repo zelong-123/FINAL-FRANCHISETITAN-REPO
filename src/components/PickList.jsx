@@ -4,8 +4,8 @@ import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'reac
 import { createPortal } from 'react-dom';
 import { FaCheck, FaChevronDown } from 'react-icons/fa6';
 
-/** `options` = [{ value, label }]; `prefix`: a quiet word before the choice. */
-export default function PickList({ value, options, onChange, label, prefix = '', placeholder = 'Choose', disabled = false }) {
+/** `options` = [{ value, label }]; `prefix`: a quiet word before the choice; `small`: one line of text, no box. */
+export default function PickList({ value, options, onChange, label, prefix = '', placeholder = 'Choose', disabled = false, small = false }) {
   const [open, setOpen] = useState(false);
   const [at, setAt] = useState(null);
   const [active, setActive] = useState(0);
@@ -22,8 +22,8 @@ export default function PickList({ value, options, onChange, label, prefix = '',
     const b = button.current.getBoundingClientRect();
     const h = list.current.offsetHeight;
     const below = b.bottom + 6 + h <= window.innerHeight - 8;
-    setAt({ top: below ? b.bottom + 6 : Math.max(8, b.top - 6 - h), left: b.left, width: b.width });
-  }, [open]);
+    setAt({ top: below ? b.bottom + 6 : Math.max(8, b.top - 6 - h), left: b.left, width: Math.max(b.width, small ? 170 : 0) });
+  }, [open, small]);
   useEffect(() => {
     if (!open) return undefined;
     const away = (event) => { if (!list.current?.contains(event.target) && !button.current?.contains(event.target)) setOpen(false); };
@@ -52,10 +52,12 @@ export default function PickList({ value, options, onChange, label, prefix = '',
     <>
       <button ref={button} type="button" role="combobox" aria-label={label} aria-haspopup="listbox" aria-expanded={open} aria-controls={open ? id : undefined}
         aria-activedescendant={open ? `${id}-${active}` : undefined} disabled={disabled} onClick={() => (open ? setOpen(false) : show())} onKeyDown={onKeyDown}
-        className={`ui-focus w-full h-[38px] flex items-center gap-[8px] px-[12px] rounded-[8px] border bg-input-bg text-left text-[13px] cursor-pointer transition-colors hover:border-line-strong hover:bg-hover disabled:opacity-50 disabled:cursor-not-allowed ${open ? 'border-line-strong' : 'border-line'}`}>
+        className={`ui-focus flex items-center text-left cursor-pointer transition-colors hover:bg-hover disabled:opacity-50 disabled:cursor-not-allowed ${small
+          ? `max-w-[calc(100%_+_6px)] h-[20px] gap-[5px] ml-[-6px] px-[6px] rounded-[5px] border-0 text-[12px] ${open ? 'bg-hover' : 'bg-transparent'}`
+          : `w-full h-[38px] gap-[8px] px-[12px] rounded-[8px] border bg-input-bg text-[13px] hover:border-line-strong ${open ? 'border-line-strong' : 'border-line'}`}`}>
         {prefix && <span className="flex-none text-muted">{prefix}</span>}
-        <span className={`flex-1 min-w-0 truncate ${chosen < 0 ? 'text-muted' : 'text-text font-medium'}`}>{options[chosen]?.label ?? placeholder}</span>
-        <FaChevronDown aria-hidden="true" className={`flex-none text-[10px] text-muted transition-transform duration-150 ${open ? 'rotate-180' : ''}`} />
+        <span className={`${small ? '' : 'flex-1'} min-w-0 truncate ${chosen < 0 ? (small ? 'text-[#fbbf24]' : 'text-muted') : 'text-text font-medium'}`}>{options[chosen]?.label ?? placeholder}</span>
+        <FaChevronDown aria-hidden="true" className={`flex-none ${small ? 'text-[8px]' : 'text-[10px]'} text-muted transition-transform duration-150 ${open ? 'rotate-180' : ''}`} />
       </button>
       {open && createPortal(
         <ul ref={list} id={id} role="listbox" aria-label={label} className="ui-fade fixed z-[60] m-0 p-[5px] list-none max-h-[260px] overflow-y-auto rounded-[10px] border border-line-strong bg-raised shadow-xl" style={at ?? { top: 0, left: 0, visibility: 'hidden' }}>

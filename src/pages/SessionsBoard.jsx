@@ -13,7 +13,7 @@
 //    missed or not approved one off this list only. Booked again: the old row leaves by itself;
 //  - ?applicant=ID (from the Applicant record) shows that applicant only; the panel can show the rest of the session;
 //  - Verified sessions leave the list; "Show completed" lists them by month or date.
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import SectionTabs from '../components/redesign/SectionTabs';
 import { api } from '../lib/api';
@@ -25,7 +25,7 @@ import { Notice } from '../components/ApiUi';
 import { SkeletonShape } from '../components/SkeletonView';
 import { SESSIONS } from '../lib/skeletonSamples';
 import { Button, MetricCard, Pager, usePaged } from '../components/redesign/ui';
-import { FaBan, FaCalendarDay, FaCalendarCheck, FaClipboardList, FaClock, FaHourglassHalf, FaRightLeft, FaTriangleExclamation } from 'react-icons/fa6';
+import { FaBan, FaCalendarDay, FaCalendarCheck, FaChevronRight, FaClipboardList, FaClock, FaHourglassHalf, FaRightLeft, FaTriangleExclamation } from 'react-icons/fa6';
 import EmptyArt from '../components/EmptyArt';
 import { ClearButton } from '../components/Clearable';
 import SessionPanel from '../components/schedule/SessionPanel';
@@ -134,6 +134,22 @@ export default function SessionsBoard() {
   const pickedKey = picked === undefined ? autoKey : picked;
   const selected = visible.find((s) => s.key === pickedKey) ?? null;
   useEffect(() => { const onKey = (e) => { if (e.key === 'Escape' && !document.querySelector('[aria-modal="true"]')) setPicked(null); }; window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey); }, []);
+  // Closed (or no longer in the list): the details stay drawn while they slide away.
+  const [held, setHeld] = useState(null);
+  if (selected && held !== selected) setHeld(selected);
+  const closing = !selected && Boolean(held);
+  useEffect(() => { if (!closing) return undefined; const t = setTimeout(() => setHeld(null), 240); return () => clearTimeout(t); }, [closing]);
+  // Picking a row near the top brings the categories and the search under the header, so the table and the
+  // details fill the screen. Already further down: nothing moves.
+  const toolbar = useRef(null);
+  const board = useRef(null);
+  useEffect(() => {
+    const [table, panel] = board.current?.children ?? [];
+    if (!selected || !toolbar.current || !panel || Math.abs(panel.offsetTop - table.offsetTop) > 4) return; // the details are under the table: phones
+    const header = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--header-height')) || 72;
+    const target = window.scrollY + toolbar.current.getBoundingClientRect().top - header - 12;
+    if (window.scrollY < target - 4) window.scrollTo({ top: target, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  }, [selected?.key]); // eslint-disable-line react-hooks/exhaustive-deps
   // The dot leaves the list at once, but stays beside the name in the details while they are open.
   const [fresh, setFresh] = useState({ key: null, ids: [] });
   // Opening a session is enough: its blue dot goes away, whatever is done next.
@@ -169,7 +185,7 @@ export default function SessionsBoard() {
         <Button variant="primary" className="flex-none ml-auto" onClick={() => navigate('/activities/older?view=master-schedule&book=1')}>Book a session</Button>
       </section>
 
-      <div className="flex gap-[6px] flex-wrap items-center">
+      <div ref={toolbar} className="flex gap-[6px] flex-wrap items-center">
         {[['all', 'All', 'var(--muted)'], ['orientation', 'Orientation & Tasting', TYPE_COLOR.orientation], ['training', 'Crew training', TYPE_COLOR.training]].map(([k, l, col]) => (
           <button key={k} type="button" onClick={() => setType(k)} className={`cat-tab ${type === k ? 'is-on' : ''}`}>
             <span className="w-[9px] h-[9px] rounded-full" style={{ background: col }} />{l}</button>
@@ -199,7 +215,7 @@ export default function SessionsBoard() {
       {showDone && <span className="-mt-[8px] text-[12.5px] text-muted">Completed and verified sessions of {doneBy === 'month' ? manila({ month: 'long', year: 'numeric' }).format(new Date(`${doneMonth}-01T00:00:00+08:00`)) : manila({ month: 'long', day: 'numeric', year: 'numeric' }).format(new Date(`${doneDay}T00:00:00+08:00`))}, newest first.</span>}
 
       <SkeletonShape when={listLoading && !first} label="Loading sessions">
-      <div className="flex flex-wrap gap-4 items-stretch">
+      <div ref={board} className="flex flex-wrap gap-4 items-stretch">
         <div className="flex-[999_1_600px] min-w-0 border border-line rounded-[8px] bg-panel overflow-x-auto">
           <div className="min-w-[600px]">
             <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,1.8fr)_minmax(0,1.5fr)_minmax(0,1.4fr)] gap-x-5 px-5 py-3 border-b border-line text-[11px] font-bold tracking-[.08em] uppercase text-muted">
@@ -234,19 +250,21 @@ export default function SessionsBoard() {
           </div>
           <Pager paged={paged} label="sessions" marks={newPages} />
         </div>
-        {selected && <SessionPanel key={selected.key} session={selected} role={role} focusApplicant={focusApplicant} freshIds={freshIds} newOnly={newOnly} onClose={() => setPicked(null)} onDone={after} />}
+        {(selected ?? held) && <SessionPanel key={(selected ?? held).key} session={selected ?? held} closing={closing} role={role} focusApplicant={focusApplicant} freshIds={freshIds} newOnly={newOnly} onClose={() => setPicked(null)} onDone={after} />}
       </div>
 
       </SkeletonShape>
       </SkeletonShape>
 
-      <div className="flex flex-wrap gap-[14px] items-center px-4 py-3 border border-dashed border-line-strong rounded-[8px] text-[12px] text-muted">
-        <b className="text-text">Session types</b>
+      <details className="group/notes border border-dashed border-line-strong rounded-[8px] text-[12px] text-muted">
+        <summary className="ui-focus flex items-center gap-[8px] px-4 py-[8px] rounded-[8px] cursor-pointer list-none transition-colors hover:text-text [&::-webkit-details-marker]:hidden"><FaChevronRight aria-hidden="true" className="text-[9px] transition-transform group-open/notes:rotate-90" />Session types and statuses</summary>
+        <div className="flex flex-wrap gap-[14px] items-center px-4 pb-3">
         <span className="inline-flex items-center gap-[6px]"><span className="w-[10px] h-[10px] rounded-full" style={{ background: TYPE_COLOR.orientation }} />Orientation &amp; Tasting · stage 2 · up to 5 · Main Office</span>
         <span className="inline-flex items-center gap-[6px]"><span className="w-[10px] h-[10px] rounded-full" style={{ background: TYPE_COLOR.training }} />Crew training · stage 6 · 1 · same brand</span>
         <b className="text-text ml-2">Statuses</b><span>Awaiting approval → Scheduled (approved by Admin, official) → In session → Needs log → Log overdue (not logged by the end of the next working day) → Waiting for Admin → Verified · or Did Not Attend, Cancelled</span>
         <span>The assigned Sales user sets, moves and completes a session; Admin approves the schedule and verifies the attendance. Mon–Fri 9–5, at least 1 day ahead, 1-hour handler gap. Nothing is marked automatically.</span>
-      </div>
+        </div>
+      </details>
     </div>
   );
 }

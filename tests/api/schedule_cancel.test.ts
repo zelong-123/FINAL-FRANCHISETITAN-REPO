@@ -65,7 +65,7 @@ test('a cancelled or missed schedule leaves the list by itself once another one 
   assert.equal((await q(`select status from activity_schedules where id = $1`, [next]))[0].status, 'no_show', 'still counted as missed');
 });
 
-test('only Admin and the assigned Sales user; not after the start', async () => {
+test('only Admin and the assigned Sales user; after the start too, until it is Log overdue', async () => {
   const other = await person();
   const theirs = await book(other, day(27));
   await q(`update applicants set assigned_sales_user_id = null where id = $1`, [other]);
@@ -75,7 +75,12 @@ test('only Admin and the assigned Sales user; not after the start', async () => 
   const a = await person();
   const act = await book(a, day(28));
   await q(`update activity_schedules set starts_at = now() - interval '1 hour', ends_at = now() + interval '1 hour' where id = $1`, [act]);
-  assert.match(JSON.stringify((await cancel(act, 'Too late already')).json), /already started/);
+  assert.equal((await cancel(act, 'The office closed early')).status, 200);
+  assert.equal((await row(act)).live_status, 'Cancelled');
+  const b = await person();
+  const old = await book(b, day(29));
+  await q(`update activity_schedules set starts_at = now() - interval '10 days', ends_at = now() - interval '10 days' + interval '2 hours' where id = $1`, [old]);
+  assert.match(JSON.stringify((await cancel(old, 'Too late already')).json), /Log overdue/);
 });
 
 test('cancelling the whole session, or taking one out of it, also lists them as Cancelled', async () => {

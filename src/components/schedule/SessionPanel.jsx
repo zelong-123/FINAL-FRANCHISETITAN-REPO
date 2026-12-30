@@ -1,8 +1,8 @@
 // The details of one session in Activities: a short summary, one row for each applicant, and the action
 // of the moment at the bottom. A row opens only what is needed there (brand, reason, request, approval).
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { LuMapPin, LuStore, LuTrash2, LuUser, LuX } from 'react-icons/lu';
+import { LuCalendarX, LuMapPin, LuStore, LuTrash2, LuUser, LuX } from 'react-icons/lu';
 import { useAuth } from '../../context/AuthContext';
 import { api, firstValidationMessage } from '../../lib/api';
 import { initialsOf } from '../../lib/initials';
@@ -10,16 +10,16 @@ import { Modal } from '../ApiUi';
 import PickList from '../PickList';
 import { Button, PANEL_STICKY, usePanelInView } from '../redesign/ui';
 import SessionConfirm from './SessionConfirm';
-import { asksToMove, dayLabel, fullDate, nearDay, time, timeNote, timeRange, toApprove, TO_LOG } from './sessionRows';
+import { asksToMove, dayLabel, fullDate, nearDay, shortDay, time, timeNote, timeRange, toApprove, TO_LOG } from './sessionRows';
 
-/** What happened to an applicant within the last two days: the "New" status of the Master schedule. */
-const RECENT_LABEL = { new: 'Scheduled', joined: 'Joined', merged: 'Merged', moved: 'Rescheduled', change: 'Asked to move', approved: 'Approved' };
+/** How an applicant got this place in the session. */
+const PLACED = { new: 'Scheduled', joined: 'Joined', merged: 'Merged', moved: 'Rescheduled' };
 const TONE = { 'Log overdue': 'text-[#f87171]', 'Did Not Attend': 'text-[#f87171]', 'Needs log': 'text-[#fbbf24]', 'In session': 'text-[#38bdf8]', 'Not approved': 'text-[#f87171]', Verified: 'text-[#4ade80]', Cancelled: 'text-[#9aa5bd]' };
 const INPUT = 'w-full h-[38px] px-[12px] rounded-[8px] border border-line bg-input-bg text-text text-[13px] placeholder:text-muted outline-none transition-colors hover:border-line-strong focus:border-[var(--accent)]';
 const SMALL = 'min-h-[36px]! px-[14px]! rounded-[8px]! text-[12.5px]! font-semibold!';
 const FOOT = 'flex-none min-h-[42px] rounded-[8px]! text-[13px]! font-semibold!';
 const RED_HOVER = 'hover:text-[#f87171]! hover:border-[rgba(248,113,113,.45)]! hover:bg-[rgba(248,113,113,.08)]!';
-const SEGMENT = 'ui-focus min-h-[30px] px-[10px] rounded-[6px] border-0 text-[12px] font-medium whitespace-nowrap cursor-pointer transition-colors disabled:cursor-not-allowed disabled:opacity-50';
+const SEGMENT = 'ui-focus min-h-[30px] px-[7px] rounded-[6px] border-0 text-[12px] font-medium whitespace-nowrap cursor-pointer transition-colors disabled:cursor-not-allowed disabled:opacity-50';
 
 /** An action written as text. */
 function TextButton({ tone = 'accent', className = '', ...rest }) {
@@ -33,9 +33,12 @@ const Avatar = ({ name }) => <span data-sk-block="" aria-hidden="true" className
 const OVER = ['Did Not Attend', 'Not approved', 'Cancelled'];
 const many = (n) => `${n} applicant${n === 1 ? '' : 's'}`;
 
-export default function SessionPanel({ session, role, focusApplicant, freshIds, newOnly, onDone, onClose }) {
+export default function SessionPanel({ session, role, focusApplicant, freshIds, newOnly, closing = false, onDone, onClose }) {
   const navigate = useNavigate();
   const panelRef = usePanelInView(session.key);
+  // Sliding away: the width it had is kept inside, so its text does not wrap on the way out.
+  const box = useRef(null);
+  useLayoutEffect(() => { if (closing) box.current.style.setProperty('--panel-width', `${box.current.offsetWidth}px`); }, [closing]);
   const [brands, setBrands] = useState([]);
   const [marks, setMarks] = useState({});
   const [busy, setBusy] = useState(false);
@@ -137,8 +140,8 @@ export default function SessionPanel({ session, role, focusApplicant, freshIds, 
   };
   const canAdjust = (p) => staff && (['Awaiting approval', 'Scheduled', 'In session', 'Needs log'].includes(p.live_status) || (p.live_status === 'Log overdue' && isSales) || (OVER.includes(p.live_status) && !p.rebooked));
 
-  // ---- Cancel one schedule, before it starts: it stays in the list as Cancelled. Remove takes what is over off the list.
-  const canCancelOne = (p) => staff && ['Awaiting approval', 'Scheduled'].includes(p.live_status);
+  // ---- Cancel one schedule, until its attendance is logged: it stays in the list as Cancelled. Remove takes what is over off the list.
+  const canCancelOne = (p) => staff && ['Awaiting approval', 'Scheduled', 'In session', 'Needs log'].includes(p.live_status);
   const canRemove = (p) => staff && OVER.includes(p.live_status);
   const [question, setQuestion] = useState(null); // { kind: 'cancel' | 'remove', person, reason }
   const closeQuestion = () => { if (!busy) { setQuestion(null); setError(''); } };
@@ -206,14 +209,15 @@ export default function SessionPanel({ session, role, focusApplicant, freshIds, 
   };
 
   return (
-    <aside aria-label="Session detail" className="flex-[1_1_440px] max-w-[480px] min-w-0 border border-line rounded-[6px] bg-panel animate-[panel-in_.22s_ease-out]">
+    <aside ref={box} aria-label="Session detail" inert={closing} className={`flex-[1_1_440px] max-w-[480px] min-w-0 border border-line rounded-[6px] bg-panel ${closing ? 'session-panel-out' : 'animate-[panel-in_.22s_ease-out]'}`}>
       {/* The box is as long as the table; what is in it stays in view while the page scrolls.
-          The 190px leave room for the notes under the table, so the end of the page never pushes it up. */}
-      <div ref={panelRef} className={`flex flex-col ${PANEL_STICKY} lg:overflow-hidden! lg:max-h-[max(380px,calc(100vh-var(--header-height,72px)-190px))]!`}>
+          The 88px are the line of notes under the table: the end of the page never pushes it up.
+          Five applicants fit without scrolling inside on a laptop. */}
+      <div ref={panelRef} className={`flex flex-col ${PANEL_STICKY} lg:overflow-hidden! lg:max-h-[max(380px,calc(100vh-var(--header-height,72px)-88px))]!`}>
       <SessionHeader session={session} onClose={onClose} onCancel={canCancel ? () => { setRemarks(''); setCancelling(true); } : null} />
 
-      <div className="flex-1 min-h-0 lg:overflow-y-auto p-[16px_20px_22px] flex flex-col gap-[20px]">
-        <section aria-label="Applicants" className="grid grid-cols-[minmax(0,1fr)] gap-[8px]">
+      <div className="flex-1 min-h-0 lg:overflow-y-auto p-[10px_20px_14px] flex flex-col gap-[20px]">
+        <section aria-label="Applicants" className="grid grid-cols-[minmax(0,1fr)] gap-[4px]">
           <div className="flex justify-between items-center min-h-[30px]">
             <span className="text-[12px] font-medium text-muted">Applicants</span>
             {markable.length > 1 && !editing && <TextButton className="mr-[-8px]" disabled={busy} onClick={toggleAll}>{allMarked ? 'Clear' : 'Mark all attended'}</TextButton>}
@@ -228,7 +232,6 @@ export default function SessionPanel({ session, role, focusApplicant, freshIds, 
               const verifying = isAdmin && p.live_status === 'Waiting for Admin';
               const notes = [
                 verifying && session.type === 'orientation' && `Chose ${p.brand ?? 'no brand'}`,
-                p.recent && `${RECENT_LABEL[p.recent]} ${dayLabel(p.recent_at)}, ${time(p.recent_at)}`,
                 p.live_status === 'Did Not Attend' && p.no_show_reason,
                 p.rebooked && p.live_status === 'Not approved' && 'New date booked',
                 p.live_status === 'Not approved' && p.reject_reason,
@@ -242,22 +245,29 @@ export default function SessionPanel({ session, role, focusApplicant, freshIds, 
                 overdue && loggable && 'Past the deadline: only Did Not Attend can be logged',
               ].filter(Boolean);
               return (
-                <li key={p.id} className={`p-[11px_14px] ${p.applicant_id === focusApplicant && showAll ? 'bg-surface-strong' : ''}`}>
-                  <div className="flex max-[480px]:flex-wrap items-center gap-x-[12px] gap-y-[8px]">
+                <li key={p.id} className={`p-[9px_14px] ${p.applicant_id === focusApplicant && showAll ? 'bg-surface-strong' : ''}`}>
+                  <div className="flex max-[480px]:flex-wrap items-center gap-x-[10px] gap-y-[8px]">
                     <Avatar name={p.full_name} />
                     <span className="flex-1 max-[480px]:basis-[60%] min-w-0 grid gap-[2px]">
                       <Link to={`/applicants/${p.applicant_id}`} title={`${p.applicant_code}: open the record`} className="justify-self-start text-[13px] leading-[1.35] font-semibold text-text no-underline transition-colors hover:text-accent-text">
                         {(freshIds.includes(p.id) || p.news) && <span role="img" aria-label="New" title="New" className="session-dot" />}{newOnly && p.recent ? <mark className="new-name">{p.full_name}</mark> : p.full_name}
                       </Link>
+                      {yes && session.type === 'orientation'
+                        ? <PickList small label={`Brand ${p.full_name} chose`} prefix="Brand" placeholder="Choose" value={brandOf(p)} options={brands.map((b) => ({ value: b.id, label: b.name }))} onChange={(brand) => set(p.id, { brand })} disabled={busy} />
+                        : p.placed_at && <span title={`${PLACED[p.placed] ?? PLACED.new} ${fullDate(p.placed_at)}, ${time(p.placed_at)}`} className="truncate text-[11.5px] leading-[20px] text-muted">{PLACED[p.placed] ?? PLACED.new} {shortDay(p.placed_at)}</span>}
                       {OVER.includes(p.live_status) && p.live_status !== session.status && <span className={`text-[12px] leading-[1.4] font-medium ${TONE[p.live_status]}`}>{p.live_status}</span>}
                       {notes.map((text) => <span key={text} className="text-[12px] leading-[1.4] text-muted break-words">{text}</span>)}
                       {warnings.map((text) => <span key={text} className="text-[12px] leading-[1.4] text-[#fbbf24] break-words">{text}</span>)}
                     </span>
                     {loggable ? (
-                      <span role="group" aria-label={`Attendance of ${p.full_name}`} className="flex-none max-[480px]:ml-[48px] flex gap-[2px] p-[3px] rounded-[8px] border border-line bg-input-bg">
+                      <span role="group" aria-label={`Attendance of ${p.full_name}`} className="flex-none max-[480px]:ml-[46px] flex gap-[2px] p-[3px] rounded-[8px] border border-line bg-input-bg">
                         {!overdue && <button type="button" disabled={busy} aria-pressed={yes} onClick={() => set(p.id, { attended: yes ? undefined : 'yes' })} className={`${SEGMENT} ${yes ? 'bg-[rgba(74,222,128,.14)] text-[#4ade80]' : 'bg-transparent text-text-secondary hover:bg-hover hover:text-text'}`}>Attended</button>}
                         <button type="button" disabled={busy} aria-pressed={no} onClick={() => set(p.id, { attended: no ? undefined : 'no' })} className={`${SEGMENT} ${no ? 'bg-[rgba(248,113,113,.18)] text-[#f87171]' : 'bg-transparent text-text-secondary hover:bg-[rgba(248,113,113,.08)] hover:text-[#f87171]'}`}>Did Not Attend</button>
                       </span>
+                    ) : null}
+                    {loggable ? (canCancelOne(p) && !(editing && editing[p.id]) && (
+                      <button type="button" disabled={busy} aria-label={`Cancel the schedule of ${p.full_name}`} title="Cancel schedule" onClick={() => ask('cancel', p)} className="ui-focus flex-none w-[24px] h-[30px] mx-[-7px] grid place-items-center rounded-[6px] border-0 bg-transparent text-muted cursor-pointer transition-colors hover:text-[#f87171] hover:bg-[rgba(248,113,113,.08)] disabled:opacity-45 disabled:cursor-not-allowed"><LuCalendarX aria-hidden="true" className="w-[15px] h-[15px]" /></button>
+                    )
                     ) : verifying ? (returning?.id === p.id ? null : (
                       <span className="flex-none flex mr-[-6px]">
                         <TextButton tone="muted" disabled={busy} onClick={() => setReturning({ id: p.id, remarks: '' })}>Return</TextButton>
@@ -275,13 +285,8 @@ export default function SessionPanel({ session, role, focusApplicant, freshIds, 
                     )}
                   </div>
 
-                  {yes && session.type === 'orientation' && (
-                    <div className="ui-fade mt-[10px] pl-[48px]">
-                      <PickList label={`Brand ${p.full_name} chose`} prefix="Brand" placeholder="Choose the brand" value={brandOf(p)} options={brands.map((b) => ({ value: b.id, label: b.name }))} onChange={(brand) => set(p.id, { brand })} disabled={busy} />
-                    </div>
-                  )}
                   {no && (
-                    <div className="ui-fade mt-[10px] pl-[48px] flex items-center gap-[6px]">
+                    <div className="ui-fade mt-[10px] pl-[46px] flex items-center gap-[6px]">
                       <input value={m.reason ?? ''} disabled={busy} onChange={(e) => set(p.id, { reason: e.target.value })} aria-label={`Reason ${p.full_name} did not attend`} placeholder="Reason, e.g. called twice, no answer" className={INPUT} />
                       {!editing && canAdjust(p) && <TextButton className="mr-[-8px]" disabled={busy || !reasonOk(p)} title={reasonOk(p) ? 'Saves Did Not Attend, then sets a new schedule' : 'Add the reason first'} onClick={() => adjust(p)}>Reschedule</TextButton>}
                     </div>
@@ -291,7 +296,7 @@ export default function SessionPanel({ session, role, focusApplicant, freshIds, 
                   )}
 
                   {asksToMove(p) && (
-                    <div className="mt-[10px] pl-[48px] grid gap-[10px]">
+                    <div className="mt-[10px] pl-[46px] grid gap-[10px]">
                       <span className="grid gap-[2px] text-[12.5px] text-text-secondary">
                         <span>Asks to move to <b className="font-semibold text-text">{dayLabel(p.request.start_at)}, {timeRange(p.request.start_at, p.request.end_at)}</b></span>
                         {p.request.message && <span className="break-words">“{p.request.message}”</span>}
@@ -305,7 +310,7 @@ export default function SessionPanel({ session, role, focusApplicant, freshIds, 
                   )}
 
                   {toApprove(p) && (
-                    <div className="mt-[10px] pl-[48px] grid gap-[10px]">
+                    <div className="mt-[10px] pl-[46px] grid gap-[10px]">
                       <span className="grid gap-[2px] text-[12.5px] text-text-secondary">
                         {p.change
                           ? <span>{p.change.source === 'applicant' ? 'Asked by the applicant' : 'New time by Sales'}: <b className="font-semibold text-text">{dayLabel(p.change.start_at)}, {timeRange(p.change.start_at, p.change.end_at)}</b></span>
@@ -328,7 +333,7 @@ export default function SessionPanel({ session, role, focusApplicant, freshIds, 
         </section>
       </div>
 
-      <footer className="flex-none border-t border-line p-[14px_20px] grid gap-[10px]">
+      <footer className="flex-none border-t border-line p-[10px_20px] grid gap-[10px]">
         {error && !cancelling && !question && <span role="alert" className="text-[12.5px] text-[#f87171]">{error}</span>}
         <div className="flex items-center justify-between gap-3 min-h-[42px]">
           <span className="min-w-0 text-[12.5px] text-muted">{status}</span>
@@ -373,7 +378,7 @@ function SessionHeader({ session, onClose, onCancel }) {
     [LuUser, 'Handler', mine ? 'Handled by you' : session.handler],
   ].filter(([, , text]) => text);
   return (
-    <header className="flex-none grid gap-[10px] p-[18px_24px_16px] border-b border-[#2a3040]">
+    <header className="flex-none grid gap-[10px] p-[14px_24px_14px] border-b border-[#2a3040]">
       <div className="flex items-center gap-[10px] min-w-0">
         <h2 title={session.label} className="m-0 flex-1 min-w-0 truncate text-[17px] leading-[1.3] font-bold text-[#f1f4fb]">{session.label}</h2>
         <span className={`flex-none text-[12.5px] font-medium ${HEAD_TONE[session.status] ?? TONE[session.status] ?? 'text-[#9aa5bd]'}`}>{session.status}</span>
@@ -403,7 +408,7 @@ function ScheduleQuestion({ kind, person, reason, session, busy, error, onReason
           <span className="min-w-0 grid gap-[3px]"><span className="text-[14px] font-semibold text-text">{person.full_name}</span><span className="text-[13px] text-text-secondary">{session.label}, {nearDay(session.starts_at)}, {timeRange(session.starts_at, session.ends_at)}</span></span>
         </div>
         <p className="m-0 text-[13.5px] leading-[1.55] text-text-secondary">{cancel
-          ? 'The seat is freed and the applicant is told by email. The schedule stays in the list as Cancelled until you remove it.'
+          ? `The seat is freed${new Date(session.starts_at) > new Date() ? ' and the applicant is told by email' : ''}. The schedule stays in the list as Cancelled until you remove it.`
           : 'It leaves this list for Sales and Admin. The applicant and the history stay, and another schedule can still be set.'}</p>
         {cancel && (
           <label className="grid gap-[8px]"><span className="text-[13px] font-semibold text-text">Reason</span>
@@ -423,7 +428,7 @@ function ScheduleQuestion({ kind, person, reason, session, busy, error, onReason
 /** A reason (5 characters or more) with its two buttons. */
 function Answer({ value, onChange, label, placeholder, go, busy, onGo, onCancel }) {
   return (
-    <div className="ui-fade mt-[10px] pl-[48px] grid gap-[8px]">
+    <div className="ui-fade mt-[10px] pl-[46px] grid gap-[8px]">
       <input autoFocus value={value} onChange={(e) => onChange(e.target.value)} aria-label={label} placeholder={placeholder} className={INPUT} />
       <span className="flex gap-[8px]"><Button variant="reject" className={SMALL} busy={busy} disabled={value.trim().length < 5} onClick={onGo}>{go}</Button><Button className={SMALL} disabled={busy} onClick={onCancel}>Cancel</Button></span>
     </div>

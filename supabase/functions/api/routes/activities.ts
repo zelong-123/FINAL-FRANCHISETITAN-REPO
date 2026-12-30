@@ -28,7 +28,7 @@ import {
   recordView, unviewedDocuments,
 } from '../services/orientationTasting.ts';
 import { assertFilesOpened } from '../services/documentViews.ts';
-import { attendedUntil, checklist, stageOf, submissionOf, submitStage } from '../services/redesign/stages.ts';
+import { attendedUntil, checklist, sessionStatus, stageOf, submissionOf, submitStage } from '../services/redesign/stages.ts';
 
 export const activityRoutes = new Hono<AppEnv>();
 const MODEL = 'App\\Models\\ActivitySchedule';
@@ -721,7 +721,7 @@ activityRoutes.delete('/activities/:activity', admin, async (c) => {
   return ok(c, null, 'Schedule cancelled.');
 });
 
-/** One applicant's schedule is cancelled before it starts. It frees the seat, the applicant is emailed, and the
+/** One applicant's schedule is cancelled, until its attendance is logged or can only be Did Not Attend. It frees the seat, the applicant is emailed, and the
  * record stays in the Activities list as Cancelled until it is removed from there. */
 activityRoutes.post('/activities/:activity/cancel', staff, async (c) => {
   const { db } = c.get('deps');
@@ -734,7 +734,7 @@ activityRoutes.post('/activities/:activity/cancel', staff, async (c) => {
   const saved = await db.tx(async (tx) => {
     const [activity] = await tx.query(`select * from activity_schedules where id = $1 for update`, [loaded.id]);
     if (!applicant || applicant.archived_at || !TRACKED_TYPES.includes(activity.activity_type) || activity.approval_status === 'rejected' || !['pending', 'confirmed'].includes(activity.status)) fail('status', 'Only an ongoing schedule can be cancelled.');
-    if (new Date(activity.starts_at).getTime() <= Date.now()) fail('status', 'This session has already started. Log the attendance instead.');
+    if (sessionStatus(activity) === 'Log overdue') fail('status', 'This session is Log overdue. Log it as Did Not Attend instead.');
     await dropChange(tx, activity.id);
     const row = await saveActivity(tx, activity, { status: 'cancelled', cancelled_at: new Date(), proposed_changes: null }, user);
     await noteCancelled(tx, row, Number(user.id), reason);

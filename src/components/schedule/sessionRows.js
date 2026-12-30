@@ -3,6 +3,8 @@ const manila = (opts) => new Intl.DateTimeFormat('en-PH', { timeZone: 'Asia/Mani
 export const dayKey = (d) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila' }).format(new Date(d));
 export const dayLabel = (d) => manila({ weekday: 'short', month: 'short', day: 'numeric' }).format(new Date(d));
 export const fullDate = (d) => manila({ month: 'short', day: 'numeric', year: 'numeric' }).format(new Date(d));
+/** "Dec 28", with the year when it is another one. */
+export const shortDay = (d, now = Date.now()) => manila({ month: 'short', day: 'numeric', ...(dayKey(d).slice(0, 4) === dayKey(now).slice(0, 4) ? {} : { year: 'numeric' }) }).format(new Date(d));
 export const time = (d) => manila({ hour: 'numeric', minute: '2-digit' }).format(new Date(d));
 
 /** "7:45 – 9:45 AM", or "10:00 AM – 12:00 PM" across noon. */

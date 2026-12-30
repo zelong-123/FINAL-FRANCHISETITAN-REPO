@@ -1636,6 +1636,11 @@ td button:hover:not(:disabled) { color: var(--text); border-color: var(--border-
 /* Redesign: the details panel slides in from the right when a row is picked. */
 @keyframes panel-in { from { opacity: 0; transform: translateX(24px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { [class*='panel-in'] { animation: none !important; } }
+/* Closing the session details: they slide away and the table takes their place. `clip`, not `hidden`: the sticky content keeps its position. */
+.session-panel-out { overflow: clip; pointer-events: none; animation: session-panel-out .24s cubic-bezier(.4, 0, .2, 1) both; }
+.session-panel-out > div { width: var(--panel-width); }
+@keyframes session-panel-out { from { max-width: var(--panel-width); } to { flex-basis: 0; max-width: 0; margin-left: -16px; opacity: 0; transform: translateX(32px); } }
+@media (prefers-reduced-motion: reduce) { .session-panel-out { animation: none; opacity: 0; } }
 
 /* ---- Design tokens (Inquiries, Branches): change a colour here, not in the pages. ----
    One indigo accent (--primary) for the main action and what is selected; every status has one hue. */
