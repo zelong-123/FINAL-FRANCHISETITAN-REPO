@@ -1,6 +1,6 @@
 // Shared pieces of the redesigned Inquiry -> Active Franchisee screens (design canvas, Nov 29):
 // one button color system, stage bars, chips, a searchable PSGC address, a signature pad.
-import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ClearButton } from '../Clearable';
 
 /** Indigo = submit/save/next · green = approve/verify · amber = return · red = reject/delete · outline = cancel. */
@@ -221,6 +221,38 @@ export function usePanelInView(key) {
   return ref;
 }
 
+/** A closed side panel stays drawn while it slides away. `shown` is what to draw, `closing` whether it is leaving. */
+export function useSlideOut(selected) {
+  const [held, setHeld] = useState(null);
+  if (selected && held !== selected) setHeld(selected);
+  const closing = !selected && Boolean(held);
+  useEffect(() => { if (!closing) return undefined; const t = setTimeout(() => setHeld(null), 240); return () => clearTimeout(t); }, [closing]);
+  return { shown: selected ?? held, closing };
+}
+
+/** The panel's own part of it: a ref for its box and its animation. The width it had is kept inside, so its text does not wrap on the way out. */
+export function usePanelSlide(closing, ref) {
+  const own = useRef(null);
+  const box = ref ?? own;
+  useLayoutEffect(() => { if (closing && box.current) box.current.style.setProperty('--panel-width', `${box.current.offsetWidth}px`); }, [closing, box]);
+  return { box, slide: closing ? 'session-panel-out' : 'animate-[panel-in_.22s_ease-out]' };
+}
+
+/** Picking a row near the top brings the search and the filters (`toolbar`) under the header, so the table and the
+ * details (`board`: its two children) fill the screen. Already further down: nothing moves. */
+export function useAutoPosition(key) {
+  const toolbar = useRef(null);
+  const board = useRef(null);
+  useEffect(() => {
+    const [table, panel] = board.current?.children ?? [];
+    if (key == null || !toolbar.current || !panel || Math.abs(panel.offsetTop - table.offsetTop) > 4) return; // the details are under the table: phones
+    const header = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--header-height')) || 72;
+    const target = window.scrollY + toolbar.current.getBoundingClientRect().top - header - 12;
+    if (window.scrollY < target - 4) window.scrollTo({ top: target, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  }, [key]);
+  return { toolbar, board };
+}
+
 /** The value, once it has stopped changing for `ms` (search boxes: one request after typing, not one per key). */
 export function useDebounced(value, ms = 300) {
   const [settled, setSettled] = useState(value);
@@ -228,14 +260,22 @@ export function useDebounced(value, ms = 300) {
   return settled;
 }
 
-/** 10 rows a page, client-side. The page goes back to 1 when `resetKey` (the filters) changes. */
+/** 10 rows a page, client-side. The page goes back to 1 when `resetKey` (the filters) changes.
+ * `turn`: how the last page change went, for <PageTurn>. */
 export function usePaged(items, resetKey = '', perPage = 10) {
-  const [page, setPage] = useState(1);
-  useEffect(() => { setPage(1); }, [resetKey]);
+  const [page, goTo] = useState(1);
+  const [turn, setTurn] = useState({ n: 0, way: '' });
+  useEffect(() => { goTo(1); }, [resetKey]);
   const pages = Math.max(1, Math.ceil(items.length / perPage));
   const current = Math.min(page, pages);
-  return { page: current, pages, total: items.length, perPage, setPage, slice: items.slice((current - 1) * perPage, current * perPage) };
+  const setPage = (to) => { if (to !== current) setTurn((t) => ({ n: t.n + 1, way: to > current ? 'next' : 'prev' })); goTo(to); };
+  return { page: current, pages, total: items.length, perPage, setPage, turn, slice: items.slice((current - 1) * perPage, current * perPage) };
 }
+
+/** Around the rows of a paged table: the next page comes in from the right, the previous one from the left. */
+export const PageTurn = ({ paged, children }) => (
+  <div role="presentation" className="overflow-x-clip"><div key={paged.turn.n} role="presentation" className={paged.turn.way && `page-turn-${paged.turn.way}`}>{children}</div></div>
+);
 
 /** The blinking blue dot beside a name: something new, until the record is opened. */
 export const NewsDot = ({ news, className = '' }) => (news ? <span role="img" aria-label={`New: ${news}`} title={`${news}: click to view`} className={`session-dot flex-none ${className}`} /> : null);

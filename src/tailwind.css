@@ -1642,6 +1642,12 @@ td button:hover:not(:disabled) { color: var(--text); border-color: var(--border-
 @keyframes session-panel-out { from { max-width: var(--panel-width); } to { flex-basis: 0; max-width: 0; margin-left: -16px; opacity: 0; transform: translateX(32px); } }
 @media (prefers-reduced-motion: reduce) { .session-panel-out { animation: none; opacity: 0; } }
 
+/* Turning a page of a table: the rows come in from the side of the page asked for. */
+.page-turn-next { --turn: 28px; animation: page-turn .26s cubic-bezier(.2, .7, .3, 1) backwards; }
+.page-turn-prev { --turn: -28px; animation: page-turn .26s cubic-bezier(.2, .7, .3, 1) backwards; }
+@keyframes page-turn { from { opacity: 0; transform: translateX(var(--turn)); } }
+@media (prefers-reduced-motion: reduce) { .page-turn-next, .page-turn-prev { animation: none; } }
+
 /* ---- Design tokens (Inquiries, Branches): change a colour here, not in the pages. ----
    One indigo accent (--primary) for the main action and what is selected; every status has one hue. */
 :root {

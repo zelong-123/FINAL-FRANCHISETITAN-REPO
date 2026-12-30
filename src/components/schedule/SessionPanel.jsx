@@ -1,13 +1,13 @@
 // The details of one session in Activities: a short summary, one row for each applicant, and the action
 // of the moment at the bottom. A row opens only what is needed there (brand, reason, request, approval).
-import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { LuChevronDown, LuMapPin, LuTrash2, LuUser, LuX } from 'react-icons/lu';
 import { useAuth } from '../../context/AuthContext';
 import { api, firstValidationMessage } from '../../lib/api';
 import { Modal } from '../ApiUi';
 import PickList from '../PickList';
-import { Button, PANEL_STICKY, usePanelInView } from '../redesign/ui';
+import { Button, PANEL_STICKY, usePanelInView, usePanelSlide } from '../redesign/ui';
 import SessionConfirm from './SessionConfirm';
 import { asksToMove, dayLabel, fullDate, nearDay, time, timeNote, timeRange, toApprove, TO_LOG } from './sessionRows';
 
@@ -57,9 +57,7 @@ const many = (n) => `${n} applicant${n === 1 ? '' : 's'}`;
 export default function SessionPanel({ session, role, focusApplicant, freshIds, newOnly, closing = false, onDone, onClose }) {
   const navigate = useNavigate();
   const panelRef = usePanelInView(session.key);
-  // Sliding away: the width it had is kept inside, so its text does not wrap on the way out.
-  const box = useRef(null);
-  useLayoutEffect(() => { if (closing) box.current.style.setProperty('--panel-width', `${box.current.offsetWidth}px`); }, [closing]);
+  const { box, slide } = usePanelSlide(closing);
   const [brands, setBrands] = useState([]);
   const [marks, setMarks] = useState({});
   const [busy, setBusy] = useState(false);
@@ -229,7 +227,7 @@ export default function SessionPanel({ session, role, focusApplicant, freshIds, 
   };
 
   return (
-    <aside ref={box} aria-label="Session detail" inert={closing} className={`flex-[1_1_470px] max-w-[480px] min-w-0 border border-line rounded-[6px] bg-panel ${closing ? 'session-panel-out' : 'animate-[panel-in_.22s_ease-out]'}`}>
+    <aside ref={box} aria-label="Session detail" inert={closing} className={`flex-[1_1_470px] max-w-[480px] min-w-0 border border-line rounded-[6px] bg-panel ${slide}`}>
       {/* The box is as long as the table; what is in it stays in view while the page scrolls.
           The 88px are the line of notes under the table: the end of the page never pushes it up.
           Five applicants fit without scrolling inside on a laptop. */}

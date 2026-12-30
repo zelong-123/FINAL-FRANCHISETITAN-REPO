@@ -8,19 +8,20 @@ import { FaPaperPlane, FaXmark } from 'react-icons/fa6';
 import { api, firstValidationMessage } from '../../lib/api';
 import { Modal, Notice } from '../ApiUi';
 import { publicBarangays, publicLocations } from '../../lib/publicApi';
-import { PsgcAddress, fmtDateTime, usePanelInView } from '../redesign/ui';
+import { PsgcAddress, fmtDateTime, usePanelInView, usePanelSlide } from '../redesign/ui';
 import { CopyButton } from '../redesign/controls';
 import ContactLog, { CHANNEL_LABEL, INQUIRY_OUTCOMES, OUTCOME_LABEL, OUTCOME_TONE } from '../redesign/ContactLog';
 import { STATUS, brandLabel, locationLabel, sourceLabel } from './constants';
 
-const FRAME = 'flex-[1_1_350px] min-w-0 max-w-[460px] border border-line rounded-[12px] bg-panel flex-col overflow-clip lg:sticky lg:top-[calc(var(--header-height,72px)+12px)] lg:max-h-[calc(100vh-var(--header-height,72px)-24px)]';
+const FRAME = 'flex-[1_1_350px] min-w-0 max-w-[460px] border border-line rounded-[12px] bg-panel flex-col overflow-clip lg:sticky lg:top-[calc(var(--header-height,72px)+12px)] lg:max-h-[calc(100vh-var(--header-height,72px)-38px)]';
 const Heading = ({ children }) => <h3 className="m-0 text-[14px] font-bold text-text">{children}</h3>;
 
-export default function InquiryPanel({ row, role, onDone, onEndorsed, onClose }) {
+export default function InquiryPanel({ row, role, closing = false, onDone, onEndorsed, onClose }) {
   const ref = usePanelInView(row?.id ?? 0);
+  const { slide } = usePanelSlide(closing, ref);
   if (!row) return null; // no lead picked: the table takes the full width
   return (
-    <aside ref={ref} aria-label="Inquiry detail" className={`flex ${FRAME}`}>
+    <aside ref={ref} aria-label="Inquiry detail" inert={closing} className={`flex ${FRAME} ${slide}`}>
       <PanelBody key={row.id} row={row} role={role} onDone={onDone} onEndorsed={onEndorsed} onClose={onClose} />
     </aside>
   );

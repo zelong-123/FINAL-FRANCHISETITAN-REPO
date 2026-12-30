@@ -11,7 +11,7 @@ import useRemote from '../lib/useRemote';
 import useLiveRefresh from '../lib/useLiveRefresh';
 import { useAuth } from '../context/AuthContext';
 import useRecordNews, { markNewsSeen, newsPages } from '../lib/useRecordNews';
-import { MetricCard, NewsDot, useDebounced, fmtDateTime, Pager, usePaged } from '../components/redesign/ui';
+import { MetricCard, NewsDot, useDebounced, fmtDateTime, PageTurn, Pager, useAutoPosition, usePaged, useSlideOut } from '../components/redesign/ui';
 import { CopyButton, Toast } from '../components/redesign/controls';
 import InquiryPanel from '../components/inquiries/InquiryPanel';
 import ShareForm from '../components/inquiries/ShareForm';
@@ -78,6 +78,8 @@ export default function InquiriesBoard() {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 30_000); return () => clearInterval(t); }, []);
   const selected = shown.find((r) => r.id === picked) ?? null;
+  const { shown: detail, closing } = useSlideOut(selected);
+  const { toolbar, board } = useAutoPosition(selected?.id);
   // Esc closes the details, unless a window is open on top of the page (it closes that one).
   useEffect(() => { const onKey = (e) => { if (e.key === 'Escape' && !document.querySelector('[role="dialog"]')) setPicked(null); }; window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey); }, []);
 
@@ -173,7 +175,7 @@ export default function InquiriesBoard() {
         )}
       </div>
 
-      <div className="flex flex-col gap-[8px]">
+      <div ref={toolbar} className="flex flex-col gap-[8px]">
         <div className="flex flex-wrap items-center gap-[8px]">
           <label className={`flex-[1_1_240px] ${FILTER_BOX}`}><FaMagnifyingGlass aria-hidden="true" />
             <input aria-label="Search inquiries" placeholder="Search name, code, phone or email" value={search} onChange={(e) => setSearch(e.target.value)} className="flex-1 min-w-0 border-0 bg-transparent text-text text-[14px] outline-none placeholder:text-placeholder" />
@@ -204,7 +206,7 @@ export default function InquiriesBoard() {
         )}
       </div>
 
-      <div className="flex flex-wrap gap-4 items-start">
+      <div ref={board} className="flex flex-wrap gap-4 items-start">
         <div className="@container/table flex-[999_1_520px] min-w-0 border border-line rounded-[12px] bg-panel">
           <div ref={table} role="grid" aria-label="Inquiries" aria-rowcount={shown.length} aria-busy={loading}>
             <div role="row" className={`${GRID} sticky top-[var(--header-height,72px)] z-[5] min-h-[44px] rounded-t-[12px] border-b border-line bg-panel`}>
@@ -238,7 +240,7 @@ export default function InquiriesBoard() {
                   </>
                 )}
               </EmptyArt>
-            ) : paged.slice.map((r, i) => {
+            ) : <PageTurn paged={paged}>{paged.slice.map((r, i) => {
               const on = selected?.id === r.id;
               const [label, tone] = STATUS[r.status];
               const since = now - new Date(r.last_activity_at ?? r.created_at).getTime();
@@ -268,12 +270,12 @@ export default function InquiriesBoard() {
                   <span role="gridcell" title={`Received ${fmtDateTime(r.created_at)}`} className={`text-[13px] font-semibold tabular-nums ${ageTone(age)}`}>{age} d</span>
                 </div>
               );
-            })}
+            })}</PageTurn>}
             </div>
           </div>
           {!error && <Pager paged={paged} label="inquiries" marks={newsPages(shown, newsOf)} />}
         </div>
-        <InquiryPanel row={selected} role={role} onClose={() => setPicked(null)} onEndorsed={onEndorsed} onDone={(m, goTo) => { say(m); refresh(); if (goTo) navigate(goTo); }} />
+        <InquiryPanel row={detail} closing={closing} role={role} onClose={() => setPicked(null)} onEndorsed={onEndorsed} onDone={(m, goTo) => { say(m); refresh(); if (goTo) navigate(goTo); }} />
       </div>
 
       {adding && <WalkInForm onClose={() => setAdding(false)} onSaved={(m, id, endorsed) => { setAdding(false); say(m, endorsed ? { label: 'View', run: () => { setView('endorsed'); setPicked(id); } } : undefined); if (!endorsed) { setView('new'); setPicked(id); } refresh(); }} />}

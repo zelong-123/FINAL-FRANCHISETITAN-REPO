@@ -13,7 +13,7 @@
 //    missed or not approved one off this list only. Booked again: the old row leaves by itself;
 //  - ?applicant=ID (from the Applicant record) shows that applicant only; the panel can show the rest of the session;
 //  - Verified sessions leave the list; "Show completed" lists them by month or date.
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import SectionTabs from '../components/redesign/SectionTabs';
 import { api } from '../lib/api';
@@ -24,7 +24,7 @@ import { useAuth } from '../context/AuthContext';
 import { Notice } from '../components/ApiUi';
 import { SkeletonShape } from '../components/SkeletonView';
 import { SESSIONS } from '../lib/skeletonSamples';
-import { Button, MetricCard, Pager, usePaged } from '../components/redesign/ui';
+import { Button, MetricCard, Pager, PageTurn, useAutoPosition, usePaged, useSlideOut } from '../components/redesign/ui';
 import { FaBan, FaCalendarDay, FaCalendarCheck, FaChevronRight, FaClipboardList, FaClock, FaHourglassHalf, FaRightLeft, FaTriangleExclamation } from 'react-icons/fa6';
 import EmptyArt from '../components/EmptyArt';
 import { ClearButton } from '../components/Clearable';
@@ -134,22 +134,8 @@ export default function SessionsBoard() {
   const pickedKey = picked === undefined ? autoKey : picked;
   const selected = visible.find((s) => s.key === pickedKey) ?? null;
   useEffect(() => { const onKey = (e) => { if (e.key === 'Escape' && !document.querySelector('[aria-modal="true"]')) setPicked(null); }; window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey); }, []);
-  // Closed (or no longer in the list): the details stay drawn while they slide away.
-  const [held, setHeld] = useState(null);
-  if (selected && held !== selected) setHeld(selected);
-  const closing = !selected && Boolean(held);
-  useEffect(() => { if (!closing) return undefined; const t = setTimeout(() => setHeld(null), 240); return () => clearTimeout(t); }, [closing]);
-  // Picking a row near the top brings the categories and the search under the header, so the table and the
-  // details fill the screen. Already further down: nothing moves.
-  const toolbar = useRef(null);
-  const board = useRef(null);
-  useEffect(() => {
-    const [table, panel] = board.current?.children ?? [];
-    if (!selected || !toolbar.current || !panel || Math.abs(panel.offsetTop - table.offsetTop) > 4) return; // the details are under the table: phones
-    const header = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--header-height')) || 72;
-    const target = window.scrollY + toolbar.current.getBoundingClientRect().top - header - 12;
-    if (window.scrollY < target - 4) window.scrollTo({ top: target, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
-  }, [selected?.key]); // eslint-disable-line react-hooks/exhaustive-deps
+  const { shown: detail, closing } = useSlideOut(selected);
+  const { toolbar, board } = useAutoPosition(selected?.key);
   // The dot leaves the list at once, but stays beside the name in the details while they are open.
   const [fresh, setFresh] = useState({ key: null, ids: [] });
   // Opening a session is enough: its blue dot goes away, whatever is done next.
@@ -223,7 +209,7 @@ export default function SessionsBoard() {
             </div>
             {groups.length === 0 ? (needle || type !== 'all' || queue || focusApplicant
               ? <EmptyArt art={needle ? 'search' : 'schedule'} title={needle ? 'No *sessions* found' : showDone ? 'No *completed sessions* of this kind' : 'No *sessions* of this kind'} text={needle ? 'Check the spelling, or try a code, handler or place.' : 'Choose All or another filter to see more.'} />
-              : <EmptyArt art="schedule" title={showDone ? 'No *completed sessions*' : 'No *upcoming sessions*'} text={showDone ? 'Nothing was completed in this period. Try another month or day.' : 'Booked orientations, tastings and trainings will show up here.'} />) : groups.map((g) => (
+              : <EmptyArt art="schedule" title={showDone ? 'No *completed sessions*' : 'No *upcoming sessions*'} text={showDone ? 'Nothing was completed in this period. Try another month or day.' : 'Booked orientations, tastings and trainings will show up here.'} />) : <PageTurn paged={paged}>{groups.map((g) => (
               <div key={g.label}>
                 <div className="px-4 py-2 bg-surface-subtle text-[11.5px] font-extrabold text-text-secondary tracking-[.06em] uppercase border-b border-line">{g.label}</div>
                 {g.items.map((s) => {
@@ -246,11 +232,11 @@ export default function SessionsBoard() {
                   );
                 })}
               </div>
-            ))}
+            ))}</PageTurn>}
           </div>
           <Pager paged={paged} label="sessions" marks={newPages} />
         </div>
-        {(selected ?? held) && <SessionPanel key={(selected ?? held).key} session={selected ?? held} closing={closing} role={role} focusApplicant={focusApplicant} freshIds={freshIds} newOnly={newOnly} onClose={() => setPicked(null)} onDone={after} />}
+        {detail && <SessionPanel key={detail.key} session={detail} closing={closing} role={role} focusApplicant={focusApplicant} freshIds={freshIds} newOnly={newOnly} onClose={() => setPicked(null)} onDone={after} />}
       </div>
 
       </SkeletonShape>

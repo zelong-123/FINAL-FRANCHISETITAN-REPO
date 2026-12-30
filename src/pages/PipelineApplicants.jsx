@@ -1,7 +1,7 @@
 // Applicant monitoring (redesign): queue cards, stage tabs, one row per applicant with its stage,
 // next action, who it waits on and how long; a side panel with the tracker and the current stage.
 // Canvas: "Applicants — list + side panel". Older records stay readable at /applicants/older.
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import SectionTabs from '../components/redesign/SectionTabs';
 import { SkeletonShape } from '../components/SkeletonView';
@@ -12,7 +12,7 @@ import useLiveRefresh from '../lib/useLiveRefresh';
 import { useAuth } from '../context/AuthContext';
 import { Notice } from '../components/ApiUi';
 import useRecordNews, { newsPages } from '../lib/useRecordNews';
-import { Button, MetricCard, NewsDot, Pager, StageBar, WaitingChip, WHO_STYLE, usePaged, PANEL_STICKY, usePanelInView } from '../components/redesign/ui';
+import { Button, MetricCard, NewsDot, Pager, StageBar, WaitingChip, WHO_STYLE, usePaged, PageTurn, PANEL_STICKY, useAutoPosition, usePanelInView, usePanelSlide, useSlideOut } from '../components/redesign/ui';
 import { FaCalendarDay, FaChevronDown, FaCircleCheck, FaCircleExclamation, FaRegCircle, FaTriangleExclamation, FaUserClock } from 'react-icons/fa6';
 import EmptyArt from '../components/EmptyArt';
 import { ClearButton } from '../components/Clearable';
@@ -66,6 +66,24 @@ export default function PipelineApplicants() {
   // The side panel stays hidden until a row is picked; Esc or × hides it again.
   const paged = usePaged(rows, `${stage}|${query}|${brand}|${waiting}|${flag}`);
   const selected = rows.find((r) => r.id === picked) ?? null;
+  const { shown: detail, closing } = useSlideOut(selected);
+  const { toolbar, board: listBox } = useAutoPosition(board ? null : selected?.id);
+  // A double click opens the record of the row first clicked, even if the page moved under the pointer meanwhile
+  // (the second click then lands on another row, or between two).
+  const firstClick = useRef(null);
+  const onTableClick = (e) => {
+    const f = firstClick.current;
+    firstClick.current = null;
+    if (!e.detail || !f || e.timeStamp - f.at > 500 || Math.abs(e.clientX - f.x) > 6 || Math.abs(e.clientY - f.y) > 6) return;
+    e.stopPropagation();
+    navigate(`/applicants/${f.id}`);
+  };
+  const onRow = (e, r) => {
+    if (e.detail) firstClick.current = { id: r.id, at: e.timeStamp, x: e.clientX, y: e.clientY };
+    const on = selected?.id === r.id;
+    setPicked(on ? null : r.id);
+    if (!on) see(r);
+  };
   useEffect(() => { const onKey = (e) => { if (e.key === 'Escape') setPicked(null); }; window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey); }, []);
   const me = role === 'admin' ? 'Admin' : 'Sales';
   const q = data?.queues && { ...data.queues, me, waiting_on_me: base.filter((r) => r.waiting_on === me).length, overdue: base.filter((r) => r.flag === 'Overdue').length, stalled: base.filter((r) => r.flag === 'Stalled').length };
@@ -112,7 +130,7 @@ export default function PipelineApplicants() {
         })}
       </div>}
 
-      <div className="flex flex-wrap gap-2">
+      <div ref={toolbar} className="flex flex-wrap gap-2">
         <label className="filter-box flex-[1_1_260px] flex items-center gap-2 min-h-[40px] px-3 border border-input-line rounded-[10px] bg-input-bg text-muted text-[13px]">Search
           <input aria-label="Search applicants" placeholder="Name, code, phone, email" value={query} onChange={(e) => setQuery(e.target.value)} className="flex-1 min-w-0 border-0 bg-transparent text-text text-[14px] outline-none" />
           <ClearButton show={query} onClear={() => setQuery('')} what="search" />
@@ -133,8 +151,8 @@ export default function PipelineApplicants() {
 
       {error && <Notice type="error">{error}</Notice>}
       {board ? <StageBoard data={data} rows={rows} newsOf={newsOf} onOpen={(id) => navigate(`/applicants/${id}`)} /> : (
-      <div className="flex flex-wrap gap-4 items-start">
-        <div className="flex-[999_1_640px] min-w-0 border border-line rounded-[8px] bg-panel overflow-x-auto">
+      <div ref={listBox} className="flex flex-wrap gap-4 items-start">
+        <div onClickCapture={onTableClick} className="flex-[999_1_640px] min-w-0 border border-line rounded-[8px] bg-panel overflow-x-auto">
           <div className="min-w-[620px]">
             <div className={`grid ${cols} gap-x-8 px-5 py-3 border-b border-line text-[11px] font-bold tracking-[.08em] uppercase text-muted`}>
               <span>Applicant</span><button type="button" aria-expanded={showBars} title={showBars ? 'Hide the progress bars' : 'Show the progress bars'} onClick={() => setShowBars(!showBars)} className="ui-focus justify-self-start inline-flex items-center gap-[7px] p-0 border-0 bg-transparent [font:inherit] tracking-[.08em] uppercase text-muted cursor-pointer hover:text-text">Stage <FaChevronDown aria-hidden="true" className={`text-[10px] transition-transform duration-150 ${showBars ? 'rotate-180' : ''}`} /></button><span>Waiting on</span>{showSales && <span>Sales</span>}
@@ -142,10 +160,10 @@ export default function PipelineApplicants() {
             {rows.length === 0 ? (query || brand || waiting || flag
                 ? <EmptyArt art={query ? 'search' : 'people'} title={query ? 'No *applicants* found' : 'No *applicants* match your filters'} text={query ? 'Check the spelling, or try a code, phone number or email.' : 'Try another brand, stage or follow-up.'} />
                 : <EmptyArt art="people" title={stage === 'all' ? 'No *applicants* yet' : 'No *applicants* in this stage'} text={stage === 'all' ? 'Admin creates applicants from endorsed inquiries. They will show up here.' : 'Choose another stage to see the rest.'} />
-            ) : paged.slice.map((r) => {
+            ) : <PageTurn paged={paged}>{paged.slice.map((r) => {
               const on = selected?.id === r.id;
               return (
-                <button key={r.id} data-sk-open="" type="button" aria-pressed={on} onClick={() => { setPicked(on ? null : r.id); if (!on) see(r); }} onDoubleClick={() => navigate(`/applicants/${r.id}`)}
+                <button key={r.id} data-sk-open="" type="button" aria-pressed={on} onClick={(e) => onRow(e, r)}
                   className={`w-full text-left grid ${cols} gap-x-8 items-center px-5 py-[14px] border-0 border-b border-line cursor-pointer text-text ${on ? 'bg-surface-strong' : 'bg-transparent hover:bg-hover'}`}
                   style={{ borderLeft: `3px solid ${on ? '#6366f1' : 'transparent'}` }}>
                   <span className="flex flex-col gap-[2px] min-w-0"><span className="flex items-center min-w-0 text-[15px] font-bold"><NewsDot news={newsOf(r)} /><span className="truncate">{r.name}</span></span><span className="text-[12.5px] text-muted">{r.code} · {r.brand ?? 'No brand yet'}</span></span>
@@ -158,12 +176,12 @@ export default function PipelineApplicants() {
                   {showSales && <span className="text-[13.5px] text-muted">{r.sales ?? 'Unassigned'}</span>}
                 </button>
               );
-            })}
+            })}</PageTurn>}
           </div>
           <Pager paged={paged} label="applicants" marks={newsPages(rows, newsOf)} />
         </div>
 
-        {selected && <SidePanel key={selected.id} row={selected} role={role} onClose={() => setPicked(null)} onOpen={() => navigate(`/applicants/${selected.id}`)} />}
+        {detail && <SidePanel key={detail.id} row={detail} closing={closing} role={role} onClose={() => setPicked(null)} onOpen={() => navigate(`/applicants/${detail.id}`)} />}
       </div>
       )}
 
@@ -232,7 +250,8 @@ function StageBoard({ data, rows, newsOf, onOpen }) {
   );
 }
 
-function SidePanel({ row, role, onOpen, onClose }) {
+function SidePanel({ row, role, closing, onOpen, onClose }) {
+  const { box, slide } = usePanelSlide(closing);
   const panelRef = usePanelInView(row.id);
   const navigate = useNavigate();
   const done = row.checklist.filter((i) => i.done).length;
@@ -240,7 +259,9 @@ function SidePanel({ row, role, onOpen, onClose }) {
   const at = row.stage_index + 1; // 1. Inquiry is always done: Orientation is the 2nd of 7 segments
   const primary = role === 'admin' && row.waiting_on === 'Admin' ? 'Open to review' : 'Open stage page';
   return (
-    <aside ref={panelRef} aria-label="Applicant detail" className={`flex-[1_1_340px] max-w-[420px] min-w-0 border border-line rounded-[8px] bg-panel flex flex-col animate-[panel-in_.22s_ease-out] ${PANEL_STICKY}`}>
+    // The 114px leave room for the line of notes under the table: the end of the page never pushes the panel up.
+    <aside ref={box} aria-label="Applicant detail" inert={closing} className={`flex-[1_1_340px] max-w-[420px] min-w-0 border border-line rounded-[8px] bg-panel flex flex-col ${slide} ${PANEL_STICKY} lg:overflow-hidden! lg:max-h-[max(380px,calc(100vh-var(--header-height,72px)-114px))]!`}>
+      <div ref={panelRef} className="flex-1 min-h-0 lg:overflow-y-auto">
       <div className="p-[20px_22px] border-b border-line flex justify-between items-start gap-3">
         <div className="flex flex-col gap-[6px] min-w-0">
           <span className="flex flex-wrap items-center gap-[10px]">
@@ -289,6 +310,7 @@ function SidePanel({ row, role, onOpen, onClose }) {
           <Button variant="primary" className="w-full" onClick={onOpen}>{primary}</Button>
           <Button variant="outline" className="w-full" onClick={() => navigate(`/applicants/${row.id}/detail`)}>Open full record</Button>
         </div>
+      </div>
       </div>
     </aside>
   );
