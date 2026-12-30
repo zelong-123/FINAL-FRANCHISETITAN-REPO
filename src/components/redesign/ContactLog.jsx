@@ -17,7 +17,7 @@ export const OUTCOME_TONE = Object.fromEntries(OUTCOMES.map(([k, , tone]) => [k,
 export const INQUIRY_OUTCOMES = ['reached', 'not_interested'];
 
 /** `compact`: dropdowns in place of the buttons, for a narrow place that is always on screen. */
-export default function ContactLog({ path, onSaved, disabled, outcomes, compact = false }) {
+export default function ContactLog({ path, onSaved, disabled, outcomes, compact = false, saveLabel = 'Save note' }) {
   const choices = outcomes ? OUTCOMES.filter(([k]) => outcomes.includes(k)) : OUTCOMES;
   const [channel, setChannel] = useState('');
   const [outcome, setOutcome] = useState('');
@@ -53,7 +53,7 @@ export default function ContactLog({ path, onSaved, disabled, outcomes, compact 
         {error && <span role="alert" className="tone-rose tone-text text-[12.5px]">{error}</span>}
         <div className="flex items-center justify-between gap-[10px]">
           <span className="text-[12px] text-muted">{channel && outcome ? <span className="tabular-nums">{fmtDateTime(now)}</span> : 'Choose a channel and an outcome.'}</span>
-          <button type="button" className="ui-btn ui-btn-primary ui-btn-sm" disabled={!ready} onClick={save} title="Ctrl + Enter">{busy ? 'Saving…' : error ? 'Try again' : 'Save note'}</button>
+          <button type="button" className="ui-btn ui-btn-primary ui-btn-sm" disabled={!ready} onClick={save} title="Ctrl + Enter">{busy ? 'Saving…' : error ? 'Try again' : saveLabel}</button>
         </div>
       </div>
     );

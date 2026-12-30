@@ -10,9 +10,9 @@ const WIDTH = 268;
 /**
  * `page`: the dates of the page. `value`: the dates of this chart only, or null.
  * `anyDate`: without its own dates the chart shows every date, not the page's.
- * `onAll(range)`: the same dates for the whole page.
+ * `onAll(range)`: the same dates for the whole page. Left out on a page that is only a list: one Apply button, and no end date means today.
  */
-export default function ChartDates({ title, page, value, onChange, onAll, anyDate = false }) {
+export default function ChartDates({ title, page, value, onChange, onAll, anyDate = false, className = '' }) {
   const shown = value ?? (anyDate ? null : page);
   const [open, setOpen] = useState(false);
   const [at, setAt] = useState(null);
@@ -22,7 +22,7 @@ export default function ChartDates({ title, page, value, onChange, onAll, anyDat
   const panel = useRef(null);
 
   const toggle = () => {
-    if (!open) { setDraft({ from: (shown ?? page).from, to: (shown ?? page).to }); setProblem(''); setAt(null); }
+    if (!open) { setDraft({ from: (shown ?? page)?.from ?? '', to: (shown ?? page)?.to ?? '' }); setProblem(''); setAt(null); }
     setOpen(!open);
   };
   const close = () => { setOpen(false); box.current?.querySelector('button')?.focus(); };
@@ -53,15 +53,16 @@ export default function ChartDates({ title, page, value, onChange, onAll, anyDat
   }, [open]);
 
   const own = () => {
-    const wrong = rangeProblem(draft.from, draft.to);
+    const range = { ...draft, to: draft.to || (onAll ? '' : presetRange('today').to) };
+    const wrong = rangeProblem(range.from, range.to);
     setProblem(wrong);
-    return wrong ? null : { ...draft, preset: 'custom' };
+    return wrong ? null : { ...range, preset: 'custom' };
   };
   const row = (on) => `ui-focus w-full flex items-center justify-between gap-2 px-[10px] min-h-[32px] rounded-[7px] border-0 text-left text-[13px] cursor-pointer hover:bg-hover ${on ? 'bg-hover text-text font-semibold' : 'bg-transparent text-text-secondary'}`;
   const field = 'w-full min-w-0 min-h-[34px] px-[8px] rounded-[7px] border border-input-line bg-input-bg text-text text-[13px]';
 
   return (
-    <span ref={box} className={`flex-none inline-flex items-center rounded-[8px] border transition-colors duration-150 ${value ? 'border-[#6687ff]' : 'border-line hover:border-line-strong'}`}>
+    <span ref={box} className={`flex-none inline-flex items-center rounded-[8px] border transition-colors duration-150 ${value ? 'border-[#6687ff]' : 'border-line hover:border-line-strong'} ${className}`}>
       <button type="button" aria-haspopup="dialog" aria-expanded={open} aria-label={`Dates of ${title}: ${shown ? rangeDates(shown) : 'any date'}`} title={shown ? rangeDates(shown) : 'Every date'} onClick={toggle}
         className={`ui-focus inline-flex items-center gap-[7px] min-h-[30px] pl-[10px] ${value ? 'pr-[4px] text-text' : 'pr-[10px] text-text-secondary'} rounded-[8px] border-0 bg-transparent text-[12.5px] font-semibold whitespace-nowrap cursor-pointer hover:text-text`}>
         <FaRegCalendar aria-hidden="true" className="text-[11px]" /><span className="text-inherit! text-[12.5px]!">{shown ? rangeLabel(shown) : 'Any date'}</span>{!value && <FaChevronDown aria-hidden="true" className="text-[9px]" />}
@@ -86,8 +87,8 @@ export default function ChartDates({ title, page, value, onChange, onAll, anyDat
               ))}
             </div>
             {problem && <p role="alert" className="m-0 text-[12.5px] text-danger-text">{problem}</p>}
-            <button type="submit" className="ui-btn ui-btn-primary min-h-[34px]! text-[13px]! justify-center">Use for this chart</button>
-            <button type="button" className="ui-btn ui-btn-secondary min-h-[34px]! text-[13px]! justify-center" onClick={() => { const range = own(); if (range) { onAll(range); close(); } }}>Use for the whole page</button>
+            <button type="submit" className="ui-btn ui-btn-primary min-h-[34px]! text-[13px]! justify-center">{onAll ? 'Use for this chart' : 'Apply'}</button>
+            {onAll && <button type="button" className="ui-btn ui-btn-secondary min-h-[34px]! text-[13px]! justify-center" onClick={() => { const range = own(); if (range) { onAll(range); close(); } }}>Use for the whole page</button>}
           </form>
         </div>, document.body)}
     </span>

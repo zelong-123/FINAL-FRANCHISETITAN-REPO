@@ -123,3 +123,17 @@ test('Lead History: newest first, found by source or concept, and the endorsemen
   assert.deepEqual((await endorsed(brand.id)).filter((r) => r.lead_name === 'Hugo Historytwo').map((r) => r.source), ['facebook']);
   assert.equal((await endorsed(999999)).length, 0);
 });
+
+test('Admin does not see a lead, or hear about it, until Marketing endorses it', async () => {
+  const id = await lead('Hana Hidden');
+  const told = async () => (await q(`select n.type from system_notifications n where n.user_id = $1 and (n.data ->> 'inquiry_id')::bigint = $2`, [adminId, id])).map((n) => n.type);
+  await log(id, 'reached');
+  assert.equal((await list(admin)).some((r) => r.id === id), false);
+  assert.equal((await list(admin, '&search=Hana')).length, 0, 'not by a search either');
+  assert.equal((await call('GET', `/inquiries/${id}`, { token: admin })).status, 404);
+  assert.deepEqual(await told(), []);
+  assert.equal((await endorse(id)).status, 200);
+  assert.equal((await list(admin)).find((r) => r.id === id).status, 'endorsed');
+  assert.deepEqual(await told(), ['inquiry_endorsed']);
+  assert.equal((await list(admin)).some((r) => r.status === 'new'), false);
+});

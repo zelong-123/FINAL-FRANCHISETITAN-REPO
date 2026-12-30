@@ -284,26 +284,33 @@ export const NewsDot = ({ news, className = '' }) => (news ? <span role="img" ar
 /** `marks`: pages that hold something new (a blue dot on their number).
  * Showing 1–10 of 42 · Previous · page numbers · Next. Always shown when there are rows, so every
  * table has the same footer; the buttons are disabled when everything fits on one page. */
-export function Pager({ paged, label = 'rows', marks = [] }) {
+/** `spread`: Previous at the left, the page numbers in the middle, Next at the right. */
+export function Pager({ paged, label = 'rows', marks = [], spread = false }) {
   const { page, pages, total, perPage, setPage } = paged;
   if (!total) return null;
   const nums = [...new Set([1, page - 1, page, page + 1, pages, ...marks].filter((n) => n >= 1 && n <= pages))].sort((a, b) => a - b);
   const btn = 'min-w-[34px] min-h-[34px] px-[10px] rounded-[6px] border text-[12.5px] font-bold cursor-pointer disabled:opacity-40 disabled:cursor-default';
+  const back = <button type="button" disabled={page <= 1} onClick={() => setPage(page - 1)} className={`${btn} border-line bg-transparent text-text`}>Previous</button>;
+  const next = <button type="button" disabled={page >= pages} onClick={() => setPage(page + 1)} className={`${btn} border-line bg-transparent text-text`}>Next</button>;
+  const numbers = nums.map((n, i) => (
+    <React.Fragment key={n}>
+      {i > 0 && n - nums[i - 1] > 1 && <span className="px-1">…</span>}
+      <button type="button" aria-current={n === page ? 'page' : undefined} onClick={() => setPage(n)}
+        aria-label={marks.includes(n) ? `Page ${n}, has something new` : undefined}
+        className={`relative ${btn} ${n === page ? 'border-[#6366f1] bg-[#6366f1] text-white' : 'border-line bg-transparent text-text hover:bg-hover'}`}>{n}{marks.includes(n) && n !== page && <span aria-hidden="true" className="session-dot absolute -top-[4px] -right-[4px] !mr-0" />}</button>
+    </React.Fragment>
+  ));
+  if (spread) {
+    return (
+      <nav aria-label={`${label} pages`} className="grid grid-cols-[1fr_auto_1fr] items-center gap-3 px-4 py-[10px] text-[12.5px] text-muted [&_button]:font-medium!">
+        <span>{back}</span><span className="flex flex-wrap justify-center items-center gap-[6px]">{numbers}</span><span className="text-right">{next}</span>
+      </nav>
+    );
+  }
   return (
     <nav aria-label={`${label} pages`} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 border-t border-line text-[12.5px] text-muted">
       <span>Showing {(page - 1) * perPage + 1}–{Math.min(page * perPage, total)} of {total} {label}</span>
-      <span className="flex items-center gap-[6px]">
-        <button type="button" disabled={page <= 1} onClick={() => setPage(page - 1)} className={`${btn} border-line bg-transparent text-text`}>Previous</button>
-        {nums.map((n, i) => (
-          <React.Fragment key={n}>
-            {i > 0 && n - nums[i - 1] > 1 && <span className="px-1">…</span>}
-            <button type="button" aria-current={n === page ? 'page' : undefined} onClick={() => setPage(n)}
-              aria-label={marks.includes(n) ? `Page ${n}, has something new` : undefined}
-              className={`relative ${btn} ${n === page ? 'border-[#6366f1] bg-[#6366f1] text-white' : 'border-line bg-transparent text-text hover:bg-hover'}`}>{n}{marks.includes(n) && n !== page && <span aria-hidden="true" className="session-dot absolute -top-[4px] -right-[4px] !mr-0" />}</button>
-          </React.Fragment>
-        ))}
-        <button type="button" disabled={page >= pages} onClick={() => setPage(page + 1)} className={`${btn} border-line bg-transparent text-text`}>Next</button>
-      </span>
+      <span className="flex items-center gap-[6px]">{back}{numbers}{next}</span>
     </nav>
   );
 }

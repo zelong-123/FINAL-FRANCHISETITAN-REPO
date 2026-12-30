@@ -28,3 +28,29 @@ export const brandLabel = (r) => r.preferred_brand?.name ?? 'Not sure yet';
 /** A filter of the Inquiries and Lead History pages: one box around its label and its control. */
 export const FILTER_BOX = 'filter-box flex items-center gap-2 min-h-[40px] px-3 rounded-[10px] border border-input-line bg-input-bg text-muted text-[12.5px] focus-within:border-primary focus-within:shadow-[0_0_0_3px_var(--primary-soft)]';
 export const FILTER_INPUT = 'border-0 bg-transparent text-text text-[13px] font-semibold outline-none [&>option]:bg-panel [&>option]:text-text';
+
+export const ageText = (days) => (days === 0 ? 'Today' : `${days} day${days === 1 ? '' : 's'}`);
+
+/** The table's groups, by what to do next. `view` = the number at the top of the page that they belong to.
+ * Admin has no New leads: they are with Marketing until they are endorsed (the API leaves them out too). */
+/** Endorsed leads need a confirmed email and one logged contact before Admin can create the applicant (the API checks both). */
+export const missingFor = (r) => (r.follow_up_count === 0 ? 'No contact logged' : !r.email_confirmed_at ? 'Email not confirmed' : '');
+const isNew = (state) => (r) => r.status === 'new' && (r.contact_state === 'reached' ? 'reached' : r.contact_state === 'not_interested' ? 'not_interested' : 'none') === state;
+export const GROUPS = {
+  marketing: [
+    { key: 'ready', view: 'new', label: 'Ready to endorse', note: 'Contacted, not sent to Admin yet', has: isNew('reached') },
+    { key: 'contact', view: 'new', label: 'To contact', note: 'No contact logged yet', has: isNew('none') },
+    { key: 'lost', view: 'new', label: 'Not interested', note: 'Can be archived', has: isNew('not_interested') },
+    { key: 'endorsed', view: 'endorsed', label: 'Endorsed', note: 'With Admin', has: (r) => r.status === 'endorsed' },
+    { key: 'applicant', view: 'converted', label: 'Applicant', note: 'Already an applicant', has: (r) => r.status === 'converted' },
+  ],
+  admin: [
+    { key: 'create', view: 'endorsed', label: 'Ready to create', note: 'Assign a Sales user, then create the applicant', has: (r) => r.status === 'endorsed' && !missingFor(r) },
+    { key: 'missing', view: 'endorsed', label: 'Not ready yet', note: 'A confirmed email or a contact is missing', has: (r) => r.status === 'endorsed' && Boolean(missingFor(r)) },
+    { key: 'applicant', view: 'converted', label: 'Applicant', note: 'Already an applicant', has: (r) => r.status === 'converted' },
+  ],
+};
+/** What the row's button says: the next step of this lead for this role. */
+export const nextStep = (r, role) => (role === 'marketing'
+  ? (r.status === 'endorsed' && r.follow_up_count === 0 ? 'Contact' : r.status !== 'new' ? 'View' : r.contact_state === 'reached' ? 'Endorse' : r.contact_state === 'not_interested' ? 'Archive' : 'Contact')
+  : r.status !== 'endorsed' ? 'View' : missingFor(r) ? 'Update' : 'Assign');
