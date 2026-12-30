@@ -42,7 +42,7 @@ const NICE: Record<string, string> = {
   payment_entry_resubmitted: 'Payment resubmitted', payment_entry_edited: 'Payment entry edited', payment_entry_rejected: 'Payment rejected',
   payment_required_updated: 'Required payments updated', payment_entry_verified: 'Payment verified',
   payment_entry_returned: 'Payment returned to Sales (older flow)', payment_entry_reviewed: 'Payment reviewed (older flow)', follow_up_logged: 'Follow-up logged',
-  set_again: 'Set Again', scheduled: 'Schedule approved', participant_removed: 'Removed from a session', document_removed: 'File removed',
+  set_again: 'Rescheduled', scheduled: 'Schedule approved', participant_removed: 'Removed from a session', document_removed: 'File removed',
 };
 const STAGE_NAMES: Record<string, string> = {
   converted: 'Converted', qualified: 'Qualified', scheduled: 'Scheduling', loi_submitted: 'LOI', payment_submitted: 'Payment Record', for_approval: 'For Approval',

@@ -394,7 +394,7 @@ export async function setAgain(db: Db, current: Row, applicantId: number, data: 
   const participant = await activeParticipant(db, current.id, applicantId);
   const applicant = await applicantOf(db, applicantId);
   if (participant.attendance_status === 'attended' || (applicant && await activityDone(db, applicant, current.activity_type))) {
-    violation(`${activityLabel(current.activity_type)} is already Done for this applicant — Set Again is not available.`);
+    violation(`${activityLabel(current.activity_type)} is already Done for this applicant — it cannot be rescheduled.`);
   }
   if ((await activeParticipants(db, current.id)).length === 1) {
     const moved = await moveSession(db, current, data, actor);
@@ -418,11 +418,11 @@ export async function setAgain(db: Db, current: Row, applicantId: number, data: 
       handler_id: evaluation.proposal.handler_id, venue: proposal.venue, meeting_link: session.meeting_link, status: 'confirmed',
       merge_suggested: choice.merge_suggested, max_capacity: sessionCapacity(session.activity_type), remarks: data.remarks ?? null, created_by: actor.id,
     });
-    await history(tx, fresh.id, 'created', null, { ...snapshot(fresh), split_from_session_id: session.id }, actor, 'Set Again');
+    await history(tx, fresh.id, 'created', null, { ...snapshot(fresh), split_from_session_id: session.id }, actor, 'Rescheduled');
     await placeInto(tx, seated, fresh, actor);
     if (isAdmin(actor)) await tx.query(`update activity_schedules set approval_status = 'immediate' where id = $1 and approval_status = 'pending_admin'`, [seated.activity_schedule_id]);
     for (const id of [fresh.id, session.id]) await recomputeStatus(tx, id, actor.id);
-    await history(tx, session.id, 'participant_removed', { applicant_id: applicantId }, { moved_to_session_id: fresh.id }, actor, 'Set Again');
+    await history(tx, session.id, 'participant_removed', { applicant_id: applicantId }, { moved_to_session_id: fresh.id }, actor, 'Rescheduled');
     await writeDecisions(tx, fresh, choice, actor, data);
     await logEvent(tx, await applicantOf(tx, applicantId), 'set_again', actor.id, { from_session_id: session.id, to_session_id: fresh.id });
     return {

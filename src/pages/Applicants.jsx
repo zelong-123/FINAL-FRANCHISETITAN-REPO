@@ -3699,7 +3699,8 @@ export default function Applicants() {
     if (tracked.type === 'training' && !state?.orientation?.done) return null;
     const pendingAnywhere = TRACKED_ACTIVITIES.some((item) => state?.[item.type]?.state === 'pending_admin');
     if (state?.[tracked.type]?.active || pendingAnywhere || editing?.has_pending_schedule_update) return null;
-    return tracked;
+    // Missed before: the same activity again. Otherwise this is its first schedule.
+    return { ...tracked, again: (editing?.schedules || []).some((row) => row.activity_type === tracked.type && row.status === 'no_show') };
   })();
 
   // First schedule (Orientation): nothing is DONE yet, so Set Again does not
@@ -4552,10 +4553,10 @@ export default function Applicants() {
                     type="button"
                     className="[#update-applicant-form_&]:min-h-[34px] [#update-applicant-form_&]:mt-0 [#update-applicant-form_&]:p-[0_14px] [#update-applicant-form_&]:border [#update-applicant-form_&]:border-[color:color-mix(in_srgb,_#39ffb0_45%,_transparent)] [#update-applicant-form_&]:rounded-[7px] [#update-applicant-form_&]:[background:color-mix(in_srgb,_#39ffb0_10%,_transparent)] [#update-applicant-form_&]:text-[#39ffb0] [#update-applicant-form_&]:text-[11px] [#update-applicant-form_&]:font-[700] [#update-applicant-form_&]:tracking-[.02em] [#update-applicant-form_&]:whitespace-nowrap [#update-applicant-form_&:hover:not(:disabled)]:[background:color-mix(in_srgb,_#39ffb0_18%,_transparent)]"
                     disabled={acting || saving}
-                    title={`Schedule the next step: ${nextActivity.label}`}
+                    title={nextActivity.again ? `Did not attend: set another ${nextActivity.label} schedule` : `Schedule the next step: ${nextActivity.label}`}
                     onClick={() => goSchedule(nextActivity.type)}
                   >
-                    Set again – {nextActivity.label}
+                    {nextActivity.again ? 'Reschedule' : 'Set schedule'} – {nextActivity.label}
                   </button>
                 )}
               </div>

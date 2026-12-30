@@ -417,7 +417,7 @@ export default function MasterSchedule({ embedded = false, refreshKey = 0, sessi
     const items = [{ label: 'View details', run: () => openDetail(session.id) }];
     if (live && permissions.confirm && session.status === 'pending') items.push({ label: 'Confirm', run: () => openDetail(session.id) });
     if (live && permissions.cancel) items.push({ label: 'Cancel', run: () => openDetail(session.id) });
-    if (live && permissions.schedule) items.push({ label: 'Set Again', run: () => openDetail(session.id) });
+    if (live && permissions.schedule) items.push({ label: 'Reschedule', run: () => openDetail(session.id) });
     if (live && isAdmin && session.activity_type !== 'training') items.push({ label: 'Merge…', run: () => openDetail(session.id) });
     return items;
   };

@@ -477,7 +477,7 @@ activityRoutes.post('/activities/:activity/complete', role('sales'), async (c) =
       `${activityLabel(type)} for ${applicant.applicant_code} was ${what}. ${orientation ? 'Open every file, then Verify or Return it.' : 'Review the proof and mark it Attended or Return it.'}`, { applicant_id: applicant.id, activity_id: activity.id }, user);
   }
   await audit(c, db, attended ? 'activity.completed' : 'activity.no_show', { type: MODEL, id: activity.id }, activity, { ...saved, proof_document_id: proof?.id ?? null, replaced_document_ids: replaced.map((d: Row) => d.id) });
-  return ok(c, { ...(await plain(db, activity.id)), proof_documents: await proofDocuments(db, activity.id, user.id) }, attended ? 'Activity completed — waiting for Admin to review the proof.' : 'Activity marked No Show. Use Set Again to reschedule it.');
+  return ok(c, { ...(await plain(db, activity.id)), proof_documents: await proofDocuments(db, activity.id, user.id) }, attended ? 'Activity completed — waiting for Admin to review the proof.' : 'Activity marked No Show. Use Reschedule to set another date.');
 });
 
 /**
@@ -661,7 +661,7 @@ activityRoutes.post('/activities/:activity/return', admin, async (c) => {
       `select 1 from activity_schedules where applicant_id = $1 and activity_type = $2 and id <> $3 and status not in ('cancelled', 'no_show') and approval_status <> 'rejected' limit 1`,
       [activity.applicant_id, activity.activity_type, activity.id],
     );
-    if (later) fail('status', 'This No Show was already rescheduled with Set Again, so it can no longer be returned.');
+    if (later) fail('status', 'This No Show was already rescheduled, so it can no longer be returned.');
   }
   const v = await validate(db, await readInput(c), { reason: ['nullable', 'string', 'max:2000'] });
   const reason = requireReason(v.reason, 'reason', 'a return reason');

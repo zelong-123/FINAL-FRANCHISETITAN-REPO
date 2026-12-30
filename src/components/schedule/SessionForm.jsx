@@ -226,7 +226,7 @@ export default function SessionForm({ mode = 'create', session = null, applicant
 
   const title = mode === 'create' ? 'Schedule a session'
     : mode === 'edit' ? `Edit ${activityLabel(session.activity_type)} session`
-      : `Set Again — ${applicant.full_name}`;
+      : `Reschedule — ${applicant.full_name}`;
 
   // ---- Save area: what the user may do, by status and role ----
   const baseDisabled = saving || checking || !ready || !evaluation || brandBlocked;
