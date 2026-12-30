@@ -98,6 +98,13 @@ redesignRoutes.get('/pipeline/applicants', staff, async (c) => {
      from activity_schedules where (starts_at at time zone 'Asia/Manila')::date = $1::date and status in ('pending', 'confirmed') ${roleName(c) === 'sales' ? 'and assigned_to_user_id = $2' : ''}`,
     roleName(c) === 'sales' ? [today, c.get('user').id] : [today],
   );
+  // The line on the "Sessions today" card: how many sessions each of the last 14 days had, today last.
+  const sessionDays = await db.query(
+    `select d::date::text as day, count(s.id)::int as n from generate_series($1::date - 13, $1::date, interval '1 day') d
+     left join activity_schedules s on (s.starts_at at time zone 'Asia/Manila')::date = d::date and s.status <> 'cancelled' ${roleName(c) === 'sales' ? 'and s.assigned_to_user_id = $2' : ''}
+     group by d order by d`,
+    roleName(c) === 'sales' ? [today, c.get('user').id] : [today],
+  );
   // `everything=1` (Applicant monitoring): every row, so the page switches its stage tabs by itself.
   let list = all;
   if (!q.everything) list = q.stage && q.stage !== 'all' ? list.filter((r) => r.stage === q.stage) : list.filter((r) => r.stage !== 'active');
@@ -109,7 +116,7 @@ redesignRoutes.get('/pipeline/applicants', staff, async (c) => {
     queues: {
       waiting_on_me: all.filter((r) => r.waiting_on === me).length, me,
       overdue: all.filter((r) => r.flag === 'Overdue').length, stalled: all.filter((r) => r.flag === 'Stalled').length,
-      sessions_today: sessions?.n ?? 0, sessions_list: sessions?.list ?? '',
+      sessions_today: sessions?.n ?? 0, sessions_list: sessions?.list ?? '', sessions_days: sessionDays.map((d) => Number(d.n)),
     },
     thresholds, stages: STAGES.map((s) => ({ key: s, ...STAGE_INFO[s] })),
   });

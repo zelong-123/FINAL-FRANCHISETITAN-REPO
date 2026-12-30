@@ -6,7 +6,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { markNewsSeen } from '../lib/useRecordNews';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useLocation, useParams } from 'react-router-dom';
 import FormalDocument, { DownloadPdf } from '../components/redesign/FormalDocument';
 import { api, fetchBlob, firstValidationMessage } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
@@ -51,11 +51,13 @@ export default function ApplicantRecord() {
   const { role } = useAuth();
   const [loaded, setData] = useState(null);
   const [error, setError] = useState('');
-  const [view, setView] = useState(null);
+  // Opened from the monitoring panel: the stage that was open there is shown first.
+  const location = useLocation();
+  const [view, setView] = useState(location.state?.stage ?? null);
   const [toast, setToast] = useState('');
   const [noteOpen, setNoteOpen] = useState(false);
   // Another applicant can be opened from here (the bell): the page starts again.
-  useEffect(() => { setData(null); setView(null); setNoteOpen(false); setError(''); markNewsSeen('applicant', id).catch(() => {}); }, [id]);
+  useEffect(() => { setData(null); setView(location.state?.stage ?? null); setNoteOpen(false); setError(''); markNewsSeen('applicant', id).catch(() => {}); }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
   const load = useCallback(async () => {
     try { const r = await api.get(`/pipeline/applicants/${id}`); setData(r.data); setError(''); return r.data; } catch (e) { setError(firstValidationMessage(e)); return null; }
   }, [id]);
