@@ -5,7 +5,7 @@
 // is no longer routed (/inquiries/older opens this page). Pieces: src/components/inquiries.
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { FaArrowDown, FaArrowUp, FaChevronDown, FaCircleQuestion, FaFilter, FaMagnifyingGlass, FaPlus, FaShareNodes, FaSort } from 'react-icons/fa6';
+import { FaArrowDown, FaArrowUp, FaChevronDown, FaCircleQuestion, FaFilter, FaPlus, FaShareNodes, FaSort } from 'react-icons/fa6';
 import { api } from '../lib/api';
 import useRemote from '../lib/useRemote';
 import useLiveRefresh from '../lib/useLiveRefresh';
@@ -35,8 +35,8 @@ const GRID = 'grid gap-[12px] px-[16px] items-center grid-cols-[minmax(0,1.75fr)
 const SOURCES = [['form', 'Public form'], ['walk_in', 'Walk-in'], ['call', 'Call'], ['facebook', 'Facebook'], ['viber', 'Viber'], ['gmail', 'Email'], ['referral', 'Referral']];
 const SHORTCUTS = 'Click a column title to sort · Keyboard: ↑ ↓ move in the table · Enter opens · Esc closes · Ctrl + Enter saves a contact';
 
-const TOOL = 'min-h-[36px]! rounded-[6px]! border-input-line! bg-input-bg';
-const FILTER = 'flex items-center gap-[8px] min-h-[36px] pl-[11px] pr-[8px] rounded-[6px] border border-input-line bg-input-bg text-muted text-[12.5px] transition-colors hover:border-line-strong focus-within:border-primary';
+const TOOL = 'min-h-[40px]! rounded-[10px]! border-input-line! bg-input-bg';
+const FILTER = 'filter-box flex items-center gap-2 min-h-[40px] pl-[12px] pr-[8px] rounded-[10px] border border-input-line bg-input-bg text-muted text-[13px]';
 const FILTER_SELECT = 'border-0 bg-transparent text-text text-[13px] font-medium outline-none cursor-pointer [&>option]:bg-panel [&>option]:text-text';
 
 export default function InquiriesBoard() {
@@ -74,8 +74,11 @@ export default function InquiriesBoard() {
   }, [rows, sort]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Every group is in the table, one after the other. The chosen number only brings its groups to the top;
-  // "From the form this week" becomes a group of its own there. A group is folded only by hand.
-  const [folded, setFolded] = useState({});
+  // "From the form this week" becomes a group of its own there. A group is folded only by hand,
+  // except the applicants for Admin: folded until the Applicant number is chosen, the group is opened or something is searched.
+  const [byHand, setByHand] = useState({}); // { group: true when folded }
+  const isFolded = (g) => byHand[g.key] ?? (role === 'admin' && g.key === 'applicant' && view !== 'converted' && !searchQuery);
+  const pickNumber = (key) => { setByHand({}); setView(key); };
   const groups = useMemo(() => {
     const all = GROUPS[role] ?? GROUPS.admin;
     if (view === 'form_week') {
@@ -86,7 +89,7 @@ export default function InquiriesBoard() {
     return [...all.filter(mine), ...all.filter((g) => !mine(g))].map((g) => ({ ...g, rows: sorted.filter(g.has) })).filter((g) => g.rows.length);
   }, [role, sorted, view]);
   // Every row that is not folded, in the order of the table: ten a page, whatever their group.
-  const shown = useMemo(() => groups.flatMap((g) => (folded[g.key] ? [] : g.rows)), [groups, folded]);
+  const shown = useMemo(() => groups.flatMap((g) => (isFolded(g) ? [] : g.rows)), [groups, byHand, role, view, searchQuery]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The blue dot: new to this user until the lead is opened.
   const { newsOf, see } = useRecordNews('inquiry', data, reload);
@@ -100,7 +103,7 @@ export default function InquiriesBoard() {
   const onPage = new Set(paged.slice.map((r) => r.id));
   const parts = groups.reduce((list, g) => {
     const at = list.at;
-    if (folded[g.key]) return (at >= from && (at < from + paged.perPage || paged.page === paged.pages)) ? { at, items: [...list.items, { ...g, at, slice: [] }] } : list;
+    if (isFolded(g)) return (at >= from && (at < from + paged.perPage || paged.page === paged.pages)) ? { at, items: [...list.items, { ...g, at, slice: [] }] } : list;
     const slice = g.rows.filter((r) => onPage.has(r.id));
     return { at: at + g.rows.length, items: slice.length ? [...list.items, { ...g, at, slice }] : list.items };
   }, { at: 0, items: [] }).items;
@@ -116,7 +119,7 @@ export default function InquiriesBoard() {
   const metrics = [
     // Admin receives a lead only once it is endorsed, so New is Marketing's number.
     ...(role === 'marketing' ? [{ key: 'new', label: 'New', count: count('new'), caption: 'To contact or endorse', color: 'var(--tone-new)' }] : []),
-    { key: 'endorsed', label: role === 'marketing' ? 'Endorsed' : 'Endorsed, to create', count: count('endorsed'), caption: role === 'marketing' ? 'With Admin' : 'No Sales user yet', color: 'var(--tone-endorsed)' },
+    { key: 'endorsed', label: role === 'admin' ? 'Endorsed, to create' : 'Endorsed', count: count('endorsed'), caption: role === 'admin' ? 'No Sales user yet' : 'With Admin', color: 'var(--tone-endorsed)' },
     { key: 'converted', label: 'Applicant', count: count('converted'), caption: 'Already an applicant', color: '#818cf8' },
     { key: 'form_week', label: 'From the form this week', count: rows.filter(fromForm).length, caption: role === 'marketing' ? 'Sent through the inquiry form' : 'Endorsed leads from the form', color: 'var(--tone-amber)' },
   ].map((x) => (loading && !data ? { ...x, count: '–' } : x));
@@ -132,7 +135,7 @@ export default function InquiriesBoard() {
     const left = shown.filter((r) => r.status === 'new');
     const at = left.findIndex((r) => r.id === row.id);
     const next = left[at + 1] ?? left[at - 1] ?? null;
-    say(message || `${row.lead_name} endorsed to Admin.`, view === 'new' ? { label: 'View', run: () => { setView('endorsed'); setPicked(row.id); setGoTo(row.id); } } : undefined);
+    say(message || `${row.lead_name} endorsed to Admin.`, view === 'new' ? { label: 'View', run: () => { pickNumber('endorsed'); setPicked(row.id); setGoTo(row.id); } } : undefined);
     if (view !== 'new') { refresh(); return; }
     setLeaving(row.id);
     setTimeout(async () => { open(next); await reload({ silent: true }); setLeaving(null); if (next) setTimeout(() => table.current?.querySelector(`[data-row="${next.id}"]`)?.scrollIntoView({ block: 'nearest', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }), 60); }, 190);
@@ -162,7 +165,7 @@ export default function InquiriesBoard() {
     clearFilters();
     setSort('default');
     setView(askedLead.status);
-    setFolded({});
+    setByHand({});
     if (!rows.some((r) => r.id === askedLead.id)) setSearch(askedLead.lead_code ?? askedLead.lead_name);
     setPicked(askedLead.id);
     setGoTo(askedLead.id);
@@ -189,10 +192,10 @@ export default function InquiriesBoard() {
       <Toast toast={toast} onClose={() => setToast(null)} />
       <h1 className="m-0 text-[26px] leading-tight font-extrabold text-text uppercase tracking-[.02em]">Inquiries</h1>
 
-      <MetricStrip label="Inquiry summary" items={metrics} value={view} onPick={setView}>
+      <MetricStrip compact label="Inquiry summary" items={metrics} value={view} onPick={pickNumber}>
         {/* Only Marketing adds inquiries and shares the form. */}
         {role === 'marketing' && (
-          <div className="flex-none flex flex-wrap gap-[8px] pb-[12px] @max-[1080px]/page:flex-col @max-[700px]/page:flex-row">
+          <div className="flex-none flex flex-wrap gap-[8px] pb-[8px]">
             <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm rounded-[6px]!" onClick={() => setAdding(true)}><FaPlus aria-hidden="true" /> Add walk-in or call</button>
             <button type="button" className="ui-btn ui-btn-primary ui-btn-sm rounded-[6px]!" onClick={() => setSharing(true)}><FaShareNodes aria-hidden="true" /> Share form link / QR</button>
           </div>
@@ -202,8 +205,8 @@ export default function InquiriesBoard() {
       <div ref={board} className="flex flex-wrap gap-[14px] items-start">
         <div className="@container/table flex-[999_1_520px] min-w-0 border border-line rounded-[12px] bg-panel overflow-clip">
           <div ref={toolbar} className="flex flex-wrap items-center gap-[8px] p-[12px_16px] border-b border-line">
-            <label className={`flex-[1_1_150px] min-w-[150px] max-w-[420px] ${FILTER}`}><FaMagnifyingGlass aria-hidden="true" className="flex-none text-[13px]" />
-              <input aria-label="Search inquiries" placeholder="Search name, code, phone or email" value={search} onChange={(e) => setSearch(e.target.value)} className="flex-1 min-w-0 border-0 bg-transparent text-text text-[13px] outline-none placeholder:text-placeholder" />
+            <label className={`flex-[1_1_160px] min-w-[160px] ${FILTER}`}>Search
+              <input aria-label="Search inquiries" placeholder="Name, code, phone, email" value={search} onChange={(e) => { setSearch(e.target.value); setByHand({}); }} className="flex-1 min-w-0 border-0 bg-transparent text-text text-[14px] outline-none" />
               <ClearButton show={search} onClear={() => setSearch('')} what="search" />
             </label>
             <span className="ml-auto flex flex-wrap items-center gap-[8px]">
@@ -258,8 +261,8 @@ export default function InquiriesBoard() {
                     </EmptyArt>
                   )}
                   <PageTurn paged={paged}>{parts.map((g) => (
-                    <Group key={g.key} group={g} open={!folded[g.key]} rowProps={rowProps}
-                      onToggle={(open) => { setFolded((f) => ({ ...f, [g.key]: !open })); if (open) paged.setPage(Math.floor(g.at / paged.perPage) + 1); }} />
+                    <Group key={g.key} group={g} open={!isFolded(g)} rowProps={rowProps}
+                      onToggle={(open) => { setByHand((f) => ({ ...f, [g.key]: !open })); if (open) paged.setPage(Math.floor(g.at / paged.perPage) + 1); }} />
                   ))}</PageTurn>
                 </>
               )}
@@ -314,7 +317,7 @@ function LeadRow({ r, first, role, now, newsOf, leaving, picked, onOpen, onKey }
   const recent = since < RECENT_MS;
   const age = daysAgo(r.created_at);
   const step = nextStep(r, role);
-  const hint = r.status === 'new' ? NEW_HINT[r.contact_state] ?? NEW_HINT.none : r.status === 'endorsed' ? (missingFor(r) || (role === 'marketing' ? 'With Admin' : 'Ready to create')) : r.applicant?.applicant_code;
+  const hint = r.status === 'new' ? NEW_HINT[r.contact_state] ?? NEW_HINT.none : r.status === 'endorsed' ? (missingFor(r) || (role === 'admin' ? 'Ready to create' : 'With Admin')) : r.applicant?.applicant_code;
   return (
     <div data-row={r.id} role="row" aria-selected={on} tabIndex={on || (picked == null && first) ? 0 : -1} onClick={() => onOpen(r)} onKeyDown={(e) => { if (e.target === e.currentTarget) onKey(e, r); }}
       className={`group/row relative ${GRID} min-h-[62px] scroll-mt-[calc(var(--header-height,72px)+90px)] scroll-mb-[12px] py-[9px] border-b border-line cursor-pointer text-text transition-colors duration-150 outline-none focus-visible:shadow-[inset_0_0_0_2px_var(--primary-text)] ${leaving === r.id ? 'ui-row-out' : ''} ${on ? 'bg-[color-mix(in_srgb,var(--primary)_13%,transparent)]' : recent ? 'ui-row-new bg-[color-mix(in_srgb,var(--primary)_5%,transparent)] hover:bg-hover' : 'hover:bg-hover'}`}>

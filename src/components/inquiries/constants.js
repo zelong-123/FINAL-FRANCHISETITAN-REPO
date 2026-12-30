@@ -52,7 +52,8 @@ export const GROUPS = {
 };
 /** Shown at the top while "From the form this week" is chosen. */
 export const FORM_GROUP = { key: 'form', label: 'From the form this week', note: 'Every status' };
-/** What the row's button says: the next step of this lead for this role. */
-export const nextStep = (r, role) => (role === 'marketing'
+GROUPS.sales = GROUPS.marketing.filter((g) => g.view !== 'new');
+/** What the row's button says: the next step of this lead for this role. Sales only reads them. */
+export const nextStep = (r, role) => (role === 'sales' ? 'View' : role === 'marketing'
   ? (r.status === 'endorsed' && r.follow_up_count === 0 ? 'Contact' : r.status !== 'new' ? 'View' : r.contact_state === 'reached' ? 'Endorse' : r.contact_state === 'not_interested' ? 'Archive' : 'Contact')
   : r.status !== 'endorsed' ? 'View' : missingFor(r) ? 'Update' : 'Assign');
