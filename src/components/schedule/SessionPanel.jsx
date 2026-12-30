@@ -17,12 +17,15 @@ const TONE = { 'Log overdue': 'text-[#f87171]', 'Did Not Attend': 'text-[#f87171
 const INPUT = 'w-full h-[34px] px-[12px] rounded-[6px] border border-line-strong bg-input-bg text-text text-[13px] placeholder:text-muted outline-none transition-colors hover:border-line-strong focus:border-[var(--accent)]';
 const SMALL = 'min-h-[36px]! px-[14px]! text-[12.5px]! font-semibold!';
 const FOOT = 'flex-none min-h-[38px]! text-[13px]! font-semibold!';
-/** The buttons of a row: one filled rectangle for the step to take, the others as text (red = cancel, absent, remove). */
+/** The buttons of a row: a rectangle for the step to take, the others as text (red = cancel, absent, remove). */
+/** Complete is the secondary button of the panel: an outline, tinted once chosen. The primary one is in the footer. */
+const MARK = 'border-[var(--primary)]! text-[var(--primary-text)]! hover:bg-[color-mix(in_srgb,var(--primary)_14%,transparent)]!';
+const MARKED = 'border-[var(--primary)]! text-white! bg-[color-mix(in_srgb,var(--primary)_38%,transparent)]! hover:bg-[color-mix(in_srgb,var(--primary)_46%,transparent)]!';
 const ROW_BUTTON = 'flex-none min-h-[30px]! px-[12px]! text-[12px]! font-semibold!';
 
 /** An action written as text. */
 function TextButton({ tone = 'accent', on = false, className = '', ...rest }) {
-  const color = { accent: 'text-accent-text hover:bg-hover', plain: 'text-text underline underline-offset-[3px] hover:bg-hover', red: `text-[#f87171] hover:bg-[rgba(248,113,113,.1)] hover:underline underline-offset-[3px] ${on ? 'underline' : ''}` }[tone];
+  const color = { accent: 'text-accent-text hover:bg-hover', plain: 'text-text underline underline-offset-[3px] hover:bg-hover', red: `text-[#f87171] hover:underline underline-offset-[3px] ${on ? 'underline' : ''}` }[tone];
   return <button type="button" className={`ui-focus flex-none px-[6px] py-[5px] rounded-[6px] border-0 bg-transparent text-[12.5px] font-medium whitespace-nowrap cursor-pointer transition-colors disabled:opacity-45 disabled:cursor-not-allowed ${color} ${className}`} {...rest} />;
 }
 const Avatar = () => (
@@ -80,15 +83,15 @@ export default function SessionPanel({ session, role, focusApplicant, freshIds, 
   const canLog = open.length > 0;
   const set = (id, patch) => setMarks((m) => ({ ...m, [id]: { ...(m[id] ?? {}), ...patch } }));
   const reasonOk = (p) => (marks[p.id]?.reason ?? '').trim().length >= 5;
-  // The brand starts as the one on the applicant's record; Sales changes it only when another was chosen.
-  const brandOf = (p) => marks[p.id]?.brand ?? (p.preferred_brand_id ? String(p.preferred_brand_id) : '');
+  // Never chosen for the user: Sales picks the brand the applicant chose.
+  const brandOf = (p) => marks[p.id]?.brand ?? '';
   const validOf = (p) => { const m = marks[p.id]; return m && (m.attended === 'yes' ? (session.type !== 'orientation' || brandOf(p)) : m.attended === 'no' && reasonOk(p)); };
   const changed = (p) => !editing?.[p.id] || marks[p.id]?.attended !== 'yes' || brandOf(p) !== editing[p.id].brand;
   const ready = open.filter((p) => validOf(p) && changed(p));
   const marked = open.filter((p) => marks[p.id]?.attended);
   // Everyone not marked yet becomes Attended; who was marked Did Not Attend stays so.
   const allMarked = markable.length > 0 && markable.every((p) => marks[p.id]?.attended);
-  const toggleAll = () => setMarks((m) => ({ ...m, ...Object.fromEntries(markable.map((p) => [p.id, { ...(m[p.id] ?? {}), attended: allMarked ? undefined : m[p.id]?.attended ?? 'yes' }])) }));
+  const toggleAll = () => setMarks((m) => ({ ...m, ...Object.fromEntries(markable.map((p) => [p.id, { ...(m[p.id] ?? {}), ...(allMarked ? { attended: undefined, brand: undefined } : { attended: m[p.id]?.attended ?? 'yes' }) }])) }));
   const startEdit = () => {
     const sent = Object.fromEntries(editable.map((p) => [p.id, { attended: 'yes', brand: p.preferred_brand_id ? String(p.preferred_brand_id) : '' }]));
     setMarks((m) => ({ ...m, ...sent })); setEditing(sent); setError('');
@@ -237,7 +240,7 @@ export default function SessionPanel({ session, role, focusApplicant, freshIds, 
         <section aria-label="Applicants" className="grid grid-cols-[minmax(0,1fr)] gap-[4px]">
           <div className="flex justify-between items-center min-h-[30px]">
             <span className="text-[12px] font-medium text-muted">Applicants</span>
-            {markable.length > 1 && !editing && <TextButton className="mr-[-8px]" disabled={busy} onClick={toggleAll}>{allMarked ? 'Clear' : 'Mark all attended'}</TextButton>}
+            {markable.length > 1 && !editing && <TextButton tone={allMarked ? 'red' : 'accent'} className="mr-[-6px]" disabled={busy} onClick={toggleAll}>{allMarked ? 'Clear' : 'All attended'}</TextButton>}
           </div>
           <ul className="list-none m-0 p-0 min-w-0 rounded-[8px] border border-line bg-surface-subtle divide-y divide-line-strong">
             {people.map((p) => {
@@ -280,8 +283,8 @@ export default function SessionPanel({ session, role, focusApplicant, freshIds, 
                             ? <TextButton tone="red" on={no} disabled={busy} aria-pressed={no} onClick={() => set(p.id, { attended: no ? undefined : 'no' })}>Did not attend</TextButton>
                             : canCancelOne(p) && !(editing && editing[p.id]) && <TextButton tone="red" disabled={busy} aria-label={`Cancel the schedule of ${p.full_name}`} title="Cancel schedule" onClick={() => ask('cancel', p)}>Cancel</TextButton>}
                           {/* Attended. Click again to take it back. Past the deadline only Did not attend is left. */}
-                          {!overdue && <Button variant="primary" className={`${ROW_BUTTON} ${yes ? 'outline-2! outline-[#8fb4ff]! outline-solid! outline-offset-1!' : ''}`} disabled={busy} aria-pressed={yes} title={yes ? 'Marked as attended. Click again to undo' : 'Mark as attended'}
-                            onClick={() => set(p.id, { attended: yes ? undefined : 'yes' })}>Complete</Button>}
+                          {!overdue && <Button className={`${ROW_BUTTON} ${yes ? MARKED : MARK}`} disabled={busy} aria-pressed={yes} title={yes ? 'Marked as attended. Click again to undo' : 'Mark as attended'}
+                            onClick={() => set(p.id, yes ? { attended: undefined, brand: undefined } : { attended: 'yes' })}>Complete</Button>}
                       </span>
                     ) : verifying ? (returning?.id === p.id ? null : (
                       <span className="flex-none flex items-center gap-[8px]">
@@ -358,7 +361,7 @@ export default function SessionPanel({ session, role, focusApplicant, freshIds, 
           <span className="min-w-0 text-[12.5px] text-muted">{status}</span>
           <span className="flex-none flex gap-[8px]">
             {editing && <Button className={FOOT} disabled={busy} onClick={stopEdit}>Cancel</Button>}
-            {canLog ? <Button variant={ready.length ? 'primary' : 'outline'} className={FOOT} busy={busy} disabled={!ready.length} onClick={askComplete}>{editing ? 'Save changes' : 'Complete session'}</Button>
+            {canLog ? <Button variant="primary" className={FOOT} busy={busy} disabled={!ready.length} onClick={askComplete}>{editing ? 'Save changes' : 'Complete session'}</Button>
               : toVerify.length ? <Button variant="approve" className={FOOT} busy={busy} onClick={() => askVerify(toVerify)}>{toVerify.length > 1 ? `Verify all (${toVerify.length})` : 'Verify'}</Button>
                 : editable.length ? <Button className={FOOT} onClick={startEdit}>Edit</Button> : null}
           </span>
