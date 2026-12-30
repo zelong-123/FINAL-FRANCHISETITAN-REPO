@@ -86,7 +86,8 @@ function listFilter(c: Context<AppEnv>): Filter {
   if (q.to) f.add('s.starts_at <= ?', SAME_DAY_END(q.to));
   const name = roleName(c);
   if (name === 'franchisee') f.add('exists (select 1 from applicants a where a.id = s.applicant_id and a.user_id = ?)', c.get('user').id);
-  if (name === 'sales') f.add('not exists (select 1 from applicants a where a.id = s.applicant_id and a.archived_at is not null)');
+  // Only Admin sees every schedule: Sales has their own applicants.
+  if (name === 'sales') f.add('exists (select 1 from applicants a where a.id = s.applicant_id and a.archived_at is null and a.assigned_sales_user_id = ?)', c.get('user').id);
   return f;
 }
 
@@ -218,7 +219,7 @@ activityRoutes.post('/activities', staff, async (c) => {
   const agreed = agreedVia(v.agreed_via);
   const window = rules.resolveWindow(parseLocal(v.starts_at), v.duration_minutes ?? null, v.ends_at ?? null, v.activity_type);
   const sessionKey = await resolveSessionKey(db, v, window.starts_at, applicant.preferred_brand_id);
-  await rules.assertCapacity(db, v.activity_type, window.starts_at, applicant.preferred_brand_id, null, sessionKey);
+  await rules.assertCapacity(db, v.activity_type, window.starts_at, applicant.preferred_brand_id, null, sessionKey, v.assigned_to_user_id ?? applicant.assigned_sales_user_id ?? null);
   await rules.assertNoConflict(db, applicantId, window.starts_at, window.ends_at);
   await rules.assertNoDuplicate(db, applicantId, v.title, window.starts_at);
 
@@ -322,7 +323,7 @@ async function adjust(c: Context<AppEnv>) {
   const window = rules.resolveWindow(parseLocal(v.starts_at ?? activity.starts_at), 'duration_minutes' in v ? (v.duration_minutes || null) : null, v.ends_at ?? activity.ends_at, nextType, new Date(activity.starts_at));
   const assigned = 'assigned_to_user_id' in v ? (v.assigned_to_user_id ? Number(v.assigned_to_user_id) : null) : activity.assigned_to_user_id;
   await rules.assertNoConflict(db, activity.applicant_id, window.starts_at, window.ends_at, activity.id);
-  await rules.assertCapacity(db, nextType, window.starts_at, applicant?.preferred_brand_id ?? null, activity.id, String(activity.session_key ?? ''));
+  await rules.assertCapacity(db, nextType, window.starts_at, applicant?.preferred_brand_id ?? null, activity.id, String(activity.session_key ?? ''), assigned ?? null);
   await rules.assertNoDuplicate(db, activity.applicant_id, v.title ?? activity.title, window.starts_at, activity.id);
 
   // Another time set by Sales needs Admin: the approved schedule stays official until then.

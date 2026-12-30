@@ -5,7 +5,7 @@
 import type { Db, Row } from '../../lib/db.ts';
 import { fail } from '../../lib/http.ts';
 import { logEvent } from '../applicantStage.ts';
-import { assertActivityAllowed, saveActivity } from './activities.ts';
+import { assertActivityAllowed, saveActivity, twinSession } from './activities.ts';
 import { isAdmin } from './conflict.ts';
 import { acquireDayLocks, iso8601, longDateTime, MINUTE } from './rules.ts';
 import { moveSeat } from './sessions.ts';
@@ -52,8 +52,9 @@ export async function proposeChange(tx: Db, activity: Row, window: Row, actor: R
   await dropChange(tx, activity.id);
   await acquireDayLocks(tx, [window.starts_at, activity.starts_at]);
   if (new Date(window.starts_at).getTime() === new Date(activity.starts_at).getTime() && new Date(window.ends_at).getTime() === new Date(activity.ends_at).getTime()) fail('starts_at', 'Choose another date or time: this is the current schedule.');
-  await assertActivityAllowed(tx, { ...activity, ...window }, actor);
-  return askChange(tx, activity, { start: window.starts_at, end: window.ends_at }, { source: 'sales', actor, agreed_via: agreed });
+  const twin = await twinSession(tx, { ...activity, ...window }, Number(activity.id));
+  await assertActivityAllowed(tx, { ...activity, ...window, ...(twin ? { session_key: `session-${twin.id}` } : {}) }, actor);
+  return askChange(tx, activity, { start: window.starts_at, end: window.ends_at, session_id: twin?.id ?? null }, { source: 'sales', actor, agreed_via: agreed });
 }
 
 /** Admin decides on a new time. Returns the change; the caller tells the people concerned. */

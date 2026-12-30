@@ -141,24 +141,26 @@ export async function acquireDayLocks(tx: Db, moments: unknown[]) {
   }
 }
 
-async function sessionRows(db: Db, type: string, startsAt: Date, brandId: number | null, ignoreId: number | null, sessionKey: string) {
+async function sessionRows(db: Db, type: string, startsAt: Date, brandId: number | null, ignoreId: number | null, sessionKey: string, handlerId: number | null = null) {
   return db.query<{ n: number }>(
     `select count(*)::int as n from activity_schedules s
      where s.activity_type = $1 and s.starts_at = $2 and s.session_key = $3 and s.status <> 'cancelled' and s.approval_status <> 'rejected'
-       and ($4::bigint is null or s.id <> $4::bigint) and $5::bigint is not distinct from $5::bigint`,
-    [type, startsAt, sessionKey, ignoreId, brandId],
+       and ($4::bigint is null or s.id <> $4::bigint) and $5::bigint is not distinct from $5::bigint
+       and ($6::bigint is null or s.assigned_to_user_id is null or s.assigned_to_user_id = $6::bigint)`,
+    [type, startsAt, sessionKey, ignoreId, brandId, handlerId],
   );
 }
 
-export async function sessionOccupancy(db: Db, type: string, startsAt: Date, brandId: number | null = null, ignoreId: number | null = null, sessionKey = '') {
+export async function sessionOccupancy(db: Db, type: string, startsAt: Date, brandId: number | null = null, ignoreId: number | null = null, sessionKey = '', handlerId: number | null = null) {
   const capacity = sessionCapacity(type);
-  const [{ n }] = await sessionRows(db, type, startsAt, brandId, ignoreId, sessionKey);
+  const [{ n }] = await sessionRows(db, type, startsAt, brandId, ignoreId, sessionKey, handlerId);
   return { activity_type: type, starts_at: iso8601(startsAt), brand_id: brandId, session_id: sessionKey, attending: n, capacity, full: capacity > 0 && n >= capacity };
 }
 
-export async function assertCapacity(db: Db, type: string, startsAt: Date, brandId: number | null = null, ignoreId: number | null = null, sessionKey = '') {
+/** `handlerId`: count the seats of this Sales user's session only. */
+export async function assertCapacity(db: Db, type: string, startsAt: Date, brandId: number | null = null, ignoreId: number | null = null, sessionKey = '', handlerId: number | null = null) {
   if (sessionCapacity(type) <= 0) return;
-  const o = await sessionOccupancy(db, type, startsAt, brandId, ignoreId, sessionKey);
+  const o = await sessionOccupancy(db, type, startsAt, brandId, ignoreId, sessionKey, handlerId);
   if (!o.full) return;
   fail('starts_at', `Session full: ${activityLabel(type)} on ${longDateTime(startsAt)} already has ${o.capacity}/${o.capacity} applicants.`);
 }

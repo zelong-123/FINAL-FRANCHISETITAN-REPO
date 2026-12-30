@@ -463,13 +463,16 @@ export default function MasterSchedule({ embedded = false, refreshKey = 0, sessi
               </select>
             </Clearable>
           )}
-          <Clearable on={filters.handler_id} onClear={() => setFilters({ ...filters, handler_id: '' })} what="handler">
-            <select className={TOOL_SELECT} value={filters.handler_id} onChange={(event) => setFilters({ ...filters, handler_id: event.target.value })} aria-label="Filter by handler">
-              <option value="">All handlers</option>
-              {/* Filter only: admins are not listed here (the session form still uses every handler). */}
-              {handlers.filter((user) => user.role !== 'admin').map((user) => <option key={user.id} value={user.id}>{user.full_name}</option>)}
-            </select>
-          </Clearable>
+          {/* Sales only has their own sessions here. */}
+          {isAdmin && (
+            <Clearable on={filters.handler_id} onClear={() => setFilters({ ...filters, handler_id: '' })} what="handler">
+              <select className={TOOL_SELECT} value={filters.handler_id} onChange={(event) => setFilters({ ...filters, handler_id: event.target.value })} aria-label="Filter by handler">
+                <option value="">All handlers</option>
+                {/* Filter only: admins are not listed here (the session form still uses every handler). */}
+                {handlers.filter((user) => user.role !== 'admin').map((user) => <option key={user.id} value={user.id}>{user.full_name}</option>)}
+              </select>
+            </Clearable>
+          )}
           <div className="relative" ref={pinnedRef}>
             <button
               type="button"

@@ -55,8 +55,9 @@ async function targetSession(db: Db, key: string, fields: Row, applicantId: numb
     && String(previous.legacy_session_key ?? '') === key && !['merged', 'rescheduled'].includes(previous.status)) return previous;
   const [match] = await db.query(
     `select * from schedule_sessions where activity_type = $1 and start_at = $2 and legacy_session_key = $3 and brand_id is not distinct from $4::bigint
+     and ($5::bigint is null or handler_id is null or handler_id = $5::bigint)
      and status not in ('merged', 'rescheduled') order by id limit 1`,
-    [fields.activity_type, fields.start_at, key, fields.brand_id],
+    [fields.activity_type, fields.start_at, key, fields.brand_id, fields.handler_id ?? null], // another Sales user at the same time has their own session
   );
   if (match && match.id !== previous?.id) {
     const seated = await db.query(`select 1 from schedule_session_participants where session_id = $1 and applicant_id = $2 limit 1`, [match.id, applicantId]);
@@ -135,7 +136,15 @@ export async function syncActivity(db: Db, activity: Row, actorId: number | null
   else await insertRow(db, 'schedule_session_participants', { activity_schedule_id: activity.id, ...seat });
 
   await recomputeStatus(db, session!.id, actorId);
-  if (previous && previous.id !== session!.id) await recomputeStatus(db, previous.id, actorId);
+  if (previous && previous.id !== session!.id) {
+    await recomputeStatus(db, previous.id, actorId);
+    // Its last applicant took a seat elsewhere: no empty session is left on the calendar.
+    const [{ n }] = await db.query(`select count(*)::int as n from schedule_session_participants where session_id = $1`, [previous.id]);
+    if (!n && ['pending', 'confirmed'].includes(previous.status)) {
+      await updateRow(db, 'schedule_sessions', previous.id, { status: 'merged', merged_into_session_id: session!.id, merge_suggested: false });
+      await logHistory(db, previous.id, 'merged', { status: previous.status }, { status: 'merged', merged_into_session_id: session!.id }, actorId, 'The applicant joined the session at that time.');
+    }
+  }
 }
 
 /** Admin's Attended marks were saved: re-read them into the participant rows. */
