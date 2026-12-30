@@ -19,6 +19,7 @@ import useRemote from '../../lib/useRemote';
 import SchedulePicker from './SchedulePicker';
 import { SkeletonShape } from '../SkeletonView';
 import { SUPPLY_REQUEST } from '../../lib/skeletonSamples';
+import { lockScroll } from '../../lib/scrollLock';
 
 const NOTE_LIMIT = 255;
 const NOTE_WARN_AT = 220;
@@ -172,9 +173,8 @@ export default function MarkDeliveredModal({ requestId, onClose, onDelivered }) 
 
   // Scroll lock, focus trap, Escape and focus return.
   useEffect(() => {
-    const previousOverflow = document.body.style.overflow;
+    const release = lockScroll();
     const previousFocus = document.activeElement;
-    document.body.style.overflow = 'hidden';
 
     const focusables = () => Array.from(panelRef.current?.querySelectorAll(
       'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
@@ -210,7 +210,7 @@ export default function MarkDeliveredModal({ requestId, onClose, onDelivered }) 
     return () => {
       window.clearTimeout(focusTimer);
       window.removeEventListener('keydown', onKeyDown);
-      document.body.style.overflow = previousOverflow;
+      release();
       previousFocus?.focus?.();
     };
   }, []);

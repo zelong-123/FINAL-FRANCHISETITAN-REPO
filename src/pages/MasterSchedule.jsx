@@ -1,5 +1,5 @@
 import React, { Fragment, useEffect, useMemo, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import FullCalendar from '@fullcalendar/react';
 import dayGridPlugin from '@fullcalendar/daygrid';
 import timeGridPlugin from '@fullcalendar/timegrid';
@@ -18,6 +18,7 @@ import { SkeletonShape } from '../components/SkeletonView';
 import DropDialog from '../components/schedule/DropDialog';
 import { ACTIVITY_TYPES, SESSION_STATUSES, STATUS_COLORS, activityLabel, formatSessionRange, sessionDidNotAttend, sessionPhase, statusLabel } from '../lib/scheduleSessions';
 import Clearable from '../components/Clearable';
+import { lockScroll } from '../lib/scrollLock';
 
 /*
  * Master Schedule — every Orientation/Tasting and Training session on
@@ -40,6 +41,7 @@ const NAV_BUTTON = 'inline-flex items-center justify-center min-w-[32px] border-
 
 export default function MasterSchedule({ embedded = false, refreshKey = 0, sessionRequest = 0, actions = null }) {
   const { role } = useAuth();
+  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const permissions = useMemo(() => ({
     schedule: can(role, 'schedule_sessions.schedule'),
@@ -108,7 +110,9 @@ export default function MasterSchedule({ embedded = false, refreshKey = 0, sessi
     return response.data || [];
   }, [range, filters]);
   const sessions = useMemo(() => (Array.isArray(feed.data) ? feed.data : []), [feed.data]);
-  const loadSessions = feed.reload;
+  // After a change made here: the calendar and the counts beside it.
+  const [changes, setChanges] = useState(0);
+  const loadSessions = () => { setChanges((n) => n + 1); return feed.reload(); };
   // A save made in the Schedule activity modal (Activities page) bumps refreshKey.
   const reloadRef = useRef(loadSessions);
   reloadRef.current = loadSessions;
@@ -124,7 +128,7 @@ export default function MasterSchedule({ embedded = false, refreshKey = 0, sessi
 
   // Day is the default. The mode lives in the URL (?mode=day|week|month) so refresh and links keep it.
   const mode = ['day', 'week', 'month'].includes(searchParams.get('mode')) ? searchParams.get('mode') : 'day';
-  const setMode = (next) => { setMaxWanted(false); setWeekSlide('ms-cal-grid-next'); if (next !== 'month') setMiniMonth(monthOf(dayDate)); setSearchParams((params) => { params.set('mode', next); return params; }); };
+  const setMode = (next) => { setMaxWanted(false); if (next === 'month') setOnlyStatus(''); setWeekSlide('ms-cal-grid-next'); if (next !== 'month') setMiniMonth(monthOf(dayDate)); setSearchParams((params) => { params.set('mode', next); return params; }); };
   const weekStart = mondayOf(dayDate);
   // Month view, maximized: the calendar covers the header and the tools, every week fits without scrolling.
   const [maxWanted, setMaxWanted] = useState(false);
@@ -136,10 +140,9 @@ export default function MasterSchedule({ embedded = false, refreshKey = 0, sessi
     if (!maxed) return undefined;
     const room = (on) => window.dispatchEvent(new CustomEvent('herald:make-room', { detail: on }));
     room(true);
-    const before = document.documentElement.style.overflow;
-    document.documentElement.style.overflow = 'hidden';
+    const release = lockScroll(document.documentElement);
     document.documentElement.style.scrollbarGutter = 'auto';
-    return () => { room(false); document.documentElement.style.overflow = before; document.documentElement.style.scrollbarGutter = ''; };
+    return () => { room(false); release(); document.documentElement.style.scrollbarGutter = ''; };
   }, [maxed]);
   // The columns follow the width of the chart, also while the navigation opens or closes.
   useEffect(() => {
@@ -171,7 +174,7 @@ export default function MasterSchedule({ embedded = false, refreshKey = 0, sessi
   // range (the day, or the shown week days) with every filter. The summary endpoint answers; if it
   // is missing or fails, the counts come from the loaded list cut to the same range.
   const summaryRange = useMemo(() => (range ? panelRange(mode, chartDate, weekStart, range) : null), [mode, chartDate, weekStart, range]);
-  const [summaryData, setSummaryData] = useState({ status: null, activity: null });
+  const [summaryData, setSummaryData] = useState({ status: null, activity: null, fresh: 0 });
   useEffect(() => {
     if (!summaryRange) return undefined;
     let cancelled = false;
@@ -185,13 +188,13 @@ export default function MasterSchedule({ embedded = false, refreshKey = 0, sessi
           handler_id: filters.handler_id,
           'status[]': filters.status,
             });
-        if (!cancelled) setSummaryData({ status: response.data?.status_counts ?? null, activity: response.data?.activity_counts ?? null });
+        if (!cancelled) setSummaryData({ status: response.data?.status_counts ?? null, activity: response.data?.activity_counts ?? null, fresh: response.data?.new_count ?? 0 });
       } catch {
-        if (!cancelled) setSummaryData({ status: null, activity: null });
+        if (!cancelled) setSummaryData({ status: null, activity: null, fresh: 0 });
       }
     })();
     return () => { cancelled = true; };
-  }, [summaryRange, filters.activity_type, filters.brand_id, filters.handler_id, filters.status, refreshKey]);
+  }, [summaryRange, filters.activity_type, filters.brand_id, filters.handler_id, filters.status, refreshKey, changes]);
   const rangeSessions = useMemo(() => sessionsInRange(sessions, summaryRange), [sessions, summaryRange]);
   const outsideHours = useMemo(() => rangeSessions.filter(isOutsideHours), [rangeSessions]);
   // Same fallback rule for both panels (see panelCounts): summary when it answered, else the loaded list.
@@ -217,7 +220,7 @@ export default function MasterSchedule({ embedded = false, refreshKey = 0, sessi
   const resetFilters = () => setFilters({ activity_type: '', brand_id: '', handler_id: '', status: '' });
 
   // "Show Pinned Activity" checkboxes: a session shows on the chart only when its group is checked.
-  // The Status "Completed" legend toggles the Completed checkbox, so both stay in sync.
+  // A status picked in the Status box shows only its sessions, whatever is pinned.
   const PINNED_GROUPS = { completed: ['completed'], scheduled: ['pending', 'confirmed'], cancelled: ['cancelled', 'rescheduled'] };
   // Default feed shows only the live schedules; Completed and Cancelled stay hidden until ticked.
   const [pinnedShown, setPinnedShown] = useState({ completed: false, scheduled: true, cancelled: false });
@@ -248,10 +251,12 @@ export default function MasterSchedule({ embedded = false, refreshKey = 0, sessi
       document.removeEventListener('keydown', onKey);
     };
   }, [pinnedOpen]);
-  const togglePinned = (key) => setPinnedShown((current) => ({ ...current, [key]: !current[key] }));
-  const chartSessions = useMemo(() => sessions.filter((session) => (
-    Object.keys(PINNED_GROUPS).some((key) => pinnedShown[key] && PINNED_GROUPS[key].includes(session.status))
-  )), [sessions, pinnedShown]);
+  const [onlyStatus, setOnlyStatus] = useState('');
+  const togglePinned = (key) => { setOnlyStatus(''); setPinnedShown((current) => ({ ...current, [key]: !current[key] })); };
+  const chartSessions = useMemo(() => sessions.filter((session) => (onlyStatus ? session.status === onlyStatus
+    : Object.keys(PINNED_GROUPS).some((key) => pinnedShown[key] && PINNED_GROUPS[key].includes(session.status))
+  )), [sessions, pinnedShown, onlyStatus]);
+  const statusBox = { only: onlyStatus, onOnly: setOnlyStatus, newCount: summaryData.fresh, onNew: () => navigate('/activities', { state: { newOnly: true } }) };
 
   // The first load: grey cards where sessions usually are, until the real ones arrive.
   const waiting = feed.loading && !feed.data;
@@ -642,7 +647,7 @@ export default function MasterSchedule({ embedded = false, refreshKey = 0, sessi
               activeWeekEnd={addDays(weekStart, 4)}
               onPickDate={(date) => { pickDay(date); setMiniMonth(monthOf(date)); }}
             />
-            <SkeletonShape when={waiting} label="Loading the counts"><WeekSidePanels activityCounts={activityCounts} statusCounts={statusCounts} showCompleted={pinnedShown.completed} onToggleCompleted={() => togglePinned('completed')} /></SkeletonShape>
+            <SkeletonShape when={waiting} label="Loading the counts"><WeekSidePanels activityCounts={activityCounts} counts={statusCounts} {...statusBox} /></SkeletonShape>
           </> : (
           <>
             <MiniCalendar
@@ -653,7 +658,7 @@ export default function MasterSchedule({ embedded = false, refreshKey = 0, sessi
               onMonth={setMiniMonth}
               onPickDate={(date) => { pickDay(date); setMiniMonth(monthOf(date)); }}
             />
-            <SkeletonShape when={waiting} label="Loading the counts"><StatusPanel counts={statusCounts} showCompleted={pinnedShown.completed} onToggleCompleted={() => togglePinned('completed')} /></SkeletonShape>
+            <SkeletonShape when={waiting} label="Loading the counts"><StatusPanel counts={statusCounts} {...statusBox} /></SkeletonShape>
           </>
           )}
         </aside>}

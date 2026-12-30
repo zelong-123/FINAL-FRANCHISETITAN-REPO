@@ -40,6 +40,7 @@ import { loiHalves, qualificationFill } from '../lib/stepperProgress';
 import { brandColor } from '../lib/brandColors';
 import SectionTabs from '../components/redesign/SectionTabs';
 import Clearable, { ClearButton } from '../components/Clearable';
+import { lockScroll } from '../lib/scrollLock';
 
 const statuses = [
   'converted', 'qualified', 'scheduled', 'loi_submitted',
@@ -162,16 +163,15 @@ const fmtDateTime = (value) => {
  * CSS rules still match, exactly like the portal used on the Inquiries page.
  */
 let scrollLocks = 0;
-let savedOverflow = '';
+let releaseScroll = null;
 let savedPaddingRight = '';
 let dialogCounter = 0;
 
 function lockBodyScroll() {
   if (scrollLocks === 0) {
     const scrollbar = window.innerWidth - document.documentElement.clientWidth;
-    savedOverflow = document.body.style.overflow;
     savedPaddingRight = document.body.style.paddingRight;
-    document.body.style.overflow = 'hidden';
+    releaseScroll = lockScroll();
     if (scrollbar > 0) document.body.style.paddingRight = `${scrollbar}px`;
   }
   scrollLocks += 1;
@@ -180,7 +180,7 @@ function lockBodyScroll() {
 function unlockBodyScroll() {
   scrollLocks = Math.max(0, scrollLocks - 1);
   if (scrollLocks === 0) {
-    document.body.style.overflow = savedOverflow;
+    releaseScroll?.();
     document.body.style.paddingRight = savedPaddingRight;
   }
 }

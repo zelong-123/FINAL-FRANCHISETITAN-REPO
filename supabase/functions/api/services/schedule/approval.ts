@@ -11,6 +11,7 @@ import { acquireDayLocks, iso8601, longDateTime, MINUTE } from './rules.ts';
 import { moveSeat } from './sessions.ts';
 import { recomputeStatus, syncActivity, updateActivity } from './sync.ts';
 import { notifyRoles } from '../notifications.ts';
+import { tellChange } from './news.ts';
 import { notifyAssignedSales } from '../accountability.ts';
 import { activityLabel } from '../pipeline.ts';
 
@@ -40,6 +41,7 @@ export async function askChange(tx: Db, activity: Row, next: { start: Date; end:
     [activity.id, by.notice_id ?? null, by.source, next.start, next.end, next.session_id ?? null, by.agreed_via ?? null, by.message ?? null, next.start, by.actor.id],
   );
   await tx.query(`update activity_schedules set news_kind = 'change', news_at = now(), news_by_user_id = $2 where id = $1`, [activity.id, by.actor.id]);
+  if (by.source === 'sales') await tellChange(tx, null, activity, 'change', Number(by.actor.id), next.start);
   return row;
 }
 
@@ -69,7 +71,7 @@ export async function decideChange(tx: Db, activity: Row, actor: Row, approve: b
       await saveActivity(tx, activity, {
         starts_at: new Date(change!.start_at), ends_at: new Date(change!.end_at), duration_minutes: Math.round((new Date(change!.end_at).getTime() - new Date(change!.start_at).getTime()) / MINUTE),
         proposed_changes: null, approval_status: 'immediate', approved_by_user_id: actor.id, approved_at: new Date(), ...(change!.agreed_via ? { agreed_via: change!.agreed_via } : {}),
-      }, actor);
+      }, actor, { quiet: true });
     }
     await tx.query(`update activity_schedules set approved_by_user_id = $2, approved_at = now(), news_kind = 'approved', news_at = now(), news_by_user_id = $2 where id = $1`, [activity.id, actor.id]);
   } else await tx.query(`update activity_schedules set news_kind = 'kept', news_at = now(), news_by_user_id = $2 where id = $1`, [activity.id, actor.id]);

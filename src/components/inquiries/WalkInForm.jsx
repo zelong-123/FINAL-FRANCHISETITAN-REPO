@@ -7,6 +7,7 @@ import { FaChevronDown, FaCircleInfo, FaEnvelope, FaMobileScreen, FaNoteSticky, 
 import { api, firstValidationMessage } from '../../lib/api';
 import { publicBarangays, publicLocations } from '../../lib/publicApi';
 import { PsgcAddress } from '../redesign/ui';
+import { lockScroll } from '../../lib/scrollLock';
 
 const EMPTY = { first_name: '', last_name: '', phone: '', email: '', source: 'walk_in', preferred_brand_id: '', remarks: '' };
 const TYPES = [['walk_in', 'Walk-in', FaPersonWalking], ['call', 'Call', FaPhone]];
@@ -38,10 +39,9 @@ export default function WalkInForm({ onClose, onSaved }) {
   useEffect(() => { api.get('/public/form-config').then((r) => setBrands(r.data.brands)).catch(() => setError('The brands could not be loaded. Close this window and try again.')); }, []);
   useEffect(() => {
     const before = document.activeElement;
-    const overflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    const release = lockScroll();
     card.current?.querySelector('input')?.focus();
-    return () => { document.body.style.overflow = overflow; before?.focus?.(); };
+    return () => { release(); before?.focus?.(); };
   }, []);
   const onKeyDown = (e) => {
     if (e.key === 'Escape') { e.stopPropagation(); if (!busy) onClose(); return; }

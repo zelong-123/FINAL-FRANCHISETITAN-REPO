@@ -14,6 +14,7 @@ import { Field, Notice } from '../../ApiUi';
 import { useAuth } from '../../../context/AuthContext';
 import { initialsOf } from '../../../lib/initials';
 import { roleTheme } from '../../../lib/roleTheme';
+import { lockScroll } from '../../../lib/scrollLock';
 
 /**
  * Header avatar dialog: one clean card (no title bar, no footer).
@@ -52,15 +53,14 @@ export default function ProfileModal({ onClose }) {
 
   // Overlay behaviour: lock the page, close on Escape, restore focus afterwards.
   useEffect(() => {
-    const previousOverflow = document.body.style.overflow;
+    const release = lockScroll();
     const previousFocus = document.activeElement;
-    document.body.style.overflow = 'hidden';
     const onKeyDown = (event) => {
       if (event.key === 'Escape') onCloseRef.current();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => {
-      document.body.style.overflow = previousOverflow;
+      release();
       window.removeEventListener('keydown', onKeyDown);
       previousFocus?.focus?.();
     };

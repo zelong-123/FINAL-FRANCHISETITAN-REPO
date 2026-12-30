@@ -9,6 +9,7 @@ import {
 } from 'react-icons/fa6';
 import AppIconImg from '../assets/icon.png.png';
 import EmptyArt from './EmptyArt';
+import { lockScroll } from '../lib/scrollLock';
 
 const noticeIcons = {
   error: FaTriangleExclamation,
@@ -123,9 +124,8 @@ export function Modal({ title, onClose, children, footer, size = 'normal', sched
   });
 
   useEffect(() => {
-    const previousOverflow = document.body.style.overflow;
+    const release = lockScroll();
     const previousFocus = document.activeElement;
-    document.body.style.overflow = 'hidden';
 
     const handleKeyDown = (event) => {
       if (event.key === 'Escape') onCloseRef.current();
@@ -150,7 +150,7 @@ export function Modal({ title, onClose, children, footer, size = 'normal', sched
     firstFocusable?.focus();
 
     return () => {
-      document.body.style.overflow = previousOverflow;
+      release();
       window.removeEventListener('keydown', handleKeyDown);
       previousFocus?.focus?.();
     };

@@ -274,11 +274,13 @@ test('blue dot: a schedule set by Sales is new for Admin until opened; a change 
   const id = booked.json.data.id;
   const news = async (token: string) => (await call('GET', '/pipeline/sessions', { token })).json.data.rows.find((r: any) => r.id === id).news;
   const seen = (token: string) => call('POST', '/pipeline/sessions/seen', { token, body: { ids: [id] } });
-  assert.deepEqual([await news(admin), await news(sales)], ['new', null], 'not new for the one who set it');
+  assert.deepEqual([await news(admin), await news(sales)], ['new', 'new'], 'also for the one who set it');
+  await seen(sales);
+  assert.equal(await news(sales), null);
   assert.equal((await seen(admin)).status, 200);
   assert.equal(await news(admin), null, 'opening it is enough');
   assert.equal((await call('PUT', `/activities/${id}`, { token: admin, body: { starts_at: `${day(29)}T13:00`, duration_minutes: 120 } })).status, 200);
-  assert.deepEqual([await news(admin), await news(sales)], [null, 'moved']);
+  assert.deepEqual([await news(admin), await news(sales)], ['moved', 'moved']);
   await seen(sales);
   assert.equal(await news(sales), null);
 });
@@ -397,4 +399,50 @@ test('formal documents: new templates without the sample line; signed copies car
   await call('POST', `/pipeline/applicants/${a.id}/countersign`, { token: admin, body: { signature } });
   const after = (await pub('GET', `/public/links/${token}/document/agreement`, undefined, s)).json.data;
   assert.deepEqual([after.signed, Boolean(after.countersign?.signature_png), after.body_sha256.length], [true, true, 64]);
+});
+
+test('schedule news: joining, merging and moving name the applicant to Admin, Sales and the one who did it', async () => {
+  const [one, two] = [await person('orientation'), await person('orientation')];
+  const ids = [];
+  for (const [a, d] of [[one, 40], [two, 41]] as const) {
+    const r = await book(a.id, day(d), '09:00', admin, false);
+    assert.equal(r.status, 201, JSON.stringify(r.json));
+    ids.push(Number(r.json.data.id));
+  }
+  const bell = async (type: string, applicant: number) => q(`select n.id, n.message, n.read_at, n.data, r.name as role from system_notifications n join users u on u.id = n.user_id join roles r on r.id = u.role_id where n.type = $1 and (n.data->>'applicant_id')::bigint = $2 order by r.name, n.id`, [type, applicant]);
+  const row = async (token: string, id: number) => (await call('GET', '/pipeline/sessions', { token })).json.data.rows.find((r: any) => r.id === id);
+  const count = async (token: string) => (await call('GET', `/schedule-sessions/summary?from=${day(1)}&to=${day(2)}`, { token })).json.data.new_count;
+  const set = await bell('schedule_new', two.id);
+  assert.deepEqual([...new Set(set.map((x) => x.role))], ['admin', 'sales'], 'the Admin who set it too');
+  assert.match(set[0].message, /^Person No\d+ \(APL-CS-\d+\) is scheduled for /);
+
+  const seat = async (id: number) => Number((await q(`select session_id from schedule_session_participants where activity_schedule_id = $1`, [id]))[0].session_id);
+  const merged = await call('POST', `/schedule-sessions/${await seat(ids[1])}/merge`, { token: admin, body: { target_session_id: await seat(ids[0]) } });
+  assert.equal(merged.status, 200, JSON.stringify(merged.json));
+  assert.deepEqual([...new Set((await bell('schedule_merged', two.id)).map((x) => x.role))], ['admin', 'sales']);
+  assert.equal((await bell('schedule_merged', one.id)).length, 0, 'only the one who moved');
+  assert.equal((await bell('schedule_moved', two.id)).length, 0, 'one notification for one change');
+  for (const token of [admin, sales]) {
+    const r = await row(token, ids[1]);
+    assert.deepEqual([r.news, r.recent], ['merged', 'merged']);
+  }
+
+  await call('POST', '/pipeline/sessions/seen', { token: admin, body: { ids: [ids[1]] } });
+  assert.deepEqual([(await row(admin, ids[1])).news, (await row(admin, ids[1])).recent], [null, 'merged'], 'opened, and still new for two days');
+  const after = await bell('schedule_merged', two.id);
+  assert.ok(after.some((x) => x.role === 'admin' && x.read_at) && after.every((x) => x.role === 'admin' || !x.read_at), 'read for the one who opened it only');
+
+  const before = await count(admin);
+  assert.ok(before >= 2);
+  await q(`update activity_schedules set news_at = now() - interval '49 hours' where id = $1`, [ids[1]]);
+  assert.equal(await count(admin), before - 1, 'two days later it is no longer new');
+  assert.equal((await row(admin, ids[1])).recent, null);
+
+  const three = await person('orientation');
+  const joined = await call('POST', `/schedule-sessions/${await seat(ids[0])}/participants`, { token: sales, body: { applicant_id: three.id } });
+  assert.ok([200, 201].includes(joined.status), JSON.stringify(joined.json));
+  assert.deepEqual((await bell('schedule_joined', three.id)).map((x) => x.role), ['sales'], 'Admin gets "Schedule to approve"');
+  assert.ok((await bell('schedule_pending_approval', three.id)).length >= 1);
+  await q(`update applicants set assigned_sales_user_id = null where id = $1`, [three.id]);
+  assert.equal(await count(sales), (await count(admin)) - 1 - (await q(`select count(*)::int as n from activity_schedules s join applicants a on a.id = s.applicant_id where a.id <> $1 and a.assigned_sales_user_id is distinct from $2 and s.news_kind in ('new','joined','moved','merged','approved','change') and s.news_at > now() - interval '2 days' and s.starts_at > now() and s.status in ('pending','confirmed') and s.approval_status <> 'rejected' and s.activity_type in ('orientation','training') and a.archived_at is null`, [three.id, salesUser.id]))[0].n, 'Sales counts their own applicants only');
 });

@@ -13,6 +13,7 @@ import { audit } from '../services/users.ts';
 import { notifyAssignedSales } from '../services/accountability.ts';
 import { assertAssignedSales } from '../services/accountability.ts';
 import { notifyRoles } from '../services/notifications.ts';
+import { OWN_NEWS, RECENT } from '../services/schedule/news.ts';
 import { newsOf as recordNewsOf, noteRecord } from '../services/recordNews.ts';
 import { APPLICANT_MODEL } from '../services/applicantModel.ts';
 import { followUpSettings } from '../services/followUp.ts';
@@ -502,8 +503,9 @@ async function sessionRows(c: Context<AppEnv>, completed: { from: string; to: st
           from schedule_changes k where k.activity_schedule_id = s.id and k.state = 'waiting' limit 1) as change,
        s.agreed_via, s.reject_reason, (select full_name from users u where u.id = s.scheduled_by_user_id) as set_by,
        (select k.decline_reason from schedule_changes k where k.activity_schedule_id = s.id and k.state = 'declined' and k.decided_at = s.news_at limit 1) as kept_reason,
-       case when s.news_at is not null and s.news_by_user_id is distinct from $1::bigint
+       case when s.news_at is not null and (s.news_by_user_id is distinct from $1::bigint or (s.news_kind in ${OWN_NEWS} and s.news_at > now() - interval '2 days'))
          and not exists (select 1 from activity_schedule_views v where v.activity_schedule_id = s.id and v.user_id = $1::bigint and v.seen_at >= s.news_at) then s.news_kind end as news,
+       case when ${RECENT} then s.news_kind end as recent, s.news_at as recent_at,
        s.completed_at, a.full_name, a.applicant_code, a.stage, a.preferred_brand_id,
        exists (select 1 from activity_schedules x where x.applicant_id = s.applicant_id and x.activity_type = s.activity_type and x.id > s.id and x.status <> 'cancelled' and x.approval_status <> 'rejected') as rebooked,
        (select name from brands b where b.id = coalesce(s.selected_brand_id, a.preferred_brand_id)) as brand,
@@ -563,6 +565,8 @@ redesignRoutes.post('/pipeline/sessions/seen', staff, async (c) => {
      select s.id, $1 from activity_schedules s join applicants a on a.id = s.applicant_id
      where s.id = any($2::bigint[]) and ($3::boolean or a.assigned_sales_user_id = $1)
      on conflict (activity_schedule_id, user_id) do update set seen_at = now()`, [c.get('user').id, `{${list.join(',')}}`, roleName(c) === 'admin']);
+  // The bell's notifications about the same schedule are read too.
+  await db.query(`update system_notifications set read_at = now() where user_id = $1 and read_at is null and type like 'schedule\\_%' and data ->> 'activity_id' = any($2::text[])`, [c.get('user').id, `{${list.join(',')}}`]);
   return ok(c, null);
 });
 

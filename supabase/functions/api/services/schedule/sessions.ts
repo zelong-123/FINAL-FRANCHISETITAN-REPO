@@ -8,7 +8,7 @@ import { notifyUser } from '../notifications.ts';
 import { activityDone, activityLabel } from '../pipeline.ts';
 import { defaultHandlerId, evaluate, heldSeats, isAdmin, isLive, mergeReasons, SESSION_RELATIONS } from './conflict.ts';
 import { acquireDayLocks, addMinutes, isToday, iso8601, longDateTime, MINUTE, ONE_DAY_AHEAD, parseLocal, sessionCapacity } from './rules.ts';
-import { mirror, recomputeStatus, updateActivity } from './sync.ts';
+import { mirror, type News, recomputeStatus, updateActivity } from './sync.ts';
 
 /** ScheduleRuleViolation: a validation-shaped refusal that also carries the evaluation. */
 export function violation(message: string, reasons: string[] = [], evaluation: Row | null = null, status = 422): never {
@@ -111,7 +111,7 @@ const ATTENDANCE_RESET = { sales_completed_by: null, sales_completed_at: null, a
  */
 export async function addApplicantToSession(
   tx: Db, session: Row, applicantId: number, actor: Row,
-  options: { activityId?: number | null; fields?: Row; event?: string | null; context?: Row; agreed_via?: string | null } = {},
+  options: { activityId?: number | null; fields?: Row; event?: string | null; context?: Row; agreed_via?: string | null; news?: News } = {},
 ): Promise<{ participant: Row; activity: Row; created: boolean }> {
   const [existing] = await tx.query(`select * from schedule_session_participants where session_id = $1 and applicant_id = $2`, [session.id, applicantId]);
   let linkId: number | null = options.activityId ?? null;
@@ -125,7 +125,7 @@ export async function addApplicantToSession(
     ? (await updateRow(tx, 'schedule_session_participants', existing.id, seatFields))!
     : await insertRow(tx, 'schedule_session_participants', { session_id: session.id, applicant_id: applicantId, ...seatFields });
   // Sales: this booking waits for Admin. Admin: it is official at once.
-  const activity = await mirror(tx, participant, session, actor.id, {}, { approval_status: isAdmin(actor) ? 'immediate' : 'pending_admin', agreed_via: options.agreed_via ?? null });
+  const activity = await mirror(tx, participant, session, actor.id, {}, { approval_status: isAdmin(actor) ? 'immediate' : 'pending_admin', agreed_via: options.agreed_via ?? null }, options.news);
   const created = linkId === null;
   // The invariant every caller relies on; a breach aborts the whole transaction.
   if (!isLiveActivity(activity) || Number(participant.activity_schedule_id) !== Number(activity.id)) {
@@ -167,7 +167,7 @@ async function addApplicants(tx: Db, session: Row, ids: number[], actor: Row, ag
   if (reasons.length) violation('This applicant cannot be added to the session.', reasons, evaluation);
   for (const id of ids) {
     // Joining is scheduling: the stage history records it as 'scheduled', like a new session.
-    await addApplicantToSession(tx, session, Number(id), actor, { context: { via: 'join' }, agreed_via: agreed });
+    await addApplicantToSession(tx, session, Number(id), actor, { context: { via: 'join' }, agreed_via: agreed, news: { kind: 'joined' } });
     await history(tx, session.id, 'participant_added', null, { applicant_id: Number(id) }, actor);
   }
   await recomputeStatus(tx, session.id, actor.id);
@@ -295,9 +295,9 @@ export function cancelSession(db: Db, current: Row, actor: Row, remarks: string 
  * Moves a seat and its live record to another session (merge, Set Again); the old row stays as
  * 'removed' history. The seat lands through addApplicantToSession, so it ends linked to one live record.
  */
-async function placeInto(tx: Db, participant: Row, target: Row, actor: Row) {
+async function placeInto(tx: Db, participant: Row, target: Row, actor: Row, news: News = {}) {
   if (participant.session_id === target.id) {
-    await mirror(tx, participant, target, actor.id);
+    await mirror(tx, participant, target, actor.id, {}, {}, news);
     return;
   }
   const scheduleId = participant.activity_schedule_id ? Number(participant.activity_schedule_id) : null;
@@ -305,7 +305,7 @@ async function placeInto(tx: Db, participant: Row, target: Row, actor: Row) {
   await updateRow(tx, 'schedule_session_participants', participant.id, { attendance_status: 'removed', activity_schedule_id: null });
   const { id: _id, created_at: _c, updated_at: _u, session_id: _s, applicant_id: _a, activity_schedule_id: _x, ...carry } = participant;
   // The callers log their own stage event ('merged', 'set_again').
-  await addApplicantToSession(tx, target, Number(participant.applicant_id), actor, { activityId: isLiveActivity(record) ? scheduleId : null, fields: carry, event: null });
+  await addApplicantToSession(tx, target, Number(participant.applicant_id), actor, { activityId: isLiveActivity(record) ? scheduleId : null, fields: carry, event: null, news });
 }
 
 /** One booking moves to a seat in another live session (an approved request for another schedule). */
@@ -320,7 +320,7 @@ export async function moveSeat(tx: Db, activityId: number, targetId: number, act
     applicant_ids: [seat.applicant_id], existing_count: taken.length + await heldSeats(tx, target.id), max_capacity: target.max_capacity, ignore_session_ids: [target.id, seat.session_id], check_window: false, check_facility: false,
   }, actor, false);
   if (evaluation.reasons.length) violation('That session can no longer take this applicant.', evaluation.reasons, evaluation);
-  await placeInto(tx, seat, target, actor);
+  await placeInto(tx, seat, target, actor, { quiet: true }); // Sales gets "Schedule approved"
   await recomputeStatus(tx, target.id, actor.id);
   await history(tx, target.id, 'participant_added', null, { applicant_id: Number(seat.applicant_id), via: 'request' }, actor);
   if (!(await activeParticipants(tx, seat.session_id)).length) await updateRow(tx, 'schedule_sessions', seat.session_id, { status: 'cancelled' });
@@ -343,7 +343,7 @@ export function mergeSessions(db: Db, sourceId: number, targetId: number, actor:
     const reasons = await mergeReasons(tx, source, target, undefined, moving.map((p) => Number(p.applicant_id)));
     if (reasons.length) violation('These sessions cannot be merged.', reasons);
     for (const p of moving) {
-      await placeInto(tx, p, target, actor);
+      await placeInto(tx, p, target, actor, { kind: 'merged' });
       await logEvent(tx, await applicantOf(tx, p.applicant_id), 'merged', actor.id, { from_session_id: sourceId, to_session_id: targetId });
     }
     await recomputeStatus(tx, targetId, actor.id);

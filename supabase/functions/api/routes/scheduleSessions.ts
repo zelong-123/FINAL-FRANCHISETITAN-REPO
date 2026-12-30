@@ -14,6 +14,7 @@ import * as service from '../services/schedule/sessions.ts';
 import { availability, joinableSessions } from '../services/schedule/availability.ts';
 import { LIMIT_BOUNDS, LIMIT_KEYS, loadScheduleLimits, SCHEDULE_LIMIT_DEFAULTS } from '../services/schedule/settings.ts';
 import { audit } from '../services/users.ts';
+import { recentCount } from '../services/schedule/news.ts';
 import { agreedVia, dropChange, needsApprovalAgain, proposeChange, tellAdmin, tellSales } from '../services/schedule/approval.ts';
 
 export const sessionRoutes = new Hono<AppEnv>();
@@ -170,7 +171,8 @@ sessionRoutes.get('/schedule-sessions/summary', gate, async (c) => {
     status_counts[r.status] = (status_counts[r.status] ?? 0) + Number(r.sessions);
     activity_counts[r.activity_type] = (activity_counts[r.activity_type] ?? 0) + Number(r.sessions);
   }
-  return ok(c, { status_counts, activity_counts });
+  // "New" is not about the days shown: every applicant set, moved or merged within two days.
+  return ok(c, { status_counts, activity_counts, new_count: await recentCount(db, roleName(c) === 'sales' ? Number(user.id) : null) });
 });
 
 /** The window plus the Admin limits (capacity per session and sessions at the same time). */

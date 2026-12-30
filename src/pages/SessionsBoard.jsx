@@ -48,7 +48,10 @@ const field = 'min-h-[36px] px-2 rounded-[10px] border border-input-line bg-inpu
 /** Ended, and somebody in it is not logged yet: the blue dot of the assigned Sales user. */
 const toComplete = (s) => s.people.some((p) => ['Needs log', 'Log overdue'].includes(p.live_status));
 /** Set, moved, approved or asked to be changed by somebody else, and not opened yet by this user. */
-const NEWS_LABEL = { logged: 'Attendance to verify', new: 'New schedule', moved: 'Schedule moved', approved: 'Schedule approved', change: 'New time to approve', kept: 'New time not approved', rejected: 'Schedule not approved' };
+const NEWS_LABEL = { logged: 'Attendance to verify', new: 'New schedule', joined: 'Joined this session', merged: 'Merged into this session', moved: 'Schedule moved', approved: 'Schedule approved', change: 'New time to approve', kept: 'New time not approved', rejected: 'Schedule not approved' };
+const newsLabel = (news, role) => (news === 'change' && role === 'sales' ? 'New time sent to Admin' : NEWS_LABEL[news]);
+/** What happened to an applicant within the last two days: the "New" status of the Master schedule. */
+const RECENT_LABEL = { new: 'Scheduled', joined: 'Joined', merged: 'Merged', moved: 'Rescheduled', change: 'Asked to move', approved: 'Approved' };
 const hasNews = (s) => s.people.some((p) => p.news);
 /** An applicant in it asked for another schedule, and Sales has not answered yet. */
 const asksToMove = (p) => Boolean(p.request) && p.live_status === 'Scheduled';
@@ -75,6 +78,9 @@ export default function SessionsBoard() {
   // From the bell: { focusActivityId, focusApplicantId }. The page shows that session, whatever was open or filtered.
   const asked = location.state?.focusActivityId || location.state?.focusApplicantId ? location.state : null;
   useEffect(() => { if (asked) { setPicked(undefined); setShowDone(false); setQueue(''); setType('all'); setSearchText(''); } }, [location.key]); // eslint-disable-line react-hooks/exhaustive-deps
+  // From the status "New" of the Master schedule: the applicants set, moved or merged within two days.
+  const newOnly = queue === 'new';
+  useEffect(() => { if (location.state?.newOnly) { setPicked(null); setShowDone(false); setQueue('new'); setType('all'); setSearchText(''); } }, [location.key]); // eslint-disable-line react-hooks/exhaustive-deps
   const [doneBy, setDoneBy] = useState('month');
   const [doneMonth, setDoneMonth] = useState(() => dayKey(new Date()).slice(0, 7));
   const [doneDay, setDoneDay] = useState(() => dayKey(new Date()));
@@ -97,7 +103,7 @@ export default function SessionsBoard() {
       map.get(key).people.push(opened[r.id] === source ? { ...r, news: null } : r);
     }
     // Who asked for another schedule comes first in the session.
-    return [...map.values()].map((s) => ({ ...s, people: [...s.people].sort((a, b) => (Number(Boolean(b.news)) - Number(Boolean(a.news))) || (Number(asksToMove(b)) - Number(asksToMove(a)))), status: RANK.find((x) => s.people.some((p) => p.live_status === x)) ?? 'Scheduled', brand: [...new Set(s.people.map((p) => p.brand).filter(Boolean))].join(', ') }));
+    return [...map.values()].map((s) => ({ ...s, people: [...s.people].sort((a, b) => (Number(Boolean(b.news)) - Number(Boolean(a.news))) || (Number(Boolean(b.recent)) - Number(Boolean(a.recent))) || (Number(asksToMove(b)) - Number(asksToMove(a)))), status: RANK.find((x) => s.people.some((p) => p.live_status === x)) ?? 'Scheduled', brand: [...new Set(s.people.map((p) => p.brand).filter(Boolean))].join(', ') }));
   }, [source, opened]);
   const today = dayKey(new Date());
   const needle = searchText.trim().toLowerCase();
@@ -105,7 +111,7 @@ export default function SessionsBoard() {
     .some((v) => String(v ?? '').toLowerCase().includes(needle));
   // The samples of the loading view belong to nobody: they are never filtered by applicant.
   const visible = listLoading ? (focusApplicant ? sessions.slice(0, 1) : sessions) : sessions.filter((s) => (type === 'all' || s.type === type) && matches(s)
-    && (showDone || !queue || (queue === 'today' ? dayKey(s.starts_at) === today : queue === 'requests' ? toAnswer(s) : queue === 'Awaiting approval' ? s.people.some(toApprove) : s.people.some((p) => p.live_status === queue)))
+    && (showDone || !queue || (queue === 'today' ? dayKey(s.starts_at) === today : newOnly ? s.people.some((p) => p.recent) : queue === 'requests' ? toAnswer(s) : queue === 'Awaiting approval' ? s.people.some(toApprove) : s.people.some((p) => p.live_status === queue)))
     && (!focusApplicant || s.people.some((p) => p.applicant_id === focusApplicant)));
   // Sessions needing action first, then by day (completed: newest first); 10 a page, grouped by day.
   const late = (s) => !showDone && NEEDS_ACTION.includes(s.status) && dayKey(s.starts_at) < today;
@@ -135,13 +141,17 @@ export default function SessionsBoard() {
   const pickedKey = picked === undefined ? autoKey : picked;
   const selected = visible.find((s) => s.key === pickedKey) ?? null;
   useEffect(() => { const onKey = (e) => { if (e.key === 'Escape') setPicked(null); }; window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey); }, []);
+  // The dot leaves the list at once, but stays beside the name in the details while they are open.
+  const [fresh, setFresh] = useState({ key: null, ids: [] });
   // Opening a session is enough: its blue dot goes away, whatever is done next.
   useEffect(() => {
     const ids = (selected?.people ?? []).filter((p) => p.news && (!focusApplicant || p.applicant_id === focusApplicant)).map((p) => p.id);
     if (!ids.length) return;
+    setFresh((f) => ({ key: selected.key, ids: f.key === selected.key ? [...f.ids, ...ids] : ids }));
     setOpened((o) => ({ ...o, ...Object.fromEntries(ids.map((id) => [id, source])) }));
     api.post('/pipeline/sessions/seen', { ids }).then(() => reload({ silent: true })).catch(() => {});
-  }, [selected?.key]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [selected?.key, (selected?.people ?? []).filter((p) => p.news).map((p) => p.id).join()]); // eslint-disable-line react-hooks/exhaustive-deps
+  const freshIds = fresh.key === selected?.key ? fresh.ids : [];
   const newPages = [...new Set(ordered.flatMap((s, i) => (hasNews(s) ? [Math.floor(i / paged.perPage) + 1] : [])))];
   const c = data?.counts ?? (first ? SESSIONS.counts : null);
   const queues = c ? [
@@ -192,6 +202,7 @@ export default function SessionsBoard() {
         </label>
       </div>
       {(error || done.error) && <Notice type="error">{error || done.error}</Notice>}
+      {newOnly && <span className="-mt-[8px] flex items-center gap-2 text-[12.5px] text-muted">Scheduled, rescheduled or merged in the last 2 days<button type="button" onClick={() => { setQueue(''); setPicked(null); }} className="p-0 border-0 bg-transparent font-semibold text-accent text-[12.5px] cursor-pointer">Show everyone</button></span>}
       {showDone && <span className="-mt-[8px] text-[12.5px] text-muted">Completed and verified sessions of {doneBy === 'month' ? manila({ month: 'long', year: 'numeric' }).format(new Date(`${doneMonth}-01T00:00:00+08:00`)) : manila({ month: 'long', day: 'numeric', year: 'numeric' }).format(new Date(`${doneDay}T00:00:00+08:00`))}, newest first.</span>}
 
       <SkeletonShape when={listLoading && !first} label="Loading sessions">
@@ -211,15 +222,17 @@ export default function SessionsBoard() {
                   const mins = Math.round((new Date(s.ends_at) - new Date(s.starts_at)) / 60000);
                   // Opened for one applicant: the row names that applicant only.
                   const own = focusApplicant ? s.people.filter((p) => p.applicant_id === focusApplicant) : [];
-                  const shown = own.length ? own : s.people;
+                  const recent = newOnly ? s.people.filter((p) => p.recent) : [];
+                  const shown = own.length ? own : recent.length ? recent : s.people;
+                  const named = recent.length || 1;
                   return (
                     <button key={s.key} data-sk-open="" type="button" aria-pressed={on} onClick={() => setPicked(on ? null : s.key)}
                       className={`w-full text-left grid grid-cols-[minmax(0,2fr)_minmax(0,1.8fr)_minmax(0,1.5fr)_minmax(0,1.4fr)] gap-x-5 items-center px-5 py-[14px] border-0 border-b border-line cursor-pointer text-text ${on ? 'bg-surface-strong' : 'bg-transparent hover:bg-hover'}`}
                       style={{ borderLeft: `3px solid ${on ? '#6366f1' : 'transparent'}` }}>
-                      <span className="flex flex-col gap-[2px]"><span className="text-[14px] font-semibold">{((role === 'sales' && toComplete(s)) || hasNews(s)) && <span role="img" aria-label={hasNews(s) ? 'New' : 'To complete'} title={hasNews(s) ? 'New: click to view' : 'This session ended: complete it'} className="session-dot" />}{shown[0].full_name}{!focusApplicant && s.people.length > 1 ? <span className="font-normal text-muted">, +{s.people.length - 1}</span> : ''}</span><span className="text-[11.5px] text-muted">{focusApplicant ? (shown[0].live_status) : `${s.people.length} applicant${s.people.length > 1 ? 's' : ''}`}</span></span>
+                      <span className="flex flex-col gap-[2px]"><span className="text-[14px] font-semibold">{((role === 'sales' && toComplete(s)) || hasNews(s)) && <span role="img" aria-label={hasNews(s) ? 'New' : 'To complete'} title={hasNews(s) ? 'New: click to view' : 'This session ended: complete it'} className="session-dot" />}{recent.length ? recent.map((p, i) => <React.Fragment key={p.id}>{i > 0 && ', '}<mark className="new-name">{p.full_name}</mark></React.Fragment>) : shown[0].full_name}{!focusApplicant && s.people.length > named ? <span className="font-normal text-muted">, +{s.people.length - named}</span> : ''}</span><span className="text-[11.5px] text-muted">{focusApplicant ? (shown[0].live_status) : `${s.people.length} applicant${s.people.length > 1 ? 's' : ''}`}</span></span>
                       <span className="flex items-center gap-2"><span data-sk-block="" className="flex-none w-[9px] h-[9px] rounded-full" style={{ background: TYPE_COLOR[s.type] }} /><span className="flex flex-col gap-[2px]"><span className="text-[13px] font-normal">{s.label}</span><span className="text-[11.5px] text-muted">{s.brand || '—'}</span></span></span>
                       <span className="flex flex-col gap-[2px]" title={mins >= 60 ? `${Math.round(mins / 60)} hour${mins >= 120 ? 's' : ''}` : `${mins} min`}><span className="text-[13.5px] font-bold">{fullDate(s.starts_at)}</span><span className="text-[12px] text-muted">{time(s.starts_at)} – {time(s.ends_at)}</span></span>
-                      <span className={`text-[13px] font-normal ${STATUS_STYLE[focusApplicant ? shown[0].live_status : s.status] ?? 'text-muted'}`}>{focusApplicant ? shown[0].live_status : s.status}{role === 'sales' && toComplete(s) && <span className="block text-[12px] font-medium text-primary-text">Complete session</span>}{toAnswer(s) && <span className="block text-[12px] font-medium text-[#c084fc]">Schedule request</span>}{s.people.some((p) => p.change) && !['change', 'moved'].includes(s.people[0].news) && <span className="block text-[12px] font-medium text-[#c084fc]">New time to approve</span>}{NEWS_LABEL[s.people[0].news] && <span className="block text-[12px] font-medium text-[#60a5fa]">{NEWS_LABEL[s.people[0].news]}</span>}{role === 'admin' && s.status === 'Waiting for Admin' && <span className="block text-[12px] font-medium text-primary-text">Verify</span>}</span>
+                      <span className={`text-[13px] font-normal ${STATUS_STYLE[focusApplicant ? shown[0].live_status : s.status] ?? 'text-muted'}`}>{focusApplicant ? shown[0].live_status : s.status}{role === 'sales' && toComplete(s) && <span className="block text-[12px] font-medium text-primary-text">Complete session</span>}{toAnswer(s) && <span className="block text-[12px] font-medium text-[#c084fc]">Schedule request</span>}{s.people.some((p) => p.change) && !['change', 'moved'].includes(s.people[0].news) && <span className="block text-[12px] font-medium text-[#c084fc]">New time to approve</span>}{newsLabel(s.people[0].news, role) && <span className="block text-[12px] font-medium text-[#60a5fa]">{newsLabel(s.people[0].news, role)}</span>}{role === 'admin' && s.status === 'Waiting for Admin' && <span className="block text-[12px] font-medium text-primary-text">Verify</span>}</span>
                     </button>
                   );
                 })}
@@ -228,7 +241,7 @@ export default function SessionsBoard() {
           </div>
           <Pager paged={paged} label="sessions" marks={newPages} />
         </div>
-        {selected && <SessionPanel key={selected.key} session={selected} role={role} focusApplicant={focusApplicant} onClose={() => setPicked(null)} onDone={after} />}
+        {selected && <SessionPanel key={selected.key} session={selected} role={role} focusApplicant={focusApplicant} freshIds={freshIds} newOnly={newOnly} onClose={() => setPicked(null)} onDone={after} />}
       </div>
 
       </SkeletonShape>
@@ -245,7 +258,7 @@ export default function SessionsBoard() {
   );
 }
 
-function SessionPanel({ session, role, focusApplicant, onDone, onClose }) {
+function SessionPanel({ session, role, focusApplicant, freshIds, newOnly, onDone, onClose }) {
   const navigate = useNavigate();
   const panelRef = usePanelInView(session.key);
   const [brands, setBrands] = useState([]);
@@ -381,8 +394,9 @@ function SessionPanel({ session, role, focusApplicant, onDone, onClose }) {
               <div key={p.id} className={`flex flex-col gap-3 p-[12px_14px] rounded-[8px] border ${p.applicant_id === focusApplicant && showAll ? 'border-[#6366f1]' : 'border-line'} bg-surface-subtle`}>
                 <div className="flex justify-between items-start gap-2">
                   <span className="flex flex-col gap-[3px] min-w-0">
-                    <Link to={`/applicants/${p.applicant_id}`} className="text-[15px] font-bold text-text hover:text-accent no-underline">{p.full_name}</Link>
+                    <Link to={`/applicants/${p.applicant_id}`} className="text-[15px] font-bold text-text hover:text-accent no-underline">{(freshIds.includes(p.id) || p.news) && <span role="img" aria-label="New" title="New" className="session-dot" />}{newOnly && p.recent ? <mark className="new-name">{p.full_name}</mark> : p.full_name}</Link>
                     <span className="font-mono text-[12px] text-muted tracking-[.02em]">{p.applicant_code}</span>
+                    {p.recent && <span className="text-[12px] text-muted">{RECENT_LABEL[p.recent]} {fullDate(p.recent_at)}, {time(p.recent_at)}</span>}
                   </span>
                   <span className={`flex-none text-[12.5px] font-normal ${STATUS_STYLE[p.live_status] ?? 'text-muted'}`}>{p.live_status}{p.late_log && p.live_status === 'Waiting for Admin' && <span className="block text-right text-[11.5px] text-[#fbbf24]" title="Logged more than 1 hour after the session ended">Late log</span>}</span>
                 </div>

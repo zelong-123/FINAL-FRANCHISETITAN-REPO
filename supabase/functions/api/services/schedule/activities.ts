@@ -4,7 +4,7 @@ import type { Db, Row } from '../../lib/db.ts';
 import { ValidationError } from '../../lib/http.ts';
 import { defaultHandlerId, evaluate, heldSeats } from './conflict.ts';
 import { acquireDayLocks, sessionCapacity, TRACKED_TYPES } from './rules.ts';
-import { activeCountExcept, insertActivity, noteNews, resolveActivity, syncActivity, updateActivity } from './sync.ts';
+import { activeCountExcept, insertActivity, noteNews, type News, resolveActivity, syncActivity, updateActivity } from './sync.ts';
 
 const WATCHED = ['starts_at', 'ends_at', 'duration_minutes', 'assigned_to_user_id', 'venue', 'activity_type', 'session_key', 'status', 'approval_status', 'applicant_id'];
 const same = (a: unknown, b: unknown) => (a instanceof Date || b instanceof Date || (typeof a === 'string' && typeof b === 'string' && /^\d{4}-/.test(a))
@@ -49,7 +49,7 @@ export async function assertActivityAllowed(db: Db, activity: Row, actor: Row | 
 }
 
 /** Writes one row: guard, then the write, then the copy into its session. Needs a transaction. */
-export async function saveActivity(tx: Db, current: Row | null, changes: Row, actor: Row): Promise<Row> {
+export async function saveActivity(tx: Db, current: Row | null, changes: Row, actor: Row, news: News = {}): Promise<Row> {
   const next: Row = { status: 'pending', approval_status: 'immediate', session_key: '', ...(current ?? {}), ...changes };
   // A live activity always has a handler: the applicant's assigned Sales user unless one is given.
   if (!next.assigned_to_user_id && TRACKED_TYPES.includes(next.activity_type) && ['pending', 'confirmed'].includes(next.status) && next.applicant_id) {
@@ -62,6 +62,6 @@ export async function saveActivity(tx: Db, current: Row | null, changes: Row, ac
   }
   const saved = current ? await updateActivity(tx, current, changes) : await insertActivity(tx, changes);
   await syncActivity(tx, saved, actor.id);
-  await noteNews(tx, current, saved, Number(actor.id));
+  await noteNews(tx, current, saved, Number(actor.id), news);
   return saved;
 }
