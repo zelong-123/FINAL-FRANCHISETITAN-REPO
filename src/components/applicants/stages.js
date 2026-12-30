@@ -17,6 +17,9 @@ export const days = (n) => `${n} day${n === 1 ? '' : 's'}`;
 // Until the API is updated too (right after a deploy), a row has no days as applicant: leave that part out.
 export const stageDays = (r) => `${days(r.days_in_stage)} in stage${r.days_as_applicant == null ? '' : ` / ${days(r.days_as_applicant)} as applicant`}`;
 
+/** A stage's checklist. An older record passed its earlier stages before these checklists existed: they count as done. */
+export const stageItems = (stage) => stage?.items.map((i) => (stage.state === 'done' && !i.done ? { ...i, done: true, brief: 'Older record', detail: 'Older record: passed under the previous process' } : i));
+
 /** For the line on a card: of the applicants counted now, how many were already there on each of the last
  * `length` days (oldest first). `since`: how many days each one has been there. It ends at the card's number. */
 export const buildUp = (since, length = 14) => Array.from({ length }, (_, i) => since.filter((d) => d >= length - 1 - i).length);

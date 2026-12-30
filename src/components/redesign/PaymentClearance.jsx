@@ -7,7 +7,8 @@ import React, { useEffect, useState } from 'react';
 import { FaFileLines, FaPaperclip, FaXmark } from 'react-icons/fa6';
 import { api, fetchBlob, firstValidationMessage } from '../../lib/api';
 import { Notice } from '../ApiUi';
-import { Button, Card, SectionTitle, fmtDate, fmtDateTime } from './ui';
+import { Button, fmtDate, fmtDateTime } from './ui';
+import { Section } from '../applicants/RecordParts';
 
 const MAX_FILES = 3;
 const input = 'min-h-[42px] px-3 rounded-[6px] border border-input-line bg-input-bg text-text text-[14px] w-full';
@@ -49,9 +50,9 @@ export default function PaymentClearance({ data, role, readOnly = false, onDone,
   ].filter(([, v]) => v);
 
   return (
-    <Card className={canDecide ? 'border-[#6366f1]/60' : ''}>
-      <SectionTitle right={<span className={`text-[12px] font-bold ${pay.older ? TONE.confirmed : TONE[pay.state] ?? 'text-muted'}`}>{pay.label}</span>}>Payment clearance</SectionTitle>
+    <Section title="Payment clearance" className={canDecide ? 'border-[#6366f1]/60' : ''} right={<span className={`text-[12px] font-bold ${pay.older ? TONE.confirmed : TONE[pay.state] ?? 'text-muted'}`}>{pay.label}</span>}>
       {pay.state === 'returned' && <Notice type="warning">Returned by {row.reviewed_by ?? 'Admin'}: {row.return_reason}</Notice>}
+      {pay.older && <p className="m-0 text-[13px] text-muted">Verified under the previous process. Nothing more to record.</p>}
       {!pay.done && pay.state === 'none' && (
         <p className="m-0 text-[13px] text-muted max-w-[70ch]">{agreement
           ? 'Recorded once, when the applicant has fully paid. Training can continue without it; it must be confirmed before the branch account is created.'
@@ -95,7 +96,7 @@ export default function PaymentClearance({ data, role, readOnly = false, onDone,
         </div>
       ))}
       {error && <span role="alert" className="text-[12.5px] text-[#ef4444]">{error}</span>}
-    </Card>
+    </Section>
   );
 }
 

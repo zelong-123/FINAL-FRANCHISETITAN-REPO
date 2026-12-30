@@ -4,7 +4,8 @@ import { createPortal } from 'react-dom';
 import { FaChevronDown } from 'react-icons/fa6';
 
 /** `items` = [{ label, run, danger? }] */
-export default function RowMenu({ label, name, items, className = '' }) {
+/** `icon` replaces the text and the arrow of the button. */
+export default function RowMenu({ label, name, items, icon = null, className = '' }) {
   const [open, setOpen] = useState(false);
   const [at, setAt] = useState(null);
   const button = useRef(null);
@@ -41,7 +42,7 @@ export default function RowMenu({ label, name, items, className = '' }) {
   return (
     <>
       <button ref={button} type="button" className={className} aria-haspopup="menu" aria-expanded={open} aria-label={`${label} ${name}`} onClick={() => setOpen(!open)}>
-        {label}<FaChevronDown aria-hidden="true" className={`text-[10px] transition-transform duration-150 ${open ? 'rotate-180' : ''}`} />
+        {icon ?? <>{label}<FaChevronDown aria-hidden="true" className={`text-[10px] transition-transform duration-150 ${open ? 'rotate-180' : ''}`} /></>}
       </button>
       {open && createPortal(
         <ul ref={list} role="menu" aria-label={`${label} ${name}`} onKeyDown={onKeyDown} onClick={(event) => event.stopPropagation()}

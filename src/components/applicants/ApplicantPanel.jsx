@@ -6,13 +6,12 @@ import { FaCheck, FaCircleCheck, FaRegCircle, FaUser, FaXmark } from 'react-icon
 import { api } from '../../lib/api';
 import { Button, PANEL_STICKY, WaitingChip, fmtDate, usePanelInView, usePanelSlide } from '../redesign/ui';
 import ContactLog, { CHANNEL_LABEL, OUTCOME_LABEL } from '../redesign/ContactLog';
-import { EVENT_LABEL } from '../redesign/HistoryCard';
+import { eventText } from '../redesign/HistoryCard';
 import { sourceLabel } from '../inquiries/constants';
-import { FLAG, GOALS, STEPS, days } from './stages';
+import { FLAG, GOALS, STEPS, days, stageItems } from './stages';
 
 const Bar = ({ w = '60%', className = 'h-[13px]' }) => <span aria-label="Loading" className={`ui-skeleton block ${className}`} style={{ width: w }} />;
 const Heading = ({ children, side }) => <div className="flex justify-between items-center gap-2 min-h-[28px]"><h3 className="m-0 text-[13.5px] font-semibold text-text">{children}</h3>{side}</div>;
-const eventText = (h) => EVENT_LABEL[h.event] ?? (h.event ? String(h.event).replace(/_/g, ' ').replace(/^\w/, (c) => c.toUpperCase()) : 'Status updated');
 
 export default function ApplicantPanel({ row, role, closing, onChanged, onClose }) {
   const panel = usePanelInView(row.id);
@@ -147,8 +146,7 @@ function StageTab({ step, state, row, data, failed, again }) {
   const sub = current ? row.submission : stage?.submission;
   const [label, tone] = state === 'done' ? ['Done', 'text-[#22c55e]'] : state === 'locked' ? ['Not started', 'text-muted']
     : sub?.state === 'submitted' ? ['In review', 'text-[#fbbf24]'] : sub?.state === 'returned' ? ['Returned', 'text-[#fbbf24]'] : ['In progress', 'text-primary-text'];
-  // An older record passed its earlier stages before these checklists existed.
-  const items = current ? row.checklist : stage?.items.map((i) => (state === 'done' && !i.done ? { ...i, done: true, brief: 'Older record', detail: 'Older record: passed under the previous process' } : i));
+  const items = current ? row.checklist : stageItems(stage);
   const ready = items?.filter((i) => i.done).length;
   const inquiry = data?.inquiry;
   const lead = step.key === 'inquiry' && (inquiry ? [
