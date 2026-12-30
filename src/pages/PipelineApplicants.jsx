@@ -110,23 +110,21 @@ export default function PipelineApplicants() {
       {toast && <div role="status" className="fixed bottom-5 right-5 z-50 px-4 py-3 rounded-[8px] bg-[#16a34a] text-white text-[14px] font-semibold shadow-xl">{toast}</div>}
       <div className="flex flex-col gap-[6px]">
         <h1 className="m-0 text-[26px] leading-tight font-extrabold text-text uppercase tracking-[.02em]">{board ? 'Stage board' : 'Applicant monitoring'}</h1>
-        <div className="flex flex-wrap items-end justify-between gap-x-4 border-b border-line [&>nav]:border-b-0">
-          <SectionTabs set="applicants" />
-          <div className="flex-none inline-flex mb-[7px] p-[2px] rounded-[6px] border border-line bg-panel" role="group" aria-label="Layout">
-            {[['list', 'List'], ['board', 'Board']].map(([k, l]) => {
-              const on = (k === 'board') === board;
-              return <button key={k} type="button" aria-pressed={on} onClick={() => setView(k)} className={`min-h-[28px] px-3 rounded-[5px] border-0 text-[12px] font-semibold cursor-pointer ${on ? 'bg-surface-strong text-text' : 'bg-transparent text-muted hover:text-text'}`}>{l}</button>;
-            })}
-          </div>
-        </div>
+        <SectionTabs set="applicants" />
       </div>
 
       <SkeletonShape when={loading} label="Loading applicants" className="flex flex-col gap-[18px]">
-      <section aria-label="Applicant summary" className="grid grid-cols-2 min-[1100px]:grid-cols-4 gap-[12px]">
+      <section aria-label="Applicant summary" className="flex flex-wrap items-center gap-[10px]">
         {queues.map((x) => <TrendCard key={x.label} icon={x.icon} label={x.label} count={x.count} color={x.color} hint={x.hint} values={x.values} on={x.on} onClick={x.pick} />)}
+        <div className="ml-auto inline-flex p-[2px] rounded-[6px] border border-line bg-panel" role="group" aria-label="Layout">
+          {[['list', 'List'], ['board', 'Board']].map(([k, l]) => {
+            const on = (k === 'board') === board;
+            return <button key={k} type="button" aria-pressed={on} onClick={() => setView(k)} className={`min-h-[28px] px-3 rounded-[5px] border-0 text-[12px] font-semibold cursor-pointer ${on ? 'bg-surface-strong text-text' : 'bg-transparent text-muted hover:text-text'}`}>{l}</button>;
+          })}
+        </div>
       </section>
 
-      <div ref={toolbar} className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap gap-2">
         <label className="filter-box flex-[1_1_260px] flex items-center gap-2 min-h-[40px] px-3 border border-input-line rounded-[10px] bg-input-bg text-muted text-[13px]">Search
           <input aria-label="Search applicants" placeholder="Name, code, phone, email" value={query} onChange={(e) => setQuery(e.target.value)} className="flex-1 min-w-0 border-0 bg-transparent text-text text-[14px] outline-none" />
           <ClearButton show={query} onClear={() => setQuery('')} what="search" />
@@ -145,7 +143,7 @@ export default function PipelineApplicants() {
         </label>
       </div>
 
-      {!board && <div className="flex gap-[6px] flex-wrap border-b border-line pb-[10px]" role="tablist" aria-label="Stages">
+      {!board && <div ref={toolbar} className="flex gap-[6px] flex-wrap border-b border-line pb-[10px]" role="tablist" aria-label="Stages">
         {data && [{ key: 'all', short: 'All' }, ...data.stages].map((s) => {
           const on = stage === s.key;
           return (
