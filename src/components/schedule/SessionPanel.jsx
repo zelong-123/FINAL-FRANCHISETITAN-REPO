@@ -2,32 +2,50 @@
 // of the moment at the bottom. A row opens only what is needed there (brand, reason, request, approval).
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { LuCalendarX, LuMapPin, LuStore, LuTrash2, LuUser, LuX } from 'react-icons/lu';
+import { LuChevronDown, LuMapPin, LuStore, LuTrash2, LuUser, LuX } from 'react-icons/lu';
 import { useAuth } from '../../context/AuthContext';
 import { api, firstValidationMessage } from '../../lib/api';
-import { initialsOf } from '../../lib/initials';
 import { Modal } from '../ApiUi';
 import PickList from '../PickList';
 import { Button, PANEL_STICKY, usePanelInView } from '../redesign/ui';
 import SessionConfirm from './SessionConfirm';
-import { asksToMove, dayLabel, fullDate, nearDay, shortDay, time, timeNote, timeRange, toApprove, TO_LOG } from './sessionRows';
+import { asksToMove, dayLabel, fullDate, nearDay, time, timeNote, timeRange, toApprove, TO_LOG } from './sessionRows';
 
 /** How an applicant got this place in the session. */
 const PLACED = { new: 'Scheduled', joined: 'Joined', merged: 'Merged', moved: 'Rescheduled' };
 const TONE = { 'Log overdue': 'text-[#f87171]', 'Did Not Attend': 'text-[#f87171]', 'Needs log': 'text-[#fbbf24]', 'In session': 'text-[#38bdf8]', 'Not approved': 'text-[#f87171]', Verified: 'text-[#4ade80]', Cancelled: 'text-[#9aa5bd]' };
-const INPUT = 'w-full h-[38px] px-[12px] rounded-[8px] border border-line bg-input-bg text-text text-[13px] placeholder:text-muted outline-none transition-colors hover:border-line-strong focus:border-[var(--accent)]';
-const SMALL = 'min-h-[36px]! px-[14px]! rounded-[8px]! text-[12.5px]! font-semibold!';
-const FOOT = 'flex-none min-h-[42px] rounded-[8px]! text-[13px]! font-semibold!';
-const RED_HOVER = 'hover:text-[#f87171]! hover:border-[rgba(248,113,113,.45)]! hover:bg-[rgba(248,113,113,.08)]!';
-const SEGMENT = 'ui-focus min-h-[30px] px-[7px] rounded-[6px] border-0 text-[12px] font-medium whitespace-nowrap cursor-pointer transition-colors disabled:cursor-not-allowed disabled:opacity-50';
+const INPUT = 'w-full h-[34px] px-[12px] rounded-[6px] border border-line-strong bg-input-bg text-text text-[13px] placeholder:text-muted outline-none transition-colors hover:border-line-strong focus:border-[var(--accent)]';
+const SMALL = 'min-h-[36px]! px-[14px]! text-[12.5px]! font-semibold!';
+const FOOT = 'flex-none min-h-[40px]! text-[13px]! font-semibold!';
+/** The buttons of a row: one filled rectangle for the step to take, the others as text (red = cancel, absent, remove). */
+const ROW_BUTTON = 'flex-none min-h-[30px]! px-[12px]! text-[12px]! font-semibold!';
 
 /** An action written as text. */
-function TextButton({ tone = 'accent', className = '', ...rest }) {
-  const color = { accent: 'text-accent-text', green: 'text-[#4ade80]', muted: 'text-text-secondary hover:text-text', red: 'text-text-secondary hover:text-[#f87171] hover:bg-[rgba(248,113,113,.08)]!' }[tone];
-  return <button type="button" className={`ui-focus flex-none px-[8px] py-[5px] rounded-[6px] border-0 bg-transparent text-[12.5px] font-medium cursor-pointer transition-colors hover:bg-hover disabled:opacity-45 disabled:cursor-not-allowed ${color} ${className}`} {...rest} />;
+function TextButton({ tone = 'accent', on = false, className = '', ...rest }) {
+  const color = { accent: 'text-accent-text hover:bg-hover', plain: 'text-text underline underline-offset-[3px] hover:bg-hover', red: `text-[#f87171] hover:bg-[rgba(248,113,113,.1)] hover:underline underline-offset-[3px] ${on ? 'underline' : ''}` }[tone];
+  return <button type="button" className={`ui-focus flex-none px-[6px] py-[5px] rounded-[6px] border-0 bg-transparent text-[12.5px] font-medium whitespace-nowrap cursor-pointer transition-colors disabled:opacity-45 disabled:cursor-not-allowed ${color} ${className}`} {...rest} />;
 }
-/** The same picture as in the session window of the Master schedule. */
-const Avatar = ({ name }) => <span data-sk-block="" aria-hidden="true" className="w-[36px] h-[36px] flex-none grid place-items-center rounded-full text-white text-[11.5px] font-[700] [background:linear-gradient(135deg,_var(--accent),_var(--accent-2))]">{initialsOf(name)}</span>;
+const Avatar = () => (
+  <svg data-sk-block="" aria-hidden="true" viewBox="0 0 36 36" className="w-[36px] h-[36px] flex-none rounded-full">
+    <circle cx="18" cy="18" r="18" fill="#2f3b94" />
+    <circle cx="18" cy="13.6" r="5.4" fill="#111726" />
+    <path d="M7.4 27.2c1.9-4.2 6-6.6 10.6-6.6s8.7 2.4 10.6 6.6A14 14 0 0 1 18 32a14 14 0 0 1-10.6-4.8Z" fill="#111726" />
+  </svg>
+);
+
+/** Why somebody did not attend. "Others" turns the list into a text box. */
+const REASONS = ['No show, no notice', 'Could not be contacted', 'Schedule conflict', 'Sick or emergency', 'Arrived too late', 'No longer interested'];
+function ReasonPick({ name, reason = '', other = false, disabled, onChange }) {
+  if (!other) {
+    return <PickList label={`Reason ${name} did not attend`} placeholder="Reason" value={reason} options={[...REASONS, 'Others'].map((r) => ({ value: r, label: r }))} onChange={(r) => onChange(r === 'Others' ? { reason: '', other: true } : { reason: r })} disabled={disabled} />;
+  }
+  return (
+    <span className="relative block">
+      <input autoFocus value={reason} disabled={disabled} maxLength={2000} onChange={(e) => onChange({ reason: e.target.value })} aria-label={`Reason ${name} did not attend`} placeholder="Type the reason" className={`${INPUT} pr-[34px]!`} />
+      <button type="button" aria-label="Back to the list of reasons" title="Back to the list" disabled={disabled} onClick={() => onChange({ reason: '', other: false })} className="ui-focus absolute right-[4px] top-[4px] w-[26px] h-[26px] grid place-items-center rounded-[5px] border-0 bg-transparent text-muted cursor-pointer transition-colors hover:text-text hover:bg-hover"><LuChevronDown aria-hidden="true" className="w-[14px] h-[14px]" /></button>
+    </span>
+  );
+}
 
 /** Nothing more happens with it: set another schedule, or remove it from the list. */
 const OVER = ['Did Not Attend', 'Not approved', 'Cancelled'];
@@ -188,7 +206,6 @@ export default function SessionPanel({ session, role, focusApplicant, freshIds, 
   };
 
   // ---- The bottom line: what is left, in a few words.
-  const solo = people.length === 1 && !canLog && !toVerify.length && (canAdjust(people[0]) || canRemove(people[0])) ? people[0] : null;
   const came = (list) => list.filter((p) => marks[p.id]?.attended === 'yes').length;
   const count = (yes, no) => [yes && `${yes} attended`, no && `${no} did not attend`].filter(Boolean).join(', ');
   const missing = marked.find((p) => !validOf(p));
@@ -247,48 +264,50 @@ export default function SessionPanel({ session, role, focusApplicant, freshIds, 
               return (
                 <li key={p.id} className={`p-[9px_14px] ${p.applicant_id === focusApplicant && showAll ? 'bg-surface-strong' : ''}`}>
                   <div className="flex max-[480px]:flex-wrap items-center gap-x-[10px] gap-y-[8px]">
-                    <Avatar name={p.full_name} />
+                    <Avatar />
                     <span className="flex-1 max-[480px]:basis-[60%] min-w-0 grid gap-[2px]">
-                      <Link to={`/applicants/${p.applicant_id}`} title={`${p.applicant_code}: open the record`} className="justify-self-start text-[13px] leading-[1.35] font-semibold text-text no-underline transition-colors hover:text-accent-text">
+                      <Link to={`/applicants/${p.applicant_id}`} title={`${p.applicant_code}: open the record`} className="justify-self-start text-[13px] leading-[1.35] font-bold uppercase text-text no-underline transition-colors hover:text-accent-text">
                         {(freshIds.includes(p.id) || p.news) && <span role="img" aria-label="New" title="New" className="session-dot" />}{newOnly && p.recent ? <mark className="new-name">{p.full_name}</mark> : p.full_name}
                       </Link>
-                      {yes && session.type === 'orientation'
-                        ? <PickList small label={`Brand ${p.full_name} chose`} prefix="Brand" placeholder="Choose" value={brandOf(p)} options={brands.map((b) => ({ value: b.id, label: b.name }))} onChange={(brand) => set(p.id, { brand })} disabled={busy} />
-                        : p.placed_at && <span title={`${PLACED[p.placed] ?? PLACED.new} ${fullDate(p.placed_at)}, ${time(p.placed_at)}`} className="truncate text-[11.5px] leading-[20px] text-muted">{PLACED[p.placed] ?? PLACED.new} {shortDay(p.placed_at)}</span>}
+                      {p.placed_at && <span title={`${PLACED[p.placed] ?? PLACED.new} ${fullDate(p.placed_at)}, ${time(p.placed_at)}`} className="text-[11px] leading-[1.45] text-muted">{PLACED[p.placed] ?? PLACED.new} on: {fullDate(p.placed_at)}</span>}
                       {OVER.includes(p.live_status) && p.live_status !== session.status && <span className={`text-[12px] leading-[1.4] font-medium ${TONE[p.live_status]}`}>{p.live_status}</span>}
                       {notes.map((text) => <span key={text} className="text-[12px] leading-[1.4] text-muted break-words">{text}</span>)}
                       {warnings.map((text) => <span key={text} className="text-[12px] leading-[1.4] text-[#fbbf24] break-words">{text}</span>)}
                     </span>
                     {loggable ? (
-                      <span role="group" aria-label={`Attendance of ${p.full_name}`} className="flex-none max-[480px]:ml-[46px] flex gap-[2px] p-[3px] rounded-[8px] border border-line bg-input-bg">
-                        {!overdue && <button type="button" disabled={busy} aria-pressed={yes} onClick={() => set(p.id, { attended: yes ? undefined : 'yes' })} className={`${SEGMENT} ${yes ? 'bg-[rgba(74,222,128,.14)] text-[#4ade80]' : 'bg-transparent text-text-secondary hover:bg-hover hover:text-text'}`}>Attended</button>}
-                        <button type="button" disabled={busy} aria-pressed={no} onClick={() => set(p.id, { attended: no ? undefined : 'no' })} className={`${SEGMENT} ${no ? 'bg-[rgba(248,113,113,.18)] text-[#f87171]' : 'bg-transparent text-text-secondary hover:bg-[rgba(248,113,113,.08)] hover:text-[#f87171]'}`}>Did Not Attend</button>
+                      <span role="group" aria-label={`Attendance of ${p.full_name}`} className="flex-none max-[480px]:ml-[46px] flex items-center gap-[8px]">
+                          {yes || no
+                            ? <TextButton tone="red" on={no} disabled={busy} aria-pressed={no} onClick={() => set(p.id, { attended: no ? undefined : 'no' })}>Did not attend</TextButton>
+                            : canCancelOne(p) && !(editing && editing[p.id]) && <TextButton tone="red" disabled={busy} aria-label={`Cancel the schedule of ${p.full_name}`} title="Cancel schedule" onClick={() => ask('cancel', p)}>Cancel</TextButton>}
+                          {/* Attended. Click again to take it back. Past the deadline it can only lead to Did not attend. */}
+                          <Button variant="primary" className={`${ROW_BUTTON} ${yes ? 'outline-2! outline-[#8fb4ff]! outline-solid! outline-offset-1!' : ''}`} disabled={busy} aria-pressed={yes} title={yes ? 'Marked as attended. Click again to undo' : overdue ? 'Log this applicant' : 'Mark as attended'}
+                            onClick={() => set(p.id, { attended: overdue ? (no ? undefined : 'no') : yes ? undefined : 'yes' })}>Complete</Button>
                       </span>
-                    ) : null}
-                    {loggable ? (canCancelOne(p) && !(editing && editing[p.id]) && (
-                      <button type="button" disabled={busy} aria-label={`Cancel the schedule of ${p.full_name}`} title="Cancel schedule" onClick={() => ask('cancel', p)} className="ui-focus flex-none w-[24px] h-[30px] mx-[-7px] grid place-items-center rounded-[6px] border-0 bg-transparent text-muted cursor-pointer transition-colors hover:text-[#f87171] hover:bg-[rgba(248,113,113,.08)] disabled:opacity-45 disabled:cursor-not-allowed"><LuCalendarX aria-hidden="true" className="w-[15px] h-[15px]" /></button>
-                    )
                     ) : verifying ? (returning?.id === p.id ? null : (
-                      <span className="flex-none flex mr-[-6px]">
-                        <TextButton tone="muted" disabled={busy} onClick={() => setReturning({ id: p.id, remarks: '' })}>Return</TextButton>
-                        {toVerify.length > 1 && <TextButton tone="green" disabled={busy} onClick={() => askVerify([p])}>Verify</TextButton>}
+                      <span className="flex-none flex items-center gap-[8px]">
+                        <TextButton tone="plain" disabled={busy} onClick={() => setReturning({ id: p.id, remarks: '' })}>Return</TextButton>
+                        {toVerify.length > 1 && <Button variant="approve" className={ROW_BUTTON} disabled={busy} onClick={() => askVerify([p])}>Verify</Button>}
                       </span>
                     )) : (
                       <span className="flex-none flex items-center gap-[4px]">
                         {stateOf(p)}
-                        {!solo && <span className="flex mr-[-8px]">
-                          {canAdjust(p) && <TextButton disabled={busy} onClick={() => adjust(p)}>Reschedule</TextButton>}
+                        <span className="flex gap-[8px] mr-[-6px]">
+                          {canAdjust(p) && <TextButton tone="plain" disabled={busy} onClick={() => adjust(p)}>Reschedule</TextButton>}
                           {canCancelOne(p) && <TextButton tone="red" disabled={busy} aria-label={`Cancel the schedule of ${p.full_name}`} title="Cancel schedule" onClick={() => ask('cancel', p)}>Cancel</TextButton>}
                           {canRemove(p) && <TextButton tone="red" disabled={busy} aria-label={`Remove ${p.full_name} from the list`} title="Remove from the list" onClick={() => ask('remove', p)}>Remove</TextButton>}
-                        </span>}
+                        </span>
                       </span>
                     )}
                   </div>
 
-                  {no && (
-                    <div className="ui-fade mt-[10px] pl-[46px] flex items-center gap-[6px]">
-                      <input value={m.reason ?? ''} disabled={busy} onChange={(e) => set(p.id, { reason: e.target.value })} aria-label={`Reason ${p.full_name} did not attend`} placeholder="Reason, e.g. called twice, no answer" className={INPUT} />
-                      {!editing && canAdjust(p) && <TextButton className="mr-[-8px]" disabled={busy || !reasonOk(p)} title={reasonOk(p) ? 'Saves Did Not Attend, then sets a new schedule' : 'Add the reason first'} onClick={() => adjust(p)}>Reschedule</TextButton>}
+                  {((yes && session.type === 'orientation') || no) && (
+                    <div className="ui-fade mt-[6px] flex items-center justify-end gap-[8px]">
+                      {no && !editing && canAdjust(p) && <TextButton tone="plain" disabled={busy || !reasonOk(p)} title={reasonOk(p) ? 'Saves Did Not Attend, then sets a new schedule' : 'Add the reason first'} onClick={() => adjust(p)}>Reschedule</TextButton>}
+                      <span className="w-[200px]">
+                        {no
+                          ? <ReasonPick name={p.full_name} reason={m.reason} other={m.other} disabled={busy} onChange={(patch) => set(p.id, patch)} />
+                          : <PickList label={`Brand ${p.full_name} chose`} placeholder="Brand" value={brandOf(p)} options={brands.map((b) => ({ value: b.id, label: b.name }))} onChange={(brand) => set(p.id, { brand })} disabled={busy} />}
+                      </span>
                     </div>
                   )}
                   {verifying && returning?.id === p.id && (
@@ -341,12 +360,7 @@ export default function SessionPanel({ session, role, focusApplicant, freshIds, 
             {editing && <Button className={FOOT} disabled={busy} onClick={stopEdit}>Cancel</Button>}
             {canLog ? <Button variant={ready.length ? 'primary' : 'outline'} className={FOOT} busy={busy} disabled={!ready.length} onClick={askComplete}>{editing ? 'Save changes' : 'Complete session'}</Button>
               : toVerify.length ? <Button variant="approve" className={FOOT} busy={busy} onClick={() => askVerify(toVerify)}>{toVerify.length > 1 ? `Verify all (${toVerify.length})` : 'Verify'}</Button>
-                : editable.length ? <Button className={FOOT} onClick={startEdit}>Edit</Button>
-                  : solo ? <>
-                    {canCancelOne(solo) && <Button className={`${FOOT} ${RED_HOVER}`} disabled={busy} onClick={() => ask('cancel', solo)}>Cancel schedule</Button>}
-                    {canRemove(solo) && <Button className={`${FOOT} ${RED_HOVER}`} disabled={busy} onClick={() => ask('remove', solo)}>Remove</Button>}
-                    {canAdjust(solo) && <Button className={FOOT} disabled={busy} onClick={() => adjust(solo)}>Reschedule</Button>}
-                  </> : null}
+                : editable.length ? <Button className={FOOT} onClick={startEdit}>Edit</Button> : null}
           </span>
         </div>
       </footer>
@@ -404,7 +418,7 @@ function ScheduleQuestion({ kind, person, reason, session, busy, error, onReason
     <Modal title={cancel ? 'Cancel this schedule?' : 'Remove from the list?'} scheduleHead flush size="small" className="w-[min(500px,100%)]!" onClose={onBack}>
       <div className="flex-[0_1_auto] min-h-0 overflow-y-auto grid gap-[18px] p-[22px_28px_24px] max-[640px]:p-4">
         <div className="flex items-center gap-[12px]">
-          <Avatar name={person.full_name} />
+          <Avatar />
           <span className="min-w-0 grid gap-[3px]"><span className="text-[14px] font-semibold text-text">{person.full_name}</span><span className="text-[13px] text-text-secondary">{session.label}, {nearDay(session.starts_at)}, {timeRange(session.starts_at, session.ends_at)}</span></span>
         </div>
         <p className="m-0 text-[13.5px] leading-[1.55] text-text-secondary">{cancel

@@ -6,7 +6,7 @@ import { ClearButton } from '../Clearable';
 /** Indigo = submit/save/next · green = approve/verify · amber = return · red = reject/delete · outline = cancel. */
 const BUTTON = {
   primary: 'bg-primary text-white border-transparent hover:bg-[var(--primary-hover)]',
-  approve: 'bg-[#22c55e] text-[#06210f] border-transparent hover:bg-[#1fb455]',
+  approve: 'bg-[#16a34a] text-white border-transparent hover:bg-[#15803d]',
   return: 'bg-[rgba(251,191,36,.08)] text-[#d97706] border-[rgba(251,191,36,.5)] hover:bg-[rgba(251,191,36,.16)]',
   reject: 'bg-transparent text-[#ef4444] border-[rgba(248,113,113,.5)] hover:bg-[rgba(248,113,113,.08)]',
   outline: 'bg-transparent text-text border-line-strong hover:bg-hover',
