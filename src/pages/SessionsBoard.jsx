@@ -19,7 +19,7 @@ import { ACTIVITY_COLORS } from '../lib/scheduleSessions';
 import useRemote from '../lib/useRemote';
 import useLiveRefresh from '../lib/useLiveRefresh';
 import { useAuth } from '../context/AuthContext';
-import { Notice } from '../components/ApiUi';
+import { Modal, Notice } from '../components/ApiUi';
 import { SkeletonShape } from '../components/SkeletonView';
 import { SESSIONS } from '../lib/skeletonSamples';
 import { Button, MetricCard, Pager, usePaged, PANEL_STICKY, usePanelInView } from '../components/redesign/ui';
@@ -140,7 +140,7 @@ export default function SessionsBoard() {
   const autoKey = (askedSession ?? mine.find((x) => x.people.some((p) => p.applicant_id === focusApplicant && ['Log overdue', 'Needs log', 'In session'].includes(p.live_status))) ?? mine[0])?.key ?? null;
   const pickedKey = picked === undefined ? autoKey : picked;
   const selected = visible.find((s) => s.key === pickedKey) ?? null;
-  useEffect(() => { const onKey = (e) => { if (e.key === 'Escape') setPicked(null); }; window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey); }, []);
+  useEffect(() => { const onKey = (e) => { if (e.key === 'Escape' && !document.querySelector('[aria-modal="true"]')) setPicked(null); }; window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey); }, []);
   // The dot leaves the list at once, but stays beside the name in the details while they are open.
   const [fresh, setFresh] = useState({ key: null, ids: [] });
   // Opening a session is enough: its blue dot goes away, whatever is done next.
@@ -307,12 +307,27 @@ function SessionPanel({ session, role, focusApplicant, freshIds, newOnly, onDone
     if (failed.length) setError(failed.join(' '));
     setBusy(false);
   };
-  const save = () => each(ready, async (p) => { await logOne(p); forget(p); }, (n) => {
-    const came = ready.filter((p) => marks[p.id].attended === 'yes').length;
+  const save = (list) => each(list, async (p) => { await logOne(p); forget(p); }, (n) => {
+    const came = list.filter((p) => marks[p.id].attended === 'yes').length;
     return `${n} logged.${came ? ' Attended applicants were sent to Admin to verify.' : ''}`;
   });
   // Admin: verify is the approval of the applicant's stage; Return opens the log again for Sales.
   const verify = (list) => each(list, (p) => api.post(`/pipeline/applicants/${p.applicant_id}/review`, { decision: 'approve' }), (n) => `${n} applicant${n > 1 ? 's' : ''} verified and moved to the next stage.`);
+  // Both are asked twice. Who else in the session is left behind is named, the hidden ones too.
+  const [asking, setAsking] = useState(null); // { kind: 'complete' | 'verify', rows, left }
+  const askComplete = () => setAsking({
+    kind: 'complete', list: ready,
+    rows: ready.map((p) => ({ id: p.id, name: p.full_name, came: marks[p.id].attended === 'yes', note: marks[p.id].attended === 'no' ? marks[p.id].reason.trim() : session.type === 'orientation' ? brands.find((b) => String(b.id) === String(brandOf(p)))?.name : '' })),
+    left: session.people.filter((p) => ['In session', 'Needs log', 'Log overdue'].includes(p.live_status) && !ready.includes(p))
+      .map((p) => ({ id: p.id, name: p.full_name, note: marks[p.id]?.attended === 'yes' ? 'No brand chosen yet' : marks[p.id]?.attended === 'no' ? 'No reason yet' : 'Not marked' })),
+  });
+  const askVerify = (list) => setAsking({
+    kind: 'verify', list,
+    rows: list.map((p) => ({ id: p.id, name: p.full_name, came: true, note: session.type === 'orientation' ? p.brand : '' })),
+    left: session.people.filter((p) => ['In session', 'Needs log', 'Log overdue', 'Waiting for Admin'].includes(p.live_status) && !list.includes(p))
+      .map((p) => ({ id: p.id, name: p.full_name, note: p.live_status === 'Waiting for Admin' ? 'Not verified' : 'Not completed by Sales yet' })),
+  });
+  const confirmed = async () => { await (asking.kind === 'complete' ? save(asking.list) : verify(asking.list)); setAsking(null); };
   const [returning, setReturning] = useState(null); // { id, remarks }
   const giveBack = (p) => each([p], async () => { await api.post(`/pipeline/applicants/${p.applicant_id}/review`, { decision: 'return', remarks: returning.remarks.trim() }); setReturning(null); }, () => `${p.full_name} returned to Sales.`);
   // [Adjust Schedule] opens the Schedule activity form in the Master schedule:
@@ -446,8 +461,8 @@ function SessionPanel({ session, role, focusApplicant, freshIds, newOnly, onDone
                 {overdue && !isSales && <span className="text-[13px] text-muted">Waiting for the assigned Sales user to log Did Not Attend and adjust the schedule.</span>}
                 {loggable && (
                   <span className="flex gap-2">
-                    {!overdue && <button type="button" aria-pressed={m.attended === 'yes'} onClick={() => set(p.id, { attended: 'yes' })} className={`${seg} ${m.attended === 'yes' ? 'bg-[rgba(34,197,94,.15)] text-[#4ade80] border-[#22c55e]' : 'border-line text-text-secondary bg-transparent hover:bg-hover'}`}>Attended</button>}
-                    <button type="button" aria-pressed={no} onClick={() => set(p.id, { attended: 'no' })} className={`${seg} ${no ? 'bg-[#dc2626] text-white border-[#dc2626]' : 'border-[rgba(239,68,68,.45)] text-[#f87171] bg-[rgba(239,68,68,.08)] hover:bg-[rgba(239,68,68,.16)]'}`}>Did Not Attend</button>
+                    {!overdue && <button type="button" aria-pressed={m.attended === 'yes'} onClick={() => set(p.id, { attended: m.attended === 'yes' ? undefined : 'yes' })} className={`${seg} ${m.attended === 'yes' ? 'bg-[rgba(34,197,94,.15)] text-[#4ade80] border-[#22c55e]' : 'border-line text-text-secondary bg-transparent hover:bg-hover'}`}>Attended</button>}
+                    <button type="button" aria-pressed={no} onClick={() => set(p.id, { attended: no ? undefined : 'no' })} className={`${seg} ${no ? 'bg-[#dc2626] text-white border-[#dc2626]' : 'border-line text-text-secondary bg-transparent hover:border-[rgba(239,68,68,.45)] hover:text-[#f87171] hover:bg-[rgba(239,68,68,.08)]'}`}>Did Not Attend</button>
                   </span>
                 )}
                 {loggable && m.attended === 'yes' && session.type === 'orientation' && (
@@ -478,7 +493,7 @@ function SessionPanel({ session, role, focusApplicant, freshIds, newOnly, onDone
                 ) : (
                   <span className="flex items-center gap-2">
                     {session.type === 'orientation' && <span className="mr-auto text-[13px] text-text-secondary">Chose <b className="text-text">{p.brand ?? '—'}</b></span>}
-                    {toVerify.length > 1 && <Button variant="approve" className="min-h-[36px]" busy={busy} onClick={() => verify([p])}>Verify</Button>}
+                    {toVerify.length > 1 && <Button variant="approve" className="min-h-[36px]" busy={busy} onClick={() => askVerify([p])}>Verify</Button>}
                     <Button variant="outline" className="min-h-[36px]" disabled={busy} onClick={() => setReturning({ id: p.id, remarks: '' })}>Return</Button>
                   </span>
                 ))}
@@ -493,18 +508,56 @@ function SessionPanel({ session, role, focusApplicant, freshIds, newOnly, onDone
         {error && <span className="text-[12.5px] text-[#ef4444]">{error}</span>}
         {canLog ? (
           <>
-            <Button variant="primary" className={wide} busy={busy} disabled={!ready.length} onClick={save}>Complete session ({ready.length} of {open.length})</Button>
+            <Button variant="primary" className={wide} busy={busy} disabled={!ready.length} onClick={askComplete}>Complete session ({ready.length} of {open.length})</Button>
             <span className="text-[12px] text-muted">One save for everybody. Attended applicants go to Admin to verify.</span>
           </>
         ) : toVerify.length > 0 ? (
           <>
-            <Button variant="approve" className={wide} busy={busy} onClick={() => verify(toVerify)}>{toVerify.length > 1 ? `Verify all (${toVerify.length})` : 'Verify'}</Button>
+            <Button variant="approve" className={wide} busy={busy} onClick={() => askVerify(toVerify)}>{toVerify.length > 1 ? `Verify all (${toVerify.length})` : 'Verify'}</Button>
             <span className="text-[12px] text-muted">Verified applicants move to the next stage.</span>
           </>
         ) : role === 'admin' ? <span className="text-[12.5px] text-muted">The assigned Sales user completes the session; you verify it here.</span>
           : !started ? <span className="text-[12.5px] text-muted">Logging opens when the session starts. You can adjust the schedule before that.</span>
             : <span className="text-[12.5px] text-muted">Every applicant shown here is logged.</span>}
       </div>
+      {asking && <ConfirmSession asking={asking} session={session} busy={busy} onBack={() => { if (!busy) setAsking(null); }} onConfirm={confirmed} />}
     </aside>
+  );
+}
+
+/** The second question before a session is completed (Sales) or verified (Admin). */
+function ConfirmSession({ asking, session, busy, onBack, onConfirm }) {
+  const { kind, rows, left } = asking;
+  const verb = kind === 'complete' ? 'Complete' : 'Verify';
+  const n = rows.length;
+  const people = `${n} applicant${n > 1 ? 's' : ''}`;
+  const row = 'flex justify-between items-baseline gap-4 py-[10px] border-b border-line last:border-b-0 text-[14px]';
+  return (
+    <Modal title={left.length ? `${verb} only ${n} of ${n + left.length} applicants?` : `${verb} ${people}?`} scheduleHead flush size="small" className="w-[min(540px,100%)]!" onClose={onBack}>
+      <div className="flex-[0_1_auto] min-h-0 overflow-y-auto flex flex-col gap-[18px] p-[22px_28px_24px] max-[640px]:p-4">
+        <p className="m-0 text-text-secondary text-[14px] leading-[1.55]">{session.label}, {fullDate(session.starts_at)}, {time(session.starts_at)} – {time(session.ends_at)}</p>
+        <ul aria-label="Included" className="list-none m-0 p-0">
+          {rows.map((p) => (
+            <li key={p.id} className={row}>
+              <span className="flex flex-col gap-[2px] min-w-0"><span className="font-semibold text-text">{p.name}</span>{p.note && <span className="text-[12.5px] text-muted break-words">{p.note}</span>}</span>
+              <span className={`flex-none text-[13px] ${p.came ? 'text-[#4ade80]' : 'text-[#f87171]'}`}>{p.came ? 'Attended' : 'Did Not Attend'}</span>
+            </li>
+          ))}
+        </ul>
+        {left.length > 0 && (
+          <div className="flex flex-col gap-1">
+            <span className="text-[13.5px] font-semibold text-text">Not included</span>
+            <ul aria-label="Not included" className="list-none m-0 p-0">
+              {left.map((p) => <li key={p.id} className={`${row} text-text-secondary`}><span>{p.name}</span><span className="flex-none text-[13px] text-muted">{p.note}</span></li>)}
+            </ul>
+          </div>
+        )}
+        <p className="m-0 text-muted text-[13px] leading-[1.5]">{kind === 'verify' ? `${n > 1 ? 'They move' : `${rows[0].name} moves`} to the next stage.` : rows.some((p) => p.came) ? 'Attended applicants go to Admin to verify.' : 'Marked as Did Not Attend. You can set another schedule after this.'}{left.length > 0 ? ' The others stay open and can be done later.' : ''}</p>
+      </div>
+      <div className="flex-none flex justify-end gap-[10px] p-[16px_28px] max-[640px]:p-4 border-t border-line">
+        <Button variant="outline" className="min-h-[42px]" disabled={busy} onClick={onBack}>Back</Button>
+        <Button variant={kind === 'verify' ? 'approve' : 'primary'} className="min-h-[42px]" busy={busy} onClick={onConfirm}>{left.length ? `Yes, ${verb.toLowerCase()} only ${n}` : `${verb} ${people}`}</Button>
+      </div>
+    </Modal>
   );
 }
