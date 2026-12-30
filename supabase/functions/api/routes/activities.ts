@@ -533,6 +533,8 @@ activityRoutes.post('/activities/:activity/log', role('sales'), async (c) => {
     if (attended && type === 'orientation') await tx.query(`update applicants set preferred_brand_id = $1 where id = $2 and brand_locked_at is null`, [changes.selected_brand_id, applicant.id]);
     await logEvent(tx, applicant, attended ? 'activity_completed' : 'activity_no_show', user.id, { activity_id: activity.id, activity_type: type },
       attended ? changes.result_notes : changes.no_show_reason, { step: type, new_values: { status: changes.status, attended, selected_brand_id: changes.selected_brand_id ?? null } });
+    // Corrected to Did Not Attend before Admin verified it: there is nothing left to verify.
+    if (!attended) await tx.query(`update applicant_stage_submissions set state = 'draft', submitted_at = null, updated_at = now() where applicant_id = $1 and stage = $2 and state = 'submitted'`, [applicant.id, type]);
     // Attended completes the stage's checklist, so the log is also the submission: one save for Sales.
     if (attended) {
       const [current] = await tx.query(`select * from applicants where id = $1`, [applicant.id]);

@@ -496,6 +496,7 @@ async function sessionRows(c: Context<AppEnv>, completed: { from: string; to: st
   }
   const rows = await db.query(
     `select s.id, s.applicant_id, s.activity_type, s.starts_at, s.ends_at, s.status, s.review_status, s.approval_status, s.venue, s.no_show_reason, s.return_reason, s.session_key,
+       (select sp.session_id from schedule_session_participants sp where sp.activity_schedule_id = s.id order by sp.id desc limit 1) as session_id,
        (select jsonb_build_object('start_at', n.requested_start_at, 'end_at', n.requested_end_at, 'message', n.request_message, 'hold_until', n.hold_expires_at, 'joins', n.requested_session_id is not null)
           from schedule_notices n where n.activity_schedule_id = s.id and n.request_state = 'requested' order by n.id desc limit 1) as request,
        (select count(*)::int from activity_schedules x where x.applicant_id = s.applicant_id and x.activity_type = s.activity_type and x.status = 'no_show') as missed,

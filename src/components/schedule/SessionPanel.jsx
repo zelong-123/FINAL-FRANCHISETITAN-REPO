@@ -1,0 +1,388 @@
+// The details of one session in Activities: a short summary, one row for each applicant, and the action
+// of the moment at the bottom. A row opens only what is needed there (brand, reason, request, approval).
+import React, { useCallback, useEffect, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { FaTrashCan, FaXmark } from 'react-icons/fa6';
+import { api, firstValidationMessage } from '../../lib/api';
+import { initialsOf } from '../../lib/initials';
+import { Modal } from '../ApiUi';
+import PickList from '../PickList';
+import { Button, PANEL_STICKY, usePanelInView } from '../redesign/ui';
+import SessionConfirm from './SessionConfirm';
+import { asksToMove, dayLabel, fullDate, nearDay, time, timeRange, toApprove, TO_LOG } from './sessionRows';
+
+/** What happened to an applicant within the last two days: the "New" status of the Master schedule. */
+const RECENT_LABEL = { new: 'Scheduled', joined: 'Joined', merged: 'Merged', moved: 'Rescheduled', change: 'Asked to move', approved: 'Approved' };
+const TONE = { 'Log overdue': 'text-[#f87171]', 'Did Not Attend': 'text-[#f87171]', 'Needs log': 'text-[#fbbf24]', 'In session': 'text-[#38bdf8]', 'Not approved': 'text-[#f87171]', Verified: 'text-[#4ade80]' };
+const INPUT = 'w-full h-[38px] px-[12px] rounded-[8px] border border-line bg-input-bg text-text text-[13.5px] placeholder:text-muted outline-none transition-colors hover:border-line-strong focus:border-[var(--accent)]';
+const SMALL = 'min-h-[36px]! px-[14px]! rounded-[8px]! text-[13px]! font-semibold!';
+const FOOT = 'flex-none min-h-[42px] rounded-[8px]!';
+const SEGMENT = 'ui-focus min-h-[30px] px-[10px] rounded-[6px] border-0 text-[12.5px] font-medium whitespace-nowrap cursor-pointer transition-colors disabled:cursor-not-allowed disabled:opacity-50';
+
+/** An action written as text. */
+function TextButton({ tone = 'accent', className = '', ...rest }) {
+  const color = { accent: 'text-accent-text', green: 'text-[#4ade80]', muted: 'text-text-secondary hover:text-text' }[tone];
+  return <button type="button" className={`ui-focus flex-none px-[8px] py-[5px] rounded-[6px] border-0 bg-transparent text-[13px] font-medium cursor-pointer transition-colors hover:bg-hover disabled:opacity-45 disabled:cursor-not-allowed ${color} ${className}`} {...rest} />;
+}
+/** The same picture as in the session window of the Master schedule. */
+const Avatar = ({ name }) => <span data-sk-block="" aria-hidden="true" className="w-[36px] h-[36px] flex-none grid place-items-center rounded-full text-white text-[12px] font-[700] [background:linear-gradient(135deg,_var(--accent),_var(--accent-2))]">{initialsOf(name)}</span>;
+
+const many = (n) => `${n} applicant${n === 1 ? '' : 's'}`;
+
+export default function SessionPanel({ session, role, focusApplicant, freshIds, newOnly, onDone, onClose }) {
+  const navigate = useNavigate();
+  const panelRef = usePanelInView(session.key);
+  const [brands, setBrands] = useState([]);
+  const [marks, setMarks] = useState({});
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  // Opened for one applicant (from the record): the others in the session stay hidden until asked for.
+  const [showAll, setShowAll] = useState(false);
+  useEffect(() => { api.get('/public/form-config').then((r) => setBrands(r.data.brands)).catch(() => {}); }, []);
+  const isSales = role === 'sales';
+  const isAdmin = role === 'admin';
+  const staff = isSales || isAdmin;
+  const focused = focusApplicant && session.people.some((p) => p.applicant_id === focusApplicant);
+  const people = focused && !showAll ? session.people.filter((p) => p.applicant_id === focusApplicant) : session.people;
+  const others = focused ? session.people.filter((p) => p.applicant_id !== focusApplicant).length : 0;
+
+  // ---- Attendance. Only the assigned Sales user logs (the Sales list only holds their own applicants).
+  // Edit: what was sent can still be corrected until Admin verifies it.
+  const [editing, setEditing] = useState(null); // { activity id: the mark that was sent }
+  const editable = isSales ? people.filter((p) => p.live_status === 'Waiting for Admin') : [];
+  const open = isSales ? people.filter((p) => TO_LOG.includes(p.live_status) || (editing && editing[p.id] && editable.includes(p))) : [];
+  const markable = open.filter((p) => p.live_status !== 'Log overdue');
+  const canLog = open.length > 0;
+  const set = (id, patch) => setMarks((m) => ({ ...m, [id]: { ...(m[id] ?? {}), ...patch } }));
+  const reasonOk = (p) => (marks[p.id]?.reason ?? '').trim().length >= 5;
+  // The brand starts as the one on the applicant's record; Sales changes it only when another was chosen.
+  const brandOf = (p) => marks[p.id]?.brand ?? (p.preferred_brand_id ? String(p.preferred_brand_id) : '');
+  const validOf = (p) => { const m = marks[p.id]; return m && (m.attended === 'yes' ? (session.type !== 'orientation' || brandOf(p)) : m.attended === 'no' && reasonOk(p)); };
+  const changed = (p) => !editing?.[p.id] || marks[p.id]?.attended !== 'yes' || brandOf(p) !== editing[p.id].brand;
+  const ready = open.filter((p) => validOf(p) && changed(p));
+  const marked = open.filter((p) => marks[p.id]?.attended);
+  // Everyone not marked yet becomes Attended; who was marked Did Not Attend stays so.
+  const allMarked = markable.length > 0 && markable.every((p) => marks[p.id]?.attended);
+  const toggleAll = () => setMarks((m) => ({ ...m, ...Object.fromEntries(markable.map((p) => [p.id, { ...(m[p.id] ?? {}), attended: allMarked ? undefined : m[p.id]?.attended ?? 'yes' }])) }));
+  const startEdit = () => {
+    const sent = Object.fromEntries(editable.map((p) => [p.id, { attended: 'yes', brand: p.preferred_brand_id ? String(p.preferred_brand_id) : '' }]));
+    setMarks((m) => ({ ...m, ...sent })); setEditing(sent); setError('');
+  };
+  const stopEdit = () => { setMarks((m) => Object.fromEntries(Object.entries(m).filter(([id]) => !editing[id]))); setEditing(null); setError(''); };
+
+  const logOne = async (p) => {
+    const m = marks[p.id];
+    await api.post(`/activities/${p.id}/log`, { attended: m.attended, selected_brand_id: session.type === 'orientation' && brandOf(p) ? Number(brandOf(p)) : undefined, reason: m.reason, notes: m.notes });
+  };
+  const forget = (p) => setMarks((m) => { const { [p.id]: _gone, ...rest } = m; return rest; });
+  /** One after another: a refused applicant stays in the form with the reason, the others are saved. */
+  const each = async (list, run, done) => {
+    setBusy(true); setError('');
+    const saved = []; const failed = [];
+    for (const p of list) { try { await run(p); saved.push(p); } catch (e) { failed.push(`${p.full_name}: ${firstValidationMessage(e)}`); } }
+    if (saved.length) onDone(done(saved.length));
+    if (failed.length) setError(failed.join(' '));
+    setBusy(false);
+    return !failed.length;
+  };
+  const save = async (list) => {
+    const came = list.filter((p) => marks[p.id].attended === 'yes').length;
+    const all = await each(list, async (p) => { await logOne(p); forget(p); }, (n) => (editing ? 'Changes saved.' : `${n} logged.${came ? ' Attended applicants were sent to Admin to verify.' : ''}`));
+    if (all && editing) stopEdit();
+  };
+
+  // ---- Admin: verify is the approval of the applicant's stage; Return opens the log again for Sales.
+  const toVerify = isAdmin ? people.filter((p) => p.live_status === 'Waiting for Admin') : [];
+  const verify = (list) => each(list, (p) => api.post(`/pipeline/applicants/${p.applicant_id}/review`, { decision: 'approve' }), (n) => `${many(n)} verified and moved to the next stage.`);
+  const [returning, setReturning] = useState(null); // { id, remarks }
+  const giveBack = (p) => each([p], async () => { await api.post(`/pipeline/applicants/${p.applicant_id}/review`, { decision: 'return', remarks: returning.remarks.trim() }); setReturning(null); }, () => `${p.full_name} returned to Sales.`);
+
+  // Both are asked twice. Who else in the session is left behind is named, the hidden ones too.
+  const [asking, setAsking] = useState(null); // { kind: 'complete' | 'edit' | 'verify', list, rows, left }
+  const askComplete = () => setAsking({
+    kind: editing ? 'edit' : 'complete', list: ready,
+    rows: ready.map((p) => ({ id: p.id, name: p.full_name, came: marks[p.id].attended === 'yes', note: marks[p.id].attended === 'no' ? marks[p.id].reason.trim() : session.type === 'orientation' ? brands.find((b) => String(b.id) === String(brandOf(p)))?.name : '' })),
+    left: editing ? [] : session.people.filter((p) => TO_LOG.includes(p.live_status) && !ready.includes(p))
+      .map((p) => ({ id: p.id, name: p.full_name, note: marks[p.id]?.attended === 'yes' ? 'No brand chosen yet' : marks[p.id]?.attended === 'no' ? 'No reason yet' : 'Not marked' })),
+  });
+  const askVerify = (list) => setAsking({
+    kind: 'verify', list,
+    rows: list.map((p) => ({ id: p.id, name: p.full_name, came: true, note: session.type === 'orientation' ? p.brand : '' })),
+    left: session.people.filter((p) => [...TO_LOG, 'Waiting for Admin'].includes(p.live_status) && !list.includes(p))
+      .map((p) => ({ id: p.id, name: p.full_name, note: p.live_status === 'Waiting for Admin' ? 'Not verified' : 'Not completed by Sales yet' })),
+  });
+  const confirmed = async () => { await (asking.kind === 'verify' ? verify(asking.list) : save(asking.list)); setAsking(null); };
+
+  // ---- Another schedule: opens the Schedule activity form in the Master schedule.
+  //  - not logged yet (Scheduled / In session / Needs log): the booking itself moves (Edit form);
+  //  - Did Not Attend (already logged, or marked here with a reason, saved first): a new booking,
+  //    with the applicant and the activity filled in.
+  const bookAgainLink = (p) => `/activities/older?view=master-schedule&applicant_id=${p.applicant_id}&activity_type=${session.type}&applicant_name=${encodeURIComponent(p.full_name ?? '')}`;
+  const adjust = async (p) => {
+    const m = marks[p.id] ?? {};
+    setError('');
+    if (['Did Not Attend', 'Not approved'].includes(p.live_status)) { navigate(bookAgainLink(p)); return; }
+    if (m.attended === 'no') {
+      if (!reasonOk(p)) { setError('Give the reason for Did Not Attend first (at least 5 characters).'); return; }
+      setBusy(true);
+      try { await logOne(p); forget(p); navigate(bookAgainLink(p)); } catch (e) { setError(firstValidationMessage(e)); } finally { setBusy(false); }
+      return;
+    }
+    if (p.live_status === 'Log overdue') { setError('Mark Did Not Attend with a reason first, then reschedule.'); return; }
+    navigate(`/activities/older?view=master-schedule&edit=${p.id}`);
+  };
+  const canAdjust = (p) => staff && (['Awaiting approval', 'Scheduled', 'In session', 'Needs log'].includes(p.live_status) || (p.live_status === 'Log overdue' && isSales) || (['Did Not Attend', 'Not approved'].includes(p.live_status) && !p.rebooked));
+  const adjustLabel = (p) => (['Did Not Attend', 'Not approved'].includes(p.live_status) ? 'Rebook' : 'Reschedule');
+
+  // ---- Requests and approvals.
+  const [rejecting, setRejecting] = useState(null); // { id, reason }
+  const decide = async (p, action) => {
+    setBusy(true); setError('');
+    try {
+      const r = await api.post(`/activities/${p.id}/${action}`, action === 'reject' ? { reason: rejecting.reason.trim() } : {});
+      setRejecting(null); onDone(`${p.full_name}: ${r.message}`);
+    } catch (e) { setError(firstValidationMessage(e)); } finally { setBusy(false); }
+  };
+  const [declining, setDeclining] = useState(null); // { id, reason }
+  const answer = async (p, action) => {
+    setBusy(true); setError('');
+    try {
+      const r = await api.post(`/activities/${p.id}/schedule-request/${action}`, action === 'decline' ? { reason: declining.reason.trim() } : {});
+      setDeclining(null); onDone(r.message);
+    } catch (e) { setError(firstValidationMessage(e)); } finally { setBusy(false); }
+  };
+
+  // ---- Cancel the whole session: Admin only, before it starts, the same as in the Master schedule.
+  const [cancelling, setCancelling] = useState(false);
+  const [remarks, setRemarks] = useState('');
+  const sessionIds = [...new Set(session.people.map((p) => p.session_id))];
+  const canCancel = isAdmin && sessionIds.every(Boolean) && session.people.every((p) => ['Scheduled', 'Awaiting approval'].includes(p.live_status));
+  const closeCancel = useCallback(() => { setCancelling(false); setError(''); }, []);
+  const cancel = async () => {
+    setBusy(true); setError('');
+    try {
+      for (const id of sessionIds) await api.post(`/schedule-sessions/${id}/cancel`, { remarks: remarks.trim() || null });
+      setCancelling(false); onClose(); onDone('Session cancelled.');
+    } catch (e) { setError(firstValidationMessage(e)); } finally { setBusy(false); }
+  };
+
+  // ---- The bottom line: what is left, in a few words.
+  const solo = people.length === 1 && !canLog && !toVerify.length && canAdjust(people[0]) ? people[0] : null;
+  const came = (list) => list.filter((p) => marks[p.id]?.attended === 'yes').length;
+  const count = (yes, no) => [yes && `${yes} attended`, no && `${no} did not attend`].filter(Boolean).join(', ');
+  const missing = marked.find((p) => !validOf(p));
+  const sent = people.filter((p) => ['Waiting for Admin', 'Verified'].includes(p.live_status)).length;
+  const absent = people.filter((p) => p.live_status === 'Did Not Attend').length;
+  const status = canLog
+    ? missing ? (marks[missing.id].attended === 'no' ? 'Add the reason' : 'Choose the brand') : marked.length < open.length ? `${open.length - marked.length} left to mark` : count(came(open), open.length - came(open))
+    : toVerify.length ? `${toVerify.length} to verify`
+      : people.some((p) => TO_LOG.includes(p.live_status)) ? 'Waiting for Sales to log it'
+        : sent + absent === people.length ? count(sent, absent)
+          : people.some((p) => p.live_status === 'Not approved') ? 'Needs a new schedule' : 'Attendance opens at start time';
+
+  /** The state of a row, only when it says more than the status of the whole session. */
+  const stateOf = (p) => {
+    if (p.live_status === 'Waiting for Admin') return <span className="flex-none text-[13px] font-medium text-[#4ade80]">Attended</span>;
+    if (p.live_status === session.status && p.live_status !== 'Did Not Attend') return null;
+    return <span className={`flex-none text-[13px] font-medium ${TONE[p.live_status] ?? 'text-text-secondary'}`}>{p.live_status}</span>;
+  };
+
+  return (
+    <aside ref={panelRef} aria-label="Session detail" className={`flex-[1_1_440px] max-w-[480px] min-w-0 border border-line rounded-[12px] bg-panel flex flex-col animate-[panel-in_.22s_ease-out] ${PANEL_STICKY} lg:overflow-hidden!`}>
+      <header className="flex-none flex items-center gap-[10px] p-[16px_20px]">
+        <button type="button" aria-label="Close details" title="Close (Esc)" onClick={onClose} className="ui-focus flex-none w-[32px] h-[32px] ml-[-8px] grid place-items-center rounded-[8px] border-0 bg-transparent text-muted text-[16px] cursor-pointer transition-colors hover:text-text hover:bg-hover"><FaXmark aria-hidden="true" /></button>
+        <h2 className="m-0 flex-1 min-w-0 text-[16.5px] font-semibold text-text">Session details</h2>
+        <span className={`flex-none text-[13px] font-medium ${TONE[session.status] ?? 'text-text-secondary'}`}>{session.status}</span>
+        {canCancel && <button type="button" aria-label="Cancel session" title="Cancel session" onClick={() => { setRemarks(''); setCancelling(true); }} className="ui-focus flex-none w-[32px] h-[32px] mr-[-8px] grid place-items-center rounded-[8px] border-0 bg-transparent text-muted text-[13.5px] cursor-pointer transition-colors hover:text-[#f87171] hover:bg-[rgba(248,113,113,.1)]"><FaTrashCan aria-hidden="true" /></button>}
+      </header>
+
+      <div className="flex-1 min-h-0 lg:overflow-y-auto p-[2px_20px_22px] flex flex-col gap-[20px]">
+        <section aria-label="Session" className="p-[14px_16px] rounded-[10px] border border-line bg-surface-subtle grid gap-[10px]">
+          <div className="flex justify-between items-start gap-4">
+            <span className="grid gap-[3px] min-w-0"><span className="text-[15px] font-semibold text-text">{session.label}</span><span className="text-[13.5px] text-text">{nearDay(session.starts_at)}, {timeRange(session.starts_at, session.ends_at)}</span></span>
+            {session.brand && <span className="max-w-[45%] text-right text-[13.5px] font-semibold text-text">{session.brand}</span>}
+          </div>
+          <div className="flex justify-between gap-4 text-[13px] text-muted">
+            <span title="Venue">{session.venue ? session.venue.replace(/\s*\(In-person\)$/i, '') : 'No venue'}</span><span title="Handler" className="text-right">{session.handler ?? 'No handler'}</span>
+          </div>
+        </section>
+
+        <section aria-label="Applicants" className="grid gap-[8px]">
+          <div className="flex justify-between items-center min-h-[30px]">
+            <span className="text-[13px] font-medium text-muted">Applicants</span>
+            {markable.length > 1 && !editing && <TextButton className="mr-[-8px]" disabled={busy} onClick={toggleAll}>{allMarked ? 'Clear' : 'Mark all attended'}</TextButton>}
+          </div>
+          <ul className="list-none m-0 p-0 rounded-[10px] border border-line bg-surface-subtle divide-y divide-line">
+            {people.map((p) => {
+              const m = marks[p.id] ?? {};
+              const loggable = open.includes(p);
+              const overdue = p.live_status === 'Log overdue';
+              const yes = loggable && m.attended === 'yes';
+              const no = loggable && m.attended === 'no';
+              const verifying = isAdmin && p.live_status === 'Waiting for Admin';
+              const notes = [
+                verifying && session.type === 'orientation' && `Chose ${p.brand ?? 'no brand'}`,
+                p.recent && `${RECENT_LABEL[p.recent]} ${dayLabel(p.recent_at)}, ${time(p.recent_at)}`,
+                p.live_status === 'Did Not Attend' && p.no_show_reason,
+                p.rebooked && ['Did Not Attend', 'Not approved'].includes(p.live_status) && 'New date booked',
+                p.live_status === 'Not approved' && p.reject_reason,
+                p.kept_reason && !p.change && `New time not approved: ${p.kept_reason}`,
+              ].filter(Boolean);
+              const warnings = [
+                p.missed > 1 && p.live_status !== 'Verified' && `Did not attend ${p.missed} times`,
+                p.review_status === 'returned' && loggable && `Returned by Admin: ${p.return_reason}`,
+                p.late_log && p.live_status === 'Waiting for Admin' && !editing && 'Logged late',
+                overdue && loggable && 'Past the deadline: only Did Not Attend can be logged',
+              ].filter(Boolean);
+              return (
+                <li key={p.id} className={`p-[11px_14px] ${p.applicant_id === focusApplicant && showAll ? 'bg-surface-strong' : ''}`}>
+                  <div className="flex items-center gap-[12px]">
+                    <Avatar name={p.full_name} />
+                    <span className="flex-1 min-w-0 grid gap-[2px]">
+                      <Link to={`/applicants/${p.applicant_id}`} title={`${p.applicant_code}: open the record`} className="justify-self-start text-[14px] leading-[1.35] font-semibold text-text no-underline transition-colors hover:text-accent-text">
+                        {(freshIds.includes(p.id) || p.news) && <span role="img" aria-label="New" title="New" className="session-dot" />}{newOnly && p.recent ? <mark className="new-name">{p.full_name}</mark> : p.full_name}
+                      </Link>
+                      {notes.map((text) => <span key={text} className="text-[12.5px] leading-[1.4] text-muted break-words">{text}</span>)}
+                      {warnings.map((text) => <span key={text} className="text-[12.5px] leading-[1.4] text-[#fbbf24] break-words">{text}</span>)}
+                    </span>
+                    {loggable ? (
+                      <span role="group" aria-label={`Attendance of ${p.full_name}`} className="flex-none flex gap-[2px] p-[3px] rounded-[8px] border border-line bg-input-bg">
+                        {!overdue && <button type="button" disabled={busy} aria-pressed={yes} onClick={() => set(p.id, { attended: yes ? undefined : 'yes' })} className={`${SEGMENT} ${yes ? 'bg-[rgba(74,222,128,.14)] text-[#4ade80]' : 'bg-transparent text-text-secondary hover:bg-hover hover:text-text'}`}>Attended</button>}
+                        <button type="button" disabled={busy} aria-pressed={no} onClick={() => set(p.id, { attended: no ? undefined : 'no' })} className={`${SEGMENT} ${no ? 'bg-[rgba(248,113,113,.18)] text-[#f87171]' : 'bg-transparent text-text-secondary hover:bg-[rgba(248,113,113,.08)] hover:text-[#f87171]'}`}>Did Not Attend</button>
+                      </span>
+                    ) : verifying ? (returning?.id === p.id ? null : (
+                      <span className="flex-none flex mr-[-6px]">
+                        <TextButton tone="muted" disabled={busy} onClick={() => setReturning({ id: p.id, remarks: '' })}>Return</TextButton>
+                        {toVerify.length > 1 && <TextButton tone="green" disabled={busy} onClick={() => askVerify([p])}>Verify</TextButton>}
+                      </span>
+                    )) : (
+                      <span className="flex-none flex items-center gap-[4px]">
+                        {canAdjust(p) && !solo && <TextButton className={stateOf(p) ? '' : 'mr-[-8px]'} disabled={busy} onClick={() => adjust(p)}>{adjustLabel(p)}</TextButton>}
+                        {stateOf(p)}
+                      </span>
+                    )}
+                  </div>
+
+                  {yes && session.type === 'orientation' && (
+                    <div className="ui-fade mt-[10px] pl-[48px]">
+                      <PickList label={`Brand ${p.full_name} chose`} prefix="Brand" placeholder="Choose the brand" value={brandOf(p)} options={brands.map((b) => ({ value: b.id, label: b.name }))} onChange={(brand) => set(p.id, { brand })} disabled={busy} />
+                    </div>
+                  )}
+                  {no && (
+                    <div className="ui-fade mt-[10px] pl-[48px] flex items-center gap-[6px]">
+                      <input value={m.reason ?? ''} disabled={busy} onChange={(e) => set(p.id, { reason: e.target.value })} aria-label={`Reason ${p.full_name} did not attend`} placeholder="Reason, e.g. called twice, no answer" className={INPUT} />
+                      {!editing && canAdjust(p) && <TextButton className="mr-[-8px]" disabled={busy || !reasonOk(p)} title={reasonOk(p) ? 'Saves Did Not Attend, then sets a new schedule' : 'Add the reason first'} onClick={() => adjust(p)}>Rebook</TextButton>}
+                    </div>
+                  )}
+                  {verifying && returning?.id === p.id && (
+                    <Answer value={returning.remarks} onChange={(text) => setReturning({ id: p.id, remarks: text })} label="Reason for returning" placeholder="What should Sales correct?" go="Return to Sales" busy={busy} onGo={() => giveBack(p)} onCancel={() => setReturning(null)} />
+                  )}
+
+                  {asksToMove(p) && (
+                    <div className="mt-[10px] pl-[48px] grid gap-[10px]">
+                      <span className="grid gap-[2px] text-[13px] text-text-secondary">
+                        <span>Asks to move to <b className="font-semibold text-text">{dayLabel(p.request.start_at)}, {timeRange(p.request.start_at, p.request.end_at)}</b></span>
+                        {p.request.message && <span className="break-words">“{p.request.message}”</span>}
+                        <span className="text-[12.5px] text-muted">{p.request.joins ? 'Joins your session at that time. ' : ''}{new Date(p.request.hold_until) > new Date() ? `Held until ${dayLabel(p.request.hold_until)}, ${time(p.request.hold_until)}` : 'No longer held'}{isSales ? '' : '. Sales reviews it first'}</span>
+                      </span>
+                      {isSales && declining?.id !== p.id && <span className="flex gap-[8px]"><Button variant="primary" className={SMALL} busy={busy} onClick={() => answer(p, 'approve')}>Send to Admin</Button><Button className={SMALL} disabled={busy} onClick={() => setDeclining({ id: p.id, reason: '' })}>Decline</Button></span>}
+                    </div>
+                  )}
+                  {isSales && asksToMove(p) && declining?.id === p.id && (
+                    <Answer value={declining.reason} onChange={(text) => setDeclining({ id: p.id, reason: text })} label="Reason for declining" placeholder="Reason, emailed to the applicant" go="Decline request" busy={busy} onGo={() => answer(p, 'decline')} onCancel={() => setDeclining(null)} />
+                  )}
+
+                  {toApprove(p) && (
+                    <div className="mt-[10px] pl-[48px] grid gap-[10px]">
+                      <span className="grid gap-[2px] text-[13px] text-text-secondary">
+                        {p.change
+                          ? <span>{p.change.source === 'applicant' ? 'Asked by the applicant' : 'New time by Sales'}: <b className="font-semibold text-text">{dayLabel(p.change.start_at)}, {timeRange(p.change.start_at, p.change.end_at)}</b></span>
+                          : <span>Set by {p.set_by ?? 'Sales'}</span>}
+                        {p.change?.message && <span className="break-words">“{p.change.message}”</span>}
+                        {(p.change ? p.change.agreed_via : p.agreed_via) && <span className="text-[12.5px] text-muted">Agreed via {p.change ? p.change.agreed_via : p.agreed_via}</span>}
+                        <span className="text-[12.5px] text-muted">{p.change ? 'The current schedule stays until this is approved.' : isAdmin ? 'The applicant is emailed once approved.' : 'Waiting for Admin to approve.'}</span>
+                      </span>
+                      {isAdmin && rejecting?.id !== p.id && <span className="flex gap-[8px]"><Button variant="approve" className={SMALL} busy={busy} onClick={() => decide(p, 'approve')}>Approve</Button><Button className={SMALL} disabled={busy} onClick={() => setRejecting({ id: p.id, reason: '' })}>Reject</Button></span>}
+                    </div>
+                  )}
+                  {isAdmin && toApprove(p) && rejecting?.id === p.id && (
+                    <Answer value={rejecting.reason} onChange={(text) => setRejecting({ id: p.id, reason: text })} label="Reason for not approving" placeholder={p.change?.source === 'applicant' ? 'Reason, for Sales and the applicant' : 'Reason, for Sales'} go="Return to Sales" busy={busy} onGo={() => decide(p, 'reject')} onCancel={() => setRejecting(null)} />
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+          {others > 0 && <TextButton className="justify-self-start ml-[-8px]" aria-pressed={showAll} onClick={() => setShowAll(!showAll)}>{showAll ? 'Hide the others' : `Show all ${session.people.length} applicants`}</TextButton>}
+        </section>
+      </div>
+
+      <footer className="flex-none border-t border-line p-[14px_20px] grid gap-[10px]">
+        {error && !cancelling && <span role="alert" className="text-[12.5px] text-[#f87171]">{error}</span>}
+        <div className="flex items-center justify-between gap-3 min-h-[42px]">
+          <span className="min-w-0 text-[13px] text-muted">{status}</span>
+          <span className="flex-none flex gap-[8px]">
+            {editing && <Button className={FOOT} disabled={busy} onClick={stopEdit}>Cancel</Button>}
+            {canLog ? <Button variant={ready.length ? 'primary' : 'outline'} className={FOOT} busy={busy} disabled={!ready.length} onClick={askComplete}>{editing ? 'Save changes' : 'Complete session'}</Button>
+              : toVerify.length ? <Button variant="approve" className={FOOT} busy={busy} onClick={() => askVerify(toVerify)}>{toVerify.length > 1 ? `Verify all (${toVerify.length})` : 'Verify'}</Button>
+                : editable.length ? <Button className={FOOT} onClick={startEdit}>Edit</Button>
+                  : solo ? <Button className={FOOT} disabled={busy} onClick={() => adjust(solo)}>{adjustLabel(solo)}</Button> : null}
+          </span>
+        </div>
+      </footer>
+
+      {asking && <ConfirmAttendance asking={asking} session={session} busy={busy} onBack={() => { if (!busy) setAsking(null); }} onConfirm={confirmed} />}
+      {cancelling && (
+        <SessionConfirm confirm={{ kind: 'cancel' }} pick={[]} remarks={remarks} setRemarks={setRemarks} busy={busy} error={error} canCancel onClose={closeCancel} onRun={cancel}
+          session={{ start_at: session.starts_at, end_at: session.ends_at, activity_label: session.label, handler: { full_name: session.handler }, venue: session.venue }}
+          participants={session.people.map((p) => ({ id: p.id, applicant: { full_name: p.full_name, applicant_code: p.applicant_code } }))} />
+      )}
+    </aside>
+  );
+}
+
+/** A reason (5 characters or more) with its two buttons. */
+function Answer({ value, onChange, label, placeholder, go, busy, onGo, onCancel }) {
+  return (
+    <div className="ui-fade mt-[10px] pl-[48px] grid gap-[8px]">
+      <input autoFocus value={value} onChange={(e) => onChange(e.target.value)} aria-label={label} placeholder={placeholder} className={INPUT} />
+      <span className="flex gap-[8px]"><Button variant="reject" className={SMALL} busy={busy} disabled={value.trim().length < 5} onClick={onGo}>{go}</Button><Button className={SMALL} disabled={busy} onClick={onCancel}>Cancel</Button></span>
+    </div>
+  );
+}
+
+/** The second question before a session is completed (Sales) or verified (Admin). */
+function ConfirmAttendance({ asking, session, busy, onBack, onConfirm }) {
+  const { kind, rows, left } = asking;
+  const verb = { complete: 'Complete', edit: 'Save changes for', verify: 'Verify' }[kind];
+  const n = rows.length;
+  const people = many(n);
+  const row = 'flex justify-between items-baseline gap-4 py-[10px] border-b border-line last:border-b-0 text-[14px]';
+  return (
+    <Modal title={left.length ? `${verb} only ${n} of ${n + left.length} applicants?` : `${verb} ${people}?`} scheduleHead flush size="small" className="w-[min(540px,100%)]!" onClose={onBack}>
+      <div className="flex-[0_1_auto] min-h-0 overflow-y-auto flex flex-col gap-[18px] p-[22px_28px_24px] max-[640px]:p-4">
+        <p className="m-0 text-text-secondary text-[14px] leading-[1.55]">{session.label}, {fullDate(session.starts_at)}, {timeRange(session.starts_at, session.ends_at)}</p>
+        <ul aria-label="Included" className="list-none m-0 p-0">
+          {rows.map((p) => (
+            <li key={p.id} className={row}>
+              <span className="flex flex-col gap-[2px] min-w-0"><span className="font-semibold text-text">{p.name}</span>{p.note && <span className="text-[12.5px] text-muted break-words">{p.note}</span>}</span>
+              <span className={`flex-none text-[13px] ${p.came ? 'text-[#4ade80]' : 'text-[#f87171]'}`}>{p.came ? 'Attended' : 'Did Not Attend'}</span>
+            </li>
+          ))}
+        </ul>
+        {left.length > 0 && (
+          <div className="flex flex-col gap-1">
+            <span className="text-[13.5px] font-semibold text-text">Not included</span>
+            <ul aria-label="Not included" className="list-none m-0 p-0">
+              {left.map((p) => <li key={p.id} className={`${row} text-text-secondary`}><span>{p.name}</span><span className="flex-none text-[13px] text-muted">{p.note}</span></li>)}
+            </ul>
+          </div>
+        )}
+        <p className="m-0 text-muted text-[13px] leading-[1.5]">{kind === 'verify' ? `${n > 1 ? 'They move' : `${rows[0].name} moves`} to the next stage.` : rows.some((p) => p.came) ? 'Attended applicants go to Admin to verify.' : 'Marked as Did Not Attend. You can set another schedule after this.'}{left.length > 0 ? ' The others stay open and can be done later.' : ''}</p>
+      </div>
+      <div className="flex-none flex justify-end gap-[10px] p-[16px_28px] max-[640px]:p-4 border-t border-line">
+        <Button variant="outline" className="min-h-[42px]" disabled={busy} onClick={onBack}>Back</Button>
+        <Button variant={kind === 'verify' ? 'approve' : 'primary'} className="min-h-[42px]" busy={busy} onClick={onConfirm}>{left.length ? `Yes, ${verb.toLowerCase()} only ${n}` : kind === 'edit' ? 'Save changes' : `${verb} ${people}`}</Button>
+      </div>
+    </Modal>
+  );
+}
