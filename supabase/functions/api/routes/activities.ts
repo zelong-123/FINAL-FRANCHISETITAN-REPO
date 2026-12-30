@@ -735,6 +735,7 @@ activityRoutes.post('/activities/:activity/cancel', staff, async (c) => {
     const [activity] = await tx.query(`select * from activity_schedules where id = $1 for update`, [loaded.id]);
     if (!applicant || applicant.archived_at || !TRACKED_TYPES.includes(activity.activity_type) || activity.approval_status === 'rejected' || !['pending', 'confirmed'].includes(activity.status)) fail('status', 'Only an ongoing schedule can be cancelled.');
     if (sessionStatus(activity) === 'Log overdue') fail('status', 'This session is Log overdue. Log it as Did Not Attend instead.');
+    if (roleName(c) === 'sales' && sessionStatus(activity) === 'Needs log') fail('status', 'This session is over. Log the attendance instead.');
     await dropChange(tx, activity.id);
     const row = await saveActivity(tx, activity, { status: 'cancelled', cancelled_at: new Date(), proposed_changes: null }, user);
     await noteCancelled(tx, row, Number(user.id), reason);

@@ -77,6 +77,11 @@ test('only Admin and the assigned Sales user; after the start too, until it is L
   await q(`update activity_schedules set starts_at = now() - interval '1 hour', ends_at = now() + interval '1 hour' where id = $1`, [act]);
   assert.equal((await cancel(act, 'The office closed early')).status, 200);
   assert.equal((await row(act)).live_status, 'Cancelled');
+  const done = await person();
+  const ended = await book(done, day(31));
+  await q(`update activity_schedules set starts_at = now() - interval '2 hours', ends_at = now() - interval '5 minutes' where id = $1`, [ended]);
+  assert.match(JSON.stringify((await cancel(ended, 'Nobody came today')).json), /Log the attendance/);
+  assert.equal((await cancel(ended, 'The office closed early', admin)).status, 200, 'Admin still can');
   const b = await person();
   const old = await book(b, day(29));
   await q(`update activity_schedules set starts_at = now() - interval '10 days', ends_at = now() - interval '10 days' + interval '2 hours' where id = $1`, [old]);
