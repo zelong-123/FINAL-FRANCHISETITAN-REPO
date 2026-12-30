@@ -182,7 +182,7 @@ export default function SessionsBoard() {
       <SkeletonShape when={first} label="Loading activities" className="flex flex-col gap-[18px]">
       <section aria-label="Session summary" className="flex flex-wrap items-center gap-[8px]">
         {queues.map((x) => <MetricCard quiet fill key={x.key} icon={x.icon} label={x.label} count={x.count} color={x.color} hint={x.hint} on={!showDone && queue === x.key} onClick={() => { setShowDone(false); setQueue(queue === x.key ? '' : x.key); }} />)}
-        <Button variant="primary" className="flex-none ml-auto" onClick={() => navigate('/activities/older?view=master-schedule&book=1')}>Book a session</Button>
+        <Button variant="primary" className="flex-none ml-auto" onClick={() => navigate('/activities/older?view=master-schedule&book=1')}>Schedule activity</Button>
       </section>
 
       <div ref={toolbar} className="flex gap-[6px] flex-wrap items-center">
