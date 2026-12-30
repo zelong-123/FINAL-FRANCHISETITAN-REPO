@@ -2,20 +2,22 @@
 // with its checklist), what happens next, and the profile, notes and history from the record.
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { FaCheck, FaCircleCheck, FaRegCircle, FaUser, FaXmark } from 'react-icons/fa6';
+import { FaCheck, FaCircleCheck, FaRegCircle, FaXmark } from 'react-icons/fa6';
 import { api } from '../../lib/api';
 import { Button, PANEL_STICKY, WaitingChip, fmtDate, usePanelInView, usePanelSlide } from '../redesign/ui';
+import ProfileIcon from '../ProfileIcon';
 import ContactLog, { CHANNEL_LABEL, OUTCOME_LABEL } from '../redesign/ContactLog';
 import { eventText } from '../redesign/HistoryCard';
 import { sourceLabel } from '../inquiries/constants';
 import { FLAG, GOALS, STEPS, days, stageItems } from './stages';
 
+const ACTION = 'min-w-[108px] min-h-[32px]! px-[14px]! rounded-[5px]! text-[11px]! font-bold! uppercase tracking-[.03em]';
 const Bar = ({ w = '60%', className = 'h-[13px]' }) => <span aria-label="Loading" className={`ui-skeleton block ${className}`} style={{ width: w }} />;
 const Heading = ({ children, side }) => <div className="flex justify-between items-center gap-2 min-h-[28px]"><h3 className="m-0 text-[13.5px] font-semibold text-text">{children}</h3>{side}</div>;
 
 export default function ApplicantPanel({ row, role, closing, onChanged, onClose }) {
   const panel = usePanelInView(row.id);
-  const { slide } = usePanelSlide(closing, panel);
+  const { box, slide } = usePanelSlide(closing);
   const navigate = useNavigate();
   // The row has the current stage already; the other stages, the profile, the notes and the history come from the record.
   const [data, setData] = useState(null);
@@ -52,7 +54,7 @@ export default function ApplicantPanel({ row, role, closing, onChanged, onClose 
   };
 
   const canReview = role === 'admin' && row.waiting_on === 'Admin';
-  const primary = canReview && tab === row.stage ? 'Open to review' : 'Open stage page';
+  const primary = canReview && tab === row.stage ? 'Open to review' : 'Open page';
   const facts = [
     ['In stage', days(row.days_in_stage)],
     ...(row.days_as_applicant == null ? [] : [['As applicant', days(row.days_as_applicant)]]),
@@ -68,27 +70,30 @@ export default function ApplicantPanel({ row, role, closing, onChanged, onClose 
   const waitingBars = <span className="flex flex-col gap-[12px]"><Bar w="70%" /><Bar w="50%" /><Bar w="62%" /></span>;
 
   return (
-    // The 114px leave room for the line of notes under the table: the end of the page never pushes the panel up.
-    <aside ref={panel} aria-label="Applicant detail" inert={closing} className={`flex-[1_1_480px] max-w-[780px] min-w-0 border border-line rounded-[10px] bg-panel flex flex-col ${slide} ${PANEL_STICKY} lg:overflow-hidden! lg:max-h-[max(420px,calc(100vh-var(--header-height,72px)-114px))]!`}>
-      <header className="flex-none relative isolate overflow-hidden p-[18px_20px_16px] flex items-start gap-[16px]">
+    <aside ref={box} aria-label="Applicant detail" inert={closing} className={`flex-[1_1_480px] max-w-[780px] min-w-0 border border-line rounded-[10px] bg-panel lg:relative lg:self-stretch lg:min-h-[min(640px,calc(100vh-var(--header-height,72px)-24px))] ${slide}`}>
+      {/* The box is as long as the table; what is in it stays in view while the page scrolls. */}
+      <div className="lg:absolute lg:inset-0">
+      <div ref={panel} className={`flex flex-col rounded-[9px] lg:h-full ${PANEL_STICKY} lg:overflow-hidden!`}>
+      <header className="flex-none relative isolate overflow-hidden p-[18px_20px_16px] flex items-center gap-[16px]">
         <svg aria-hidden="true" viewBox="0 0 640 150" preserveAspectRatio="none" className="absolute inset-0 -z-10 w-full h-full text-primary">
           <path d="M250 0c40 60 130 30 190 74s120 60 200 40V0z" fill="currentColor" fillOpacity=".09" /><path d="M400 0c30 40 90 26 130 54s70 30 110 24V0z" fill="currentColor" fillOpacity=".12" />
         </svg>
-        <span aria-hidden="true" className="flex-none grid place-items-center w-[64px] h-[64px] rounded-full bg-primary-soft text-primary-text text-[27px]"><FaUser /></span>
+        <ProfileIcon size={78} />
         <div className="flex-1 min-w-0 flex flex-col gap-[12px]">
           <div>
-            <div className="flex flex-wrap items-baseline gap-x-[10px]">
+            <div className="flex flex-wrap items-baseline gap-x-[10px] pr-[30px]">
               <h2 className="m-0 text-[20px] leading-tight font-extrabold text-text break-words">{row.name}</h2>
               {row.flag && <span className={`text-[13px] font-bold ${FLAG[row.flag] ?? 'text-muted'}`}>{row.flag}</span>}
               {active && <span className="text-[13px] font-bold text-[#22c55e]">Active franchisee</span>}
             </div>
             <div className="mt-[2px] text-[12.5px] text-text-secondary">{row.code} · {row.brand ?? 'No brand yet'} · Handled by {row.sales ?? 'nobody yet'}</div>
           </div>
-          <dl className="m-0 flex flex-wrap gap-x-[24px] gap-y-[8px]">
-            {facts.map(([k, v]) => <div key={k} className="flex flex-col-reverse"><dt className="text-[11.5px] text-text-secondary">{k}</dt><dd className="m-0 text-[13px] font-bold text-text tabular-nums">{v}</dd></div>)}
-          </dl>
+          {/* A thin line between the facts; the one before the first fact of a row falls outside the box. */}
+          <div className="overflow-hidden"><dl className="m-0 -ml-[11px] flex flex-wrap gap-y-[8px]">
+            {facts.map(([k, v]) => <div key={k} className="flex flex-col-reverse px-[10px] border-l border-line-strong"><dt className="text-[11.5px] text-text-secondary">{k}</dt><dd className="m-0 text-[13px] font-bold text-text tabular-nums">{v}</dd></div>)}
+          </dl></div>
         </div>
-        <button type="button" aria-label="Close details" title="Close (Esc)" onClick={onClose} className="ui-focus flex-none grid place-items-center w-[32px] h-[32px] -mr-[6px] rounded-[8px] border-0 bg-transparent text-muted text-[15px] cursor-pointer transition-colors hover:text-text hover:bg-hover"><FaXmark aria-hidden="true" /></button>
+        <button type="button" aria-label="Close details" title="Close (Esc)" onClick={onClose} className="ui-focus absolute top-[12px] right-[12px] grid place-items-center w-[32px] h-[32px] rounded-[8px] border-0 bg-transparent text-muted text-[15px] cursor-pointer transition-colors hover:text-text hover:bg-hover"><FaXmark aria-hidden="true" /></button>
       </header>
 
       <div ref={tabs} role="tablist" aria-label="Stages of this applicant" onKeyDown={onTabKey} className="ui-scroll flex-none relative flex overflow-x-auto px-[8px] border-b border-line">
@@ -108,9 +113,9 @@ export default function ApplicantPanel({ row, role, closing, onChanged, onClose 
       <div ref={body} role="tabpanel" id="stage-panel" aria-labelledby={`stage-tab-${tab}`} className="ui-scroll flex-1 min-h-0 lg:overflow-y-auto p-[16px_20px_20px] flex flex-col gap-[16px]">
         <StageTab key={tab} step={STEPS.find((s) => s.key === tab)} state={stateOf(STEPS.findIndex((s) => s.key === tab))} row={row} data={data} failed={failed} again={again} />
 
-        <div className="flex-none grid grid-cols-[repeat(auto-fit,minmax(180px,1fr))] gap-[10px]">
-          <Button variant="primary" onClick={() => navigate(`/applicants/${row.id}`, { state: { stage: tab } })}>{primary}</Button>
-          <Button variant="outline" onClick={() => navigate(`/applicants/${row.id}/detail`)}>Open full record</Button>
+        <div className="flex-none flex flex-wrap justify-end gap-[12px]">
+          <Button variant="outline" className={ACTION} title="Open the full record" onClick={() => navigate(`/applicants/${row.id}/detail`)}>Open record</Button>
+          <Button variant="primary" className={ACTION} title="Open the page of this stage" onClick={() => navigate(`/applicants/${row.id}`, { state: { stage: tab } })}>{primary}</Button>
         </div>
 
         <div className="flex-none grid grid-cols-[repeat(auto-fit,minmax(210px,1fr))] gap-x-[24px] gap-y-[18px] pt-[14px] border-t border-line">
@@ -134,6 +139,8 @@ export default function ApplicantPanel({ row, role, closing, onChanged, onClose 
             </section>
           </div>
         </div>
+      </div>
+      </div>
       </div>
     </aside>
   );

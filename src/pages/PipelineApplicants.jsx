@@ -14,9 +14,10 @@ import { Notice } from '../components/ApiUi';
 import useRecordNews, { newsPages } from '../lib/useRecordNews';
 import { NewsDot, Pager, StageBar, WaitingChip, WHO_STYLE, usePaged, PageTurn, useAutoPosition, useSlideOut } from '../components/redesign/ui';
 import ApplicantPanel from '../components/applicants/ApplicantPanel';
+import ProfileIcon from '../components/ProfileIcon';
 import TrendCard from '../components/applicants/TrendCard';
-import { FLAG, GOALS, buildUp, days, stageDays } from '../components/applicants/stages';
-import { FaCalendarDay, FaChevronDown, FaCircleExclamation, FaTriangleExclamation, FaUser, FaUserClock } from 'react-icons/fa6';
+import { FLAG, GOALS, buildUp, stageDays } from '../components/applicants/stages';
+import { FaCalendarDay, FaChevronDown, FaCircleExclamation, FaTriangleExclamation, FaUserClock } from 'react-icons/fa6';
 import EmptyArt from '../components/EmptyArt';
 import { ClearButton } from '../components/Clearable';
 
@@ -90,9 +91,9 @@ export default function PipelineApplicants() {
   const q = data?.queues && { ...data.queues, me, waiting_on_me: base.filter((r) => r.waiting_on === me).length, overdue: base.filter((r) => r.flag === 'Overdue').length, stalled: base.filter((r) => r.flag === 'Stalled').length };
   // Sales only sees their own applicants: no Sales column. Next action shows in the side panel.
   const showSales = role !== 'sales';
-  // With the details open the table is narrower: the days get columns of their own when they fit, a short line under the stage when not.
+  // With the details open the table is narrower, with the same columns.
   const open = Boolean(selected);
-  const cols = open ? `gap-x-[12px]! px-4! grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)_84px] @min-[580px]/list:grid-cols-[minmax(0,2fr)_minmax(0,.95fr)_56px_70px_84px] ${showSales ? '@min-[700px]/list:grid-cols-[minmax(0,2fr)_minmax(0,.95fr)_56px_70px_84px_96px]' : ''}` : showSales ? 'grid-cols-[minmax(0,2fr)_minmax(0,2fr)_minmax(0,.9fr)_minmax(0,1.1fr)]' : 'grid-cols-[minmax(0,2fr)_minmax(0,2fr)_minmax(0,1fr)]';
+  const cols = open ? `gap-x-[10px]! px-[14px]! ${showSales ? 'grid-cols-[minmax(0,1fr)_minmax(0,1fr)_78px_80px] @min-[620px]/list:grid-cols-[minmax(0,1fr)_minmax(214px,1fr)_78px_80px]' : 'grid-cols-[minmax(0,1fr)_minmax(0,1fr)_84px] @min-[560px]/list:grid-cols-[minmax(0,1fr)_minmax(214px,1fr)_84px]'}` : showSales ? 'grid-cols-[minmax(0,2fr)_minmax(0,2fr)_minmax(0,.9fr)_minmax(0,1.1fr)]' : 'grid-cols-[minmax(0,2fr)_minmax(0,2fr)_minmax(0,1fr)]';
   const setStage = (s) => setParams(s === 'all' ? {} : { stage: s });
   const setView = (v) => { setPicked(null); setParams(v === 'board' ? { view: 'board' } : {}); };
 
@@ -158,10 +159,10 @@ export default function PipelineApplicants() {
       {error && <Notice type="error">{error}</Notice>}
       {board ? <StageBoard data={data} rows={rows} newsOf={newsOf} onOpen={(id) => navigate(`/applicants/${id}`)} /> : (
       <div ref={listBox} className="flex flex-wrap gap-4 items-start">
-        <div onClickCapture={onTableClick} className={`@container/list min-w-0 border border-line rounded-[10px] bg-panel overflow-x-auto ${detail ? 'flex-[1.15_1_500px]' : 'flex-[999_1_640px]'}`}>
+        <div onClickCapture={onTableClick} className={`@container/list min-w-0 border border-line rounded-[10px] bg-panel overflow-x-auto ${detail ? 'flex-[3_1_510px]' : 'flex-[999_1_640px]'}`}>
           <div className={open ? 'min-w-[440px]' : 'min-w-[620px]'}>
             <div className={`grid ${cols} gap-x-8 px-5 py-3 border-b border-line text-[11px] font-bold tracking-[.08em] uppercase text-muted`}>
-              <span>Applicant</span><button type="button" aria-expanded={showBars} title={showBars ? 'Hide the progress bars' : 'Show the progress bars'} onClick={() => setShowBars(!showBars)} className="ui-focus justify-self-start inline-flex items-center gap-[7px] p-0 border-0 bg-transparent [font:inherit] tracking-[.08em] uppercase text-muted cursor-pointer hover:text-text">Stage <FaChevronDown aria-hidden="true" className={`text-[10px] transition-transform duration-150 ${showBars ? 'rotate-180' : ''}`} /></button>{open && <><span className="hidden @min-[580px]/list:block" /><span className="hidden @min-[580px]/list:block" /></>}<span className="whitespace-nowrap">Waiting on</span>{showSales && <span className={open ? 'hidden @min-[700px]/list:block' : ''}>Sales</span>}
+              <span>Applicant</span><button type="button" aria-expanded={showBars} title={showBars ? 'Hide the progress bars' : 'Show the progress bars'} onClick={() => setShowBars(!showBars)} className="ui-focus justify-self-start inline-flex items-center gap-[7px] p-0 border-0 bg-transparent [font:inherit] tracking-[.08em] uppercase text-muted cursor-pointer hover:text-text">Stage <FaChevronDown aria-hidden="true" className={`text-[10px] transition-transform duration-150 ${showBars ? 'rotate-180' : ''}`} /></button><span className="whitespace-nowrap">Waiting on</span>{showSales && <span>Sales</span>}
             </div>
             {rows.length === 0 ? (query || brand || waiting || flag
                 ? <EmptyArt art={query ? 'search' : 'people'} title={query ? 'No *applicants* found' : 'No *applicants* match your filters'} text={query ? 'Check the spelling, or try a code, phone number or email.' : 'Try another brand, stage or follow-up.'} />
@@ -172,18 +173,17 @@ export default function PipelineApplicants() {
                 <button key={r.id} data-sk-open="" type="button" aria-pressed={on} onClick={(e) => onRow(e, r)}
                   className={`w-full text-left grid ${cols} gap-x-8 items-center px-5 py-[14px] border-0 border-b border-line cursor-pointer text-text ${on ? 'bg-surface-strong' : 'bg-transparent hover:bg-hover'}`}
                   style={{ borderLeft: `3px solid ${on ? '#6366f1' : 'transparent'}` }}>
-                  <span className={`flex items-center min-w-0 ${open ? 'gap-[10px]' : 'gap-[13px]'}`}>
-                    <span aria-hidden="true" data-sk-block="" className={`flex-none grid place-items-center w-[38px] h-[38px] rounded-full text-[15px] transition-colors ${on ? 'bg-primary-soft text-primary-text' : 'bg-surface-strong text-muted'}`}><FaUser /></span>
-                    <span className="flex flex-col gap-[2px] min-w-0"><span className="flex items-center min-w-0 text-[15px] font-bold"><NewsDot news={newsOf(r)} /><span className="truncate">{r.name}</span></span><span title={`${r.code} · ${r.brand ?? 'No brand yet'}`} className={`${open ? 'text-[12px]' : 'text-[12.5px]'} text-muted truncate`}>{r.code} · {r.brand ?? 'No brand yet'}</span></span>
+                  <span className={`flex items-center min-w-0 ${open ? 'gap-[9px]' : 'gap-[13px]'}`}>
+                    <ProfileIcon size={open ? 36 : 38} className={open ? 'hidden @min-[560px]/list:block' : ''} />
+                    <span className="flex flex-col gap-[2px] min-w-0"><span className="flex items-center min-w-0 text-[15px] font-bold"><NewsDot news={newsOf(r)} /><span className="truncate">{r.name}</span></span><span title={`${r.code} · ${r.brand ?? 'No brand yet'}`} className={`${open ? 'text-[11.5px]' : 'text-[12.5px]'} text-muted ${open ? '@min-[560px]/list:truncate' : 'truncate'}`}>{r.code} · {r.brand ?? 'No brand yet'}</span></span>
                   </span>
                   <span className="flex flex-col gap-[6px] min-w-0 max-w-[270px]">
-                    <span className={`flex items-baseline gap-x-2 ${open ? '@min-[580px]/list:flex-col' : ''}`}><span className="text-[13px] font-semibold text-text-secondary truncate">{r.stage_number ? `${r.stage_number}. ` : ''}{r.stage_short}</span>{r.flag && <span className={`flex-none text-[12px] font-semibold ${FLAG[r.flag]}`}>{r.flag}</span>}</span>
+                    <span className={`flex items-baseline gap-x-2 ${open ? 'flex-wrap' : ''}`}><span className="text-[13px] font-semibold text-text-secondary truncate">{r.stage_number ? `${r.stage_number}. ` : ''}{r.stage_short}</span>{r.flag && <span className={`flex-none text-[12px] font-semibold ${FLAG[r.flag]}`}>{r.flag}</span>}</span>
                     {showBars && <span className="ui-fade"><StageBar index={r.stage_index} height={4} /></span>}
-                    <span title={stageDays(r)} className={`text-[12px] text-muted tabular-nums ${open ? '@min-[580px]/list:hidden' : ''}`}>{open ? <><span className="block">{days(r.days_in_stage)} in stage</span>{r.days_as_applicant != null && <span className="block">{days(r.days_as_applicant)} as applicant</span>}</> : stageDays(r)}</span>
+                    <span title={stageDays(r)} className={`${open ? 'text-[11.5px]' : 'text-[12px]'} text-muted tabular-nums`}>{stageDays(r)}</span>
                   </span>
-                  {open && <><Days n={r.days_in_stage} label="In stage" /><Days n={r.days_as_applicant} label="As applicant" /></>}
                   <span><WaitingChip who={r.waiting_on} size="text-[14px]" /></span>
-                  {showSales && <span className={`text-[13.5px] text-muted ${open ? 'hidden @min-[700px]/list:block' : ''}`}>{r.sales ?? 'Unassigned'}</span>}
+                  {showSales && <span className={`${open ? 'text-[13px]' : 'text-[13.5px]'} text-muted`}>{r.sales ?? 'Unassigned'}</span>}
                 </button>
               );
             })}</PageTurn>}
@@ -207,9 +207,6 @@ export default function PipelineApplicants() {
     </div>
   );
 }
-
-/** A number of days with its name under it (the narrower table, beside the details). */
-const Days = ({ n, label }) => <span className="hidden @min-[580px]/list:flex flex-col gap-[2px]"><span className="text-[13px] font-bold tabular-nums whitespace-nowrap">{n == null ? '—' : days(n)}</span><span className="text-[11.5px] text-muted whitespace-nowrap">{label}</span></span>;
 
 // Stage board (canvas "Applicants — stage board"): one column per stage 2–7. Cards are read-only
 // and open the record; a card moves only when Admin verifies its stage.

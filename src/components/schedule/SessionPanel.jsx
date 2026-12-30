@@ -2,6 +2,7 @@
 // of the moment at the bottom. A row opens only what is needed there (brand, reason, request, approval).
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import ProfileIcon from '../ProfileIcon';
 import { LuChevronDown, LuMapPin, LuTrash2, LuUser, LuX } from 'react-icons/lu';
 import { useAuth } from '../../context/AuthContext';
 import { api, firstValidationMessage } from '../../lib/api';
@@ -28,13 +29,6 @@ function TextButton({ tone = 'accent', on = false, className = '', ...rest }) {
   const color = { accent: 'text-accent-text hover:bg-hover', plain: 'text-text underline underline-offset-[3px] hover:bg-hover', red: `text-[#f87171] hover:underline underline-offset-[3px] ${on ? 'underline' : ''}` }[tone];
   return <button type="button" className={`ui-focus flex-none px-[6px] py-[5px] rounded-[6px] border-0 bg-transparent text-[12.5px] font-medium whitespace-nowrap cursor-pointer transition-colors disabled:opacity-45 disabled:cursor-not-allowed ${color} ${className}`} {...rest} />;
 }
-const Avatar = () => (
-  <svg data-sk-block="" aria-hidden="true" viewBox="0 0 36 36" className="w-[36px] h-[36px] flex-none rounded-full">
-    <circle cx="18" cy="18" r="18" fill="#2f3b94" />
-    <circle cx="18" cy="13.6" r="5.4" fill="#111726" />
-    <path d="M7.4 27.2c1.9-4.2 6-6.6 10.6-6.6s8.7 2.4 10.6 6.6A14 14 0 0 1 18 32a14 14 0 0 1-10.6-4.8Z" fill="#111726" />
-  </svg>
-);
 
 /** Why somebody did not attend. "Others" turns the list into a text box. */
 const REASONS = ['No show, no notice', 'Could not be contacted', 'Schedule conflict', 'Sick or emergency', 'Arrived too late', 'No longer interested'];
@@ -265,7 +259,7 @@ export default function SessionPanel({ session, role, focusApplicant, freshIds, 
               return (
                 <li key={p.id} className={`p-[14px_14px] ${p.applicant_id === focusApplicant && showAll ? 'bg-surface-strong' : ''}`}>
                   <div className="flex max-[480px]:flex-wrap items-center gap-x-[10px] gap-y-[8px]">
-                    <Avatar />
+                    <ProfileIcon />
                     <span className="flex-1 max-[480px]:basis-[60%] min-w-0 grid gap-[2px]">
                       <Link to={`/applicants/${p.applicant_id}`} title={`${p.applicant_code}: open the record`} className="justify-self-start text-[13px] leading-[1.35] font-bold uppercase text-text no-underline transition-colors hover:text-accent-text">
                         {(freshIds.includes(p.id) || p.news) && <span role="img" aria-label="New" title="New" className="session-dot" />}{newOnly && p.recent ? <mark className="new-name">{p.full_name}</mark> : p.full_name}
@@ -418,7 +412,7 @@ function ScheduleQuestion({ kind, person, reason, session, busy, error, onReason
     <Modal title={cancel ? 'Cancel this schedule?' : 'Remove from the list?'} scheduleHead flush size="small" className="w-[min(500px,100%)]!" onClose={onBack}>
       <div className="flex-[0_1_auto] min-h-0 overflow-y-auto grid gap-[18px] p-[22px_28px_24px] max-[640px]:p-4">
         <div className="flex items-center gap-[12px]">
-          <Avatar />
+          <ProfileIcon />
           <span className="min-w-0 grid gap-[3px]"><span className="text-[14px] font-semibold text-text">{person.full_name}</span><span className="text-[13px] text-text-secondary">{session.label}, {nearDay(session.starts_at)}, {timeRange(session.starts_at, session.ends_at)}</span></span>
         </div>
         <p className="m-0 text-[13.5px] leading-[1.55] text-text-secondary">{cancel

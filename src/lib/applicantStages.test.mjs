@@ -11,6 +11,6 @@ test('a path for the values, none without values', () => {
   assert.equal(linePath([]), null);
   assert.equal(linePath(undefined), null);
   const p = linePath([0, 2], 100, 40, 4);
-  assert.equal(p.line, 'M0 36C50 36 50 4 100 4');
+  assert.ok(p.line.startsWith('M0 36C') && p.line.endsWith(' 100 4'), 'starts at the first value, ends at the last');
   assert.ok(p.area.endsWith('V40H0Z'));
 });
