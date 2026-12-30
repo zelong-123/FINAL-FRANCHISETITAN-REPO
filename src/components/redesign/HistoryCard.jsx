@@ -9,7 +9,7 @@ import Clearable from '../Clearable';
 export const EVENT_LABEL = {
   stage_entered: 'Moved to the next stage', stage_submitted: 'Stage submitted for review', stage_approved: 'Stage approved', stage_returned: 'Stage returned to Sales',
   stage_rejected: 'Applicant rejected', loi_signed: 'LOI e-signed by the applicant', agreement_signed: 'Agreement e-signed by the applicant', application_signed: 'Application form e-signed',
-  activity_completed: 'Attendance logged: Attended', activity_no_show: 'Attendance logged: Did Not Attend', follow_up_logged: 'Contact logged', applicant_question: 'Question from the applicant',
+  activity_completed: 'Attendance logged: Attended', activity_no_show: 'Attendance logged: Did Not Attend', schedule_cancelled: 'Schedule cancelled', follow_up_logged: 'Contact logged', applicant_question: 'Question from the applicant',
   converted: 'Created from the inquiry', sales_assigned: 'Sales assigned', agreement_countersigned: 'Agreement signed for Franchise Titan',
   clearance_uploaded: 'Proof of payment sent by the applicant', clearance_submitted: 'Payment clearance submitted', clearance_confirmed: 'Payment clearance confirmed', clearance_returned: 'Payment clearance returned to Sales',
   schedule_change_requested: 'The applicant asked for another schedule', schedule_change_endorsed: 'Schedule request agreed by Sales, sent to Admin',

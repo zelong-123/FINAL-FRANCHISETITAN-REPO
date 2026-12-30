@@ -10,6 +10,7 @@ const BUTTON = {
   return: 'bg-[rgba(251,191,36,.08)] text-[#d97706] border-[rgba(251,191,36,.5)] hover:bg-[rgba(251,191,36,.16)]',
   reject: 'bg-transparent text-[#ef4444] border-[rgba(248,113,113,.5)] hover:bg-[rgba(248,113,113,.08)]',
   outline: 'bg-transparent text-text border-line-strong hover:bg-hover',
+  danger: 'bg-[#c9374a] text-white border-transparent hover:bg-[#dc4257]',
 };
 export function Button({ variant = 'outline', className = '', busy = false, children, disabled, ...rest }) {
   return (

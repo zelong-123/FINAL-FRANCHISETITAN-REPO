@@ -476,7 +476,7 @@ redesignRoutes.post('/pipeline/applicants/:applicant/activate', admin, async (c)
 });
 
 // ---- Activities & Schedule · Pipeline: sessions with live statuses (no automatic Did Not Attend) ----
-const SESSION_STATUS = sessionStatus; // one rule for the record checklist and the Pipeline list
+const SESSION_STATUS = (r: Row) => (r.status === 'cancelled' ? 'Cancelled' : sessionStatus(r)); // one rule for the record checklist and the Pipeline list
 
 /** The Pipeline list: everything still open (Verified sessions are left out). With `completed`, only the
  * verified sessions whose day falls in [from, to] (Manila dates), for "Show completed". */
@@ -502,7 +502,7 @@ async function sessionRows(c: Context<AppEnv>, completed: { from: string; to: st
        (select count(*)::int from activity_schedules x where x.applicant_id = s.applicant_id and x.activity_type = s.activity_type and x.status = 'no_show') as missed,
        (select jsonb_build_object('start_at', k.start_at, 'end_at', k.end_at, 'source', k.source, 'agreed_via', k.agreed_via, 'message', k.message)
           from schedule_changes k where k.activity_schedule_id = s.id and k.state = 'waiting' limit 1) as change,
-       s.agreed_via, s.reject_reason, (select full_name from users u where u.id = s.scheduled_by_user_id) as set_by,
+       s.agreed_via, s.reject_reason, s.cancel_reason, (select full_name from users u where u.id = s.cancelled_by_user_id) as cancelled_by, (select full_name from users u where u.id = s.scheduled_by_user_id) as set_by,
        (select k.decline_reason from schedule_changes k where k.activity_schedule_id = s.id and k.state = 'declined' and k.decided_at = s.news_at limit 1) as kept_reason,
        case when s.news_at is not null and (s.news_by_user_id is distinct from $1::bigint or (s.news_kind in ${OWN_NEWS} and s.news_at > now() - interval '2 days'))
          and not exists (select 1 from activity_schedule_views v where v.activity_schedule_id = s.id and v.user_id = $1::bigint and v.seen_at >= s.news_at) then s.news_kind end as news,
@@ -512,7 +512,9 @@ async function sessionRows(c: Context<AppEnv>, completed: { from: string; to: st
        (select name from brands b where b.id = coalesce(s.selected_brand_id, a.preferred_brand_id)) as brand,
        (select full_name from users u where u.id = coalesce(s.assigned_to_user_id, a.assigned_sales_user_id)) as handler
      from activity_schedules s join applicants a on a.id = s.applicant_id
-     where s.activity_type in ('orientation', 'training') and s.status <> 'cancelled'
+     where s.activity_type in ('orientation', 'training') and s.list_removed_at is null
+       -- Missed or cancelled, and booked again since: only the new booking is listed.
+       and not (s.status in ('no_show', 'cancelled') and exists (select 1 from activity_schedules x where x.applicant_id = s.applicant_id and x.activity_type = s.activity_type and x.id > s.id))
        and (s.approval_status <> 'rejected' or (s.reject_reason is not null and s.approved_at > now() - interval '14 days'
          and not exists (select 1 from activity_schedules x where x.applicant_id = s.applicant_id and x.activity_type = s.activity_type and x.id > s.id)))
        and a.archived_at is null and coalesce(a.status, '') <> 'rejected' ${mine}
@@ -521,7 +523,7 @@ async function sessionRows(c: Context<AppEnv>, completed: { from: string; to: st
   );
   // News matters while the session is still ahead; the request of an applicant is for its Sales user.
   // A logged attendance is news for Admin, who verifies it.
-  const newsOf = (r: Row, status: string) => (r.news === 'logged' ? (status === 'Waiting for Admin' && roleName(c) === 'admin' ? r.news : null) : ['Scheduled', 'Awaiting approval', 'Not approved'].includes(status) && (r.news !== 'request' || roleName(c) === 'sales') ? r.news : null);
+  const newsOf = (r: Row, status: string) => (r.news === 'logged' ? (status === 'Waiting for Admin' && roleName(c) === 'admin' ? r.news : null) : ['Scheduled', 'Awaiting approval', 'Not approved', 'Cancelled'].includes(status) && (r.news !== 'request' || roleName(c) === 'sales') ? r.news : null);
   const out = rows.map((r) => ({ ...r, news: newsOf(r, SESSION_STATUS(r)), live_status: SESSION_STATUS(r), late_log: isLateLog(r), type_label: r.activity_type === 'orientation' ? 'Orientation & Tasting' : 'Crew training' }));
   return completed ? out : out.filter((r) => r.live_status !== 'Verified');
 }
@@ -546,7 +548,7 @@ redesignRoutes.get('/pipeline/sessions', staff, async (c) => {
   const counts = {
     needs_log: rows.filter((r) => r.live_status === 'Needs log').length,
     overdue: rows.filter((r) => r.live_status === 'Log overdue').length,
-    today: rows.filter((r) => dayOf(r.starts_at) === today).length,
+    today: rows.filter((r) => r.live_status !== 'Cancelled' && dayOf(r.starts_at) === today).length,
     waiting_admin: rows.filter((r) => r.live_status === 'Waiting for Admin').length,
     requests: rows.filter((r) => r.request && r.live_status === 'Scheduled').length,
     awaiting_approval: rows.filter((r) => r.live_status === 'Awaiting approval' || r.change).length,

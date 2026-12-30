@@ -23,7 +23,7 @@ export async function recentCount(db: Db, salesId: number | null): Promise<numbe
 }
 
 const TITLE: Record<string, string> = {
-  new: 'New schedule', joined: 'Added to a session', moved: 'Schedule moved', merged: 'Merged into a session', change: 'New time sent to Admin',
+  new: 'New schedule', joined: 'Added to a session', moved: 'Schedule moved', merged: 'Merged into a session', change: 'New time sent to Admin', cancelled: 'Schedule cancelled',
 };
 
 /** Names the applicant and the session. Admin hears of what Sales sets through "Schedule to approve", so
@@ -33,7 +33,7 @@ export async function tellChange(db: Db, before: Row | null, after: Row, kind: s
   const [a] = await db.query(`select id, full_name, applicant_code, assigned_sales_user_id from applicants where id = $1`, [after.applicant_id]);
   if (!a) return;
   const [actor] = await db.query(`select u.id, r.name as role_name from users u join roles r on r.id = u.role_id where u.id = $1`, [actorId]);
-  const admins = actor?.role_name === 'admin' ? await db.query(`select u.id from users u join roles r on r.id = u.role_id where r.name = 'admin' and u.account_status = 'active'`) : [];
+  const admins = actor?.role_name === 'admin' || kind === 'cancelled' ? await db.query(`select u.id from users u join roles r on r.id = u.role_id where r.name = 'admin' and u.account_status = 'active'`) : [];
   const who = `${a.full_name} (${a.applicant_code})`;
   const what = activityLabel(after.activity_type);
   const when = (v: unknown) => longDateTime(new Date(v as string));
@@ -42,10 +42,18 @@ export async function tellChange(db: Db, before: Row | null, after: Row, kind: s
     joined: `${who} joined the ${what} session of ${when(after.starts_at)}.`,
     moved: `${who}: ${what} moved${before ? ` from ${when(before.starts_at)}` : ''} to ${when(after.starts_at)}.`,
     merged: `${who} was merged into the ${what} session of ${when(after.starts_at)}.`,
+    cancelled: `${who}: ${what} on ${when(after.starts_at)} was cancelled.${after.cancel_reason ? ` Reason: ${after.cancel_reason}` : ''}`,
     change: `${who}: ${what} from ${when(after.starts_at)} to ${when(movesTo ?? after.starts_at)}.`,
-  }[kind] + (after.approval_status === 'pending_admin' || kind === 'change' ? ' Waiting for Admin to approve.' : '');
+  }[kind] + (kind !== 'cancelled' && (after.approval_status === 'pending_admin' || kind === 'change') ? ' Waiting for Admin to approve.' : '');
   const people = new Set([actorId, a.assigned_sales_user_id, ...admins.map((u) => u.id)].filter(Boolean).map(Number));
   for (const id of people) {
     await notifyUser(db, id, `schedule_${kind}`, TITLE[kind], message, { activity_id: after.id, applicant_id: a.id }, id === Number(actorId) ? null : actor);
   }
+}
+
+/** A booking was cancelled: who, why, and the bell of everyone concerned. */
+export async function noteCancelled(db: Db, activity: Row, actorId: number, reason: string | null): Promise<void> {
+  const [row] = await db.query(
+    `update activity_schedules set cancel_reason = $2, cancelled_by_user_id = $3, news_kind = 'cancelled', news_at = now(), news_by_user_id = $3 where id = $1 returning *`, [activity.id, reason, actorId]);
+  await tellChange(db, null, row, 'cancelled', actorId);
 }

@@ -18,6 +18,7 @@ import { syncActivity, syncApplicantAttendance, updateActivity } from '../servic
 import * as rules from '../services/schedule/rules.ts';
 import { longDateTime, parseLocal, TRACKED_TYPES, VENUE_OPTIONS } from '../services/schedule/rules.ts';
 import { saveActivity } from '../services/schedule/activities.ts';
+import { noteCancelled } from '../services/schedule/news.ts';
 import { decideRequest, noticeById, sendDeclined } from '../services/schedule/notices.ts';
 import { agreedVia, approvalOf, closeUnapproved, decideChange, dropChange, proposeChange, tellAdmin, tellSales } from '../services/schedule/approval.ts';
 import { assertAssignedSales, notifyAssignedSales, requireReason } from '../services/accountability.ts';
@@ -713,10 +714,46 @@ activityRoutes.delete('/activities/:activity', admin, async (c) => {
       : await tx.query(`select * from activity_schedules where applicant_id = $1 and status in ('pending', 'confirmed') and approval_status <> 'rejected' for update`, [activity.applicant_id]);
     for (const schedule of schedules) {
       const saved = await saveActivity(tx, schedule, { status: 'cancelled', cancelled_at: new Date(), proposed_changes: null }, c.get('user'));
+      await noteCancelled(tx, saved, Number(c.get('user').id), null);
       await audit(c, tx, 'activity.cancelled', { type: MODEL, id: schedule.id }, schedule, saved);
     }
   });
   return ok(c, null, 'Schedule cancelled.');
+});
+
+/** One applicant's schedule is cancelled before it starts. It frees the seat, the applicant is emailed, and the
+ * record stays in the Activities list as Cancelled until it is removed from there. */
+activityRoutes.post('/activities/:activity/cancel', staff, async (c) => {
+  const { db } = c.get('deps');
+  const user = c.get('user');
+  const loaded = await load(c);
+  const { applicant } = loaded;
+  if (roleName(c) === 'sales') await assertAssignedSales(c, applicant);
+  const v = await validate(db, await readInput(c), { reason: ['nullable', 'string', 'max:2000'] });
+  const reason = requireReason(v.reason, 'reason', 'a reason for cancelling');
+  const saved = await db.tx(async (tx) => {
+    const [activity] = await tx.query(`select * from activity_schedules where id = $1 for update`, [loaded.id]);
+    if (!applicant || applicant.archived_at || !TRACKED_TYPES.includes(activity.activity_type) || activity.approval_status === 'rejected' || !['pending', 'confirmed'].includes(activity.status)) fail('status', 'Only an ongoing schedule can be cancelled.');
+    if (new Date(activity.starts_at).getTime() <= Date.now()) fail('status', 'This session has already started. Log the attendance instead.');
+    await dropChange(tx, activity.id);
+    const row = await saveActivity(tx, activity, { status: 'cancelled', cancelled_at: new Date(), proposed_changes: null }, user);
+    await noteCancelled(tx, row, Number(user.id), reason);
+    await logEvent(tx, applicant, 'schedule_cancelled', user.id, { activity_id: activity.id, activity_type: activity.activity_type, starts_at: rules.iso8601(activity.starts_at) }, reason);
+    await audit(c, tx, 'activity.cancelled', { type: MODEL, id: activity.id }, activity, { ...row, cancel_reason: reason });
+    return row;
+  });
+  return ok(c, await plain(db, saved.id), 'Schedule cancelled.');
+});
+
+/** Takes a finished matter off the Activities list. Nothing is deleted: the applicant's record keeps it. */
+activityRoutes.post('/activities/:activity/remove', staff, async (c) => {
+  const { db } = c.get('deps');
+  const loaded = await load(c);
+  if (roleName(c) === 'sales') await assertAssignedSales(c, loaded.applicant);
+  if (!['cancelled', 'no_show'].includes(loaded.status) && loaded.approval_status !== 'rejected') fail('status', 'Only a cancelled, missed or not approved schedule can be removed. Cancel it first.');
+  await db.query(`update activity_schedules set list_removed_at = now(), list_removed_by_user_id = $2, updated_at = now() where id = $1 and list_removed_at is null`, [loaded.id, c.get('user').id]);
+  await audit(c, db, 'activity.removed_from_list', { type: MODEL, id: loaded.id }, null, { status: loaded.status });
+  return ok(c, null, 'Removed from the list.');
 });
 
 activityRoutes.post('/activities/:activity/approve', admin, async (c) => {

@@ -8,7 +8,9 @@
 //    ("Late log" when more than 1 hour after the end); then it is "Log overdue": Did Not Attend only;
 //  - a booking by the assigned Sales user is official at once and emailed to the applicant, who may ask once
 //    for another schedule; the request shows here (blue dot) and Sales approves or declines it;
-//  - Adjust Schedule opens the Schedule activity form (Master schedule) with the applicant and activity filled in;
+//  - Reschedule opens the Schedule activity form (Master schedule) with the applicant and activity filled in;
+//  - Cancel schedule (before the start, with a reason) keeps the row as Cancelled; Remove takes a cancelled,
+//    missed or not approved one off this list only. Booked again: the old row leaves by itself;
 //  - ?applicant=ID (from the Applicant record) shows that applicant only; the panel can show the rest of the session;
 //  - Verified sessions leave the list; "Show completed" lists them by month or date.
 import React, { useEffect, useMemo, useState } from 'react';
@@ -36,9 +38,9 @@ const STATUS_STYLE = {
   'Needs log': 'text-[#fbbf24]', 'Log overdue': 'text-[#f87171]',
   'Waiting for Admin': 'text-[#8b8cff]', Verified: 'text-[#4ade80]',
   'Did Not Attend': 'text-[#f87171]',
-  'Awaiting approval': 'text-[#c084fc]', 'Not approved': 'text-[#f87171]',
+  'Awaiting approval': 'text-[#c084fc]', 'Not approved': 'text-[#f87171]', Cancelled: 'text-muted',
 };
-const RANK = ['Log overdue', 'Needs log', 'In session', 'Waiting for Admin', 'Not approved', 'Awaiting approval', 'Scheduled', 'Did Not Attend', 'Verified'];
+const RANK = ['Log overdue', 'Needs log', 'In session', 'Waiting for Admin', 'Not approved', 'Awaiting approval', 'Scheduled', 'Did Not Attend', 'Cancelled', 'Verified'];
 const NEEDS_ACTION = ['Needs log', 'Log overdue', 'Waiting for Admin'];
 const manila = (opts) => new Intl.DateTimeFormat('en-PH', { timeZone: 'Asia/Manila', ...opts });
 const field = 'min-h-[36px] px-2 rounded-[10px] border border-input-line bg-input-bg text-text text-[13px]';
@@ -89,7 +91,7 @@ export default function SessionsBoard() {
   const sessions = useMemo(() => {
     const map = new Map();
     for (const r of source?.rows ?? []) {
-      const key = `${r.activity_type}|${r.starts_at}|${r.venue ?? ''}|${r.handler ?? ''}|${r.live_status === 'Not approved'}`;
+      const key = `${r.activity_type}|${r.starts_at}|${r.venue ?? ''}|${r.handler ?? ''}|${['Not approved', 'Cancelled'].includes(r.live_status) ? r.live_status : ''}`;
       if (!map.has(key)) map.set(key, { key, type: r.activity_type, label: r.type_label, starts_at: r.starts_at, ends_at: r.ends_at, venue: r.venue, handler: r.handler, people: [] });
       map.get(key).people.push(opened[r.id] === source ? { ...r, news: null } : r);
     }
@@ -197,7 +199,7 @@ export default function SessionsBoard() {
       {showDone && <span className="-mt-[8px] text-[12.5px] text-muted">Completed and verified sessions of {doneBy === 'month' ? manila({ month: 'long', year: 'numeric' }).format(new Date(`${doneMonth}-01T00:00:00+08:00`)) : manila({ month: 'long', day: 'numeric', year: 'numeric' }).format(new Date(`${doneDay}T00:00:00+08:00`))}, newest first.</span>}
 
       <SkeletonShape when={listLoading && !first} label="Loading sessions">
-      <div className="flex flex-wrap gap-4 items-start">
+      <div className="flex flex-wrap gap-4 items-stretch">
         <div className="flex-[999_1_600px] min-w-0 border border-line rounded-[8px] bg-panel overflow-x-auto">
           <div className="min-w-[600px]">
             <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,1.8fr)_minmax(0,1.5fr)_minmax(0,1.4fr)] gap-x-5 px-5 py-3 border-b border-line text-[11px] font-bold tracking-[.08em] uppercase text-muted">
@@ -242,7 +244,7 @@ export default function SessionsBoard() {
         <b className="text-text">Session types</b>
         <span className="inline-flex items-center gap-[6px]"><span className="w-[10px] h-[10px] rounded-full" style={{ background: TYPE_COLOR.orientation }} />Orientation &amp; Tasting · stage 2 · up to 5 · Main Office</span>
         <span className="inline-flex items-center gap-[6px]"><span className="w-[10px] h-[10px] rounded-full" style={{ background: TYPE_COLOR.training }} />Crew training · stage 6 · 1 · same brand</span>
-        <b className="text-text ml-2">Statuses</b><span>Awaiting approval → Scheduled (approved by Admin, official) → In session → Needs log → Log overdue (not logged by the end of the next working day) → Waiting for Admin → Verified · or Did Not Attend</span>
+        <b className="text-text ml-2">Statuses</b><span>Awaiting approval → Scheduled (approved by Admin, official) → In session → Needs log → Log overdue (not logged by the end of the next working day) → Waiting for Admin → Verified · or Did Not Attend, Cancelled</span>
         <span>The assigned Sales user sets, moves and completes a session; Admin approves the schedule and verifies the attendance. Mon–Fri 9–5, at least 1 day ahead, 1-hour handler gap. Nothing is marked automatically.</span>
       </div>
     </div>

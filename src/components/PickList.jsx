@@ -52,7 +52,7 @@ export default function PickList({ value, options, onChange, label, prefix = '',
     <>
       <button ref={button} type="button" role="combobox" aria-label={label} aria-haspopup="listbox" aria-expanded={open} aria-controls={open ? id : undefined}
         aria-activedescendant={open ? `${id}-${active}` : undefined} disabled={disabled} onClick={() => (open ? setOpen(false) : show())} onKeyDown={onKeyDown}
-        className={`ui-focus w-full h-[38px] flex items-center gap-[8px] px-[12px] rounded-[8px] border bg-input-bg text-left text-[13.5px] cursor-pointer transition-colors hover:border-line-strong hover:bg-hover disabled:opacity-50 disabled:cursor-not-allowed ${open ? 'border-line-strong' : 'border-line'}`}>
+        className={`ui-focus w-full h-[38px] flex items-center gap-[8px] px-[12px] rounded-[8px] border bg-input-bg text-left text-[13px] cursor-pointer transition-colors hover:border-line-strong hover:bg-hover disabled:opacity-50 disabled:cursor-not-allowed ${open ? 'border-line-strong' : 'border-line'}`}>
         {prefix && <span className="flex-none text-muted">{prefix}</span>}
         <span className={`flex-1 min-w-0 truncate ${chosen < 0 ? 'text-muted' : 'text-text font-medium'}`}>{options[chosen]?.label ?? placeholder}</span>
         <FaChevronDown aria-hidden="true" className={`flex-none text-[10px] text-muted transition-transform duration-150 ${open ? 'rotate-180' : ''}`} />
@@ -61,7 +61,7 @@ export default function PickList({ value, options, onChange, label, prefix = '',
         <ul ref={list} id={id} role="listbox" aria-label={label} className="ui-fade fixed z-[60] m-0 p-[5px] list-none max-h-[260px] overflow-y-auto rounded-[10px] border border-line-strong bg-raised shadow-xl" style={at ?? { top: 0, left: 0, visibility: 'hidden' }}>
           {options.map((option, i) => (
             <li key={option.value} id={`${id}-${i}`} role="option" aria-selected={i === chosen} onMouseEnter={() => setActive(i)} onMouseDown={(event) => event.preventDefault()} onClick={() => pick(option)}
-              className={`flex items-center justify-between gap-3 px-[10px] py-[9px] rounded-[7px] text-[13.5px] text-text cursor-pointer ${i === active ? 'bg-hover' : ''}`}>
+              className={`flex items-center justify-between gap-3 px-[10px] py-[9px] rounded-[7px] text-[13px] text-text cursor-pointer ${i === active ? 'bg-hover' : ''}`}>
               {option.label}{i === chosen && <FaCheck aria-hidden="true" className="flex-none text-[11px] text-muted" />}
             </li>
           ))}

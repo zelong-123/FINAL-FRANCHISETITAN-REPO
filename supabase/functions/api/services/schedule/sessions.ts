@@ -8,6 +8,7 @@ import { notifyUser } from '../notifications.ts';
 import { activityDone, activityLabel } from '../pipeline.ts';
 import { defaultHandlerId, evaluate, heldSeats, isAdmin, isLive, mergeReasons, SESSION_RELATIONS } from './conflict.ts';
 import { acquireDayLocks, addMinutes, isToday, iso8601, longDateTime, MINUTE, ONE_DAY_AHEAD, parseLocal, sessionCapacity } from './rules.ts';
+import { noteCancelled } from './news.ts';
 import { mirror, type News, recomputeStatus, updateActivity } from './sync.ts';
 
 /** ScheduleRuleViolation: a validation-shaped refusal that also carries the evaluation. */
@@ -270,10 +271,12 @@ export function confirmSession(db: Db, current: Row, actor: Row) {
   });
 }
 
-async function cancelMirror(tx: Db, participant: Row) {
+async function cancelMirror(tx: Db, participant: Row, actor: Row, reason: string | null) {
   if (!participant.activity_schedule_id) return;
   const [activity] = await tx.query(`select * from activity_schedules where id = $1`, [participant.activity_schedule_id]);
-  if (activity) await updateActivity(tx, activity, { status: 'cancelled', cancelled_at: new Date(), proposed_changes: null });
+  if (!activity) return;
+  await updateActivity(tx, activity, { status: 'cancelled', cancelled_at: new Date(), proposed_changes: null });
+  await noteCancelled(tx, activity, Number(actor.id), reason);
 }
 
 export function cancelSession(db: Db, current: Row, actor: Row, remarks: string | null) {
@@ -284,7 +287,7 @@ export function cancelSession(db: Db, current: Row, actor: Row, remarks: string 
     await history(tx, session.id, 'cancelled', { status: session.status }, { status: 'cancelled' }, actor, remarks);
     for (const p of await activeParticipants(tx, session.id)) {
       await updateRow(tx, 'schedule_session_participants', p.id, { attendance_status: 'cancelled' });
-      await cancelMirror(tx, p);
+      await cancelMirror(tx, p, actor, remarks);
       await logEvent(tx, await applicantOf(tx, p.applicant_id), 'schedule_cancelled', actor.id, { session_id: session.id }, remarks);
     }
     return withRelations(tx, session.id);
@@ -378,7 +381,7 @@ export function removeParticipant(db: Db, current: Row, applicantId: number, act
     assertLive(session);
     const p = await activeParticipant(tx, session.id, applicantId);
     await updateRow(tx, 'schedule_session_participants', p.id, { attendance_status: 'removed' });
-    await cancelMirror(tx, p);
+    await cancelMirror(tx, p, actor, remarks);
     await history(tx, session.id, 'participant_removed', { applicant_id: applicantId }, null, actor, remarks);
     await logEvent(tx, await applicantOf(tx, applicantId), 'participant_removed', actor.id, { session_id: session.id }, remarks);
     return { session: await withRelations(tx, session.id), empty_session: !(await activeParticipants(tx, session.id)).length };
