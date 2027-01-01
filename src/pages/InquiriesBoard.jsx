@@ -5,7 +5,7 @@
 // is no longer routed (/inquiries/older opens this page). Pieces: src/components/inquiries.
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { FaArrowDown, FaArrowUp, FaChevronDown, FaCircleQuestion, FaFilter, FaPlus, FaShareNodes, FaSort } from 'react-icons/fa6';
+import { FaArrowDown, FaArrowUp, FaChevronDown, FaCircleQuestion, FaFileLines, FaFilter, FaInbox, FaPaperPlane, FaPlus, FaShareNodes, FaSort, FaUserCheck } from 'react-icons/fa6';
 import { api } from '../lib/api';
 import useRemote from '../lib/useRemote';
 import useLiveRefresh from '../lib/useLiveRefresh';
@@ -118,10 +118,10 @@ export default function InquiriesBoard() {
   const count = (key) => rows.filter((r) => r.status === key).length;
   const metrics = [
     // Admin receives a lead only once it is endorsed, so New is Marketing's number.
-    ...(role === 'marketing' ? [{ key: 'new', label: 'New', count: count('new'), caption: 'To contact or endorse', color: 'var(--tone-new)' }] : []),
-    { key: 'endorsed', label: role === 'admin' ? 'Endorsed, to create' : 'Endorsed', count: count('endorsed'), caption: role === 'admin' ? 'No Sales user yet' : 'With Admin', color: 'var(--tone-endorsed)' },
-    { key: 'converted', label: 'Applicant', count: count('converted'), caption: 'Already an applicant', color: '#818cf8' },
-    { key: 'form_week', label: 'From the form this week', count: rows.filter(fromForm).length, caption: role === 'marketing' ? 'Sent through the inquiry form' : 'Endorsed leads from the form', color: 'var(--tone-amber)' },
+    ...(role === 'marketing' ? [{ key: 'new', label: 'New', count: count('new'), icon: FaInbox, caption: 'to contact or endorse' }] : []),
+    { key: 'endorsed', label: role === 'admin' ? 'Endorsed, to create' : 'Endorsed', count: count('endorsed'), icon: FaPaperPlane, caption: role === 'admin' ? 'no Sales user yet' : 'with Admin' },
+    { key: 'converted', label: 'Applicant', count: count('converted'), icon: FaUserCheck, caption: 'already an applicant' },
+    { key: 'form_week', label: 'From the form', count: rows.filter(fromForm).length, icon: FaFileLines, caption: role === 'marketing' ? 'sent this week' : 'endorsed, this week' },
   ].map((x) => (loading && !data ? { ...x, count: '–' } : x));
 
   const filtered = Boolean(search || dates || brandId || source);
@@ -192,10 +192,10 @@ export default function InquiriesBoard() {
       <Toast toast={toast} onClose={() => setToast(null)} />
       <h1 className="m-0 text-[26px] leading-tight font-extrabold text-text uppercase tracking-[.02em]">Inquiries</h1>
 
-      <MetricStrip compact label="Inquiry summary" items={metrics} value={view} onPick={pickNumber}>
+      <MetricStrip label="Inquiry summary" items={metrics} value={view} onPick={pickNumber}>
         {/* Only Marketing adds inquiries and shares the form. */}
         {role === 'marketing' && (
-          <div className="flex-none flex flex-wrap gap-[8px] pb-[8px]">
+          <div className="flex-none flex flex-wrap gap-[8px]">
             <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm rounded-[6px]!" onClick={() => setAdding(true)}><FaPlus aria-hidden="true" /> Add walk-in or call</button>
             <button type="button" className="ui-btn ui-btn-primary ui-btn-sm rounded-[6px]!" onClick={() => setSharing(true)}><FaShareNodes aria-hidden="true" /> Share form link / QR</button>
           </div>

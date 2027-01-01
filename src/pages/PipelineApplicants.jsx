@@ -18,7 +18,7 @@ import ApplicantPanel from '../components/applicants/ApplicantPanel';
 import ProfileIcon from '../components/ProfileIcon';
 import { readLastList, saveLastList } from '../lib/lastList';
 import { FLAG, GOALS, stageDays } from '../components/applicants/stages';
-import { FaChevronDown } from 'react-icons/fa6';
+import { FaCalendarDay, FaChevronDown, FaClock, FaListCheck, FaTriangleExclamation } from 'react-icons/fa6';
 import EmptyArt from '../components/EmptyArt';
 import { ClearButton } from '../components/Clearable';
 
@@ -103,10 +103,10 @@ export default function PipelineApplicants() {
   const setView = (v) => { setPicked(null); setParams(v === 'board' ? { view: 'board' } : {}); };
 
   const queues = q ? [
-    { key: 'me', label: `Waiting on me (${q.me})`, count: q.waiting_on_me, hint: q.me === 'Admin' ? 'Stages to review, branches to create' : 'Stages to fill in and submit', color: '#6366f1', on: waiting === q.me, onClick: () => setWaiting(waiting === q.me ? '' : q.me) },
-    { key: 'overdue', label: 'Overdue', count: q.overdue, hint: `${data.thresholds.overdue_days}+ days in the same stage without a contact`, color: '#d97706', on: flag === 'overdue', onClick: () => setFlag(flag === 'overdue' ? '' : 'overdue') },
-    { key: 'stalled', label: 'Stalled', count: q.stalled, hint: `${data.thresholds.stalled_days}+ days in the same stage without a contact: needs Admin`, color: '#ef4444', on: flag === 'stalled', onClick: () => setFlag(flag === 'stalled' ? '' : 'stalled') },
-    { key: 'today', label: 'Sessions today', count: q.sessions_today, hint: q.sessions_list || 'None booked today', color: '#0ea5e9', on: false, onClick: () => navigate('/activities') },
+    { key: 'me', label: `Waiting on me (${q.me})`, count: q.waiting_on_me, icon: FaListCheck, caption: q.me === 'Admin' ? 'to review or create' : 'to fill in and submit', hint: q.me === 'Admin' ? 'Stages to review, branches to create' : 'Stages to fill in and submit', on: waiting === q.me, onClick: () => setWaiting(waiting === q.me ? '' : q.me) },
+    { key: 'overdue', label: 'Overdue', count: q.overdue, icon: FaClock, tone: 'warning', caption: `${data.thresholds.overdue_days}+ days without a contact`, hint: `${data.thresholds.overdue_days}+ days in the same stage without a contact`, on: flag === 'overdue', onClick: () => setFlag(flag === 'overdue' ? '' : 'overdue') },
+    { key: 'stalled', label: 'Stalled', count: q.stalled, icon: FaTriangleExclamation, tone: 'danger', caption: `${data.thresholds.stalled_days}+ days, needs Admin`, hint: `${data.thresholds.stalled_days}+ days in the same stage without a contact: needs Admin`, on: flag === 'stalled', onClick: () => setFlag(flag === 'stalled' ? '' : 'stalled') },
+    { key: 'today', label: 'Sessions today', count: q.sessions_today, icon: FaCalendarDay, caption: 'opens Activities', hint: q.sessions_list || 'None booked today', on: false, onClick: () => navigate('/activities') },
   ] : [];
 
   return (
@@ -118,8 +118,8 @@ export default function PipelineApplicants() {
       </div>
 
       <SkeletonShape when={loading} label="Loading applicants" className="flex flex-col gap-[18px]">
-      <MetricStrip compact label="Applicant summary" items={queues}>
-        <div className="flex-none inline-flex mb-[8px] p-[2px] rounded-[6px] border border-line bg-panel" role="group" aria-label="Layout">
+      <MetricStrip label="Applicant summary" items={queues}>
+        <div className="flex-none inline-flex p-[2px] rounded-[6px] border border-line bg-panel" role="group" aria-label="Layout">
           {[['list', 'List'], ['board', 'Board']].map(([k, l]) => {
             const on = (k === 'board') === board;
             return <button key={k} type="button" aria-pressed={on} onClick={() => setView(k)} className={`min-h-[28px] px-3 rounded-[5px] border-0 text-[12px] font-semibold cursor-pointer ${on ? 'bg-surface-strong text-text' : 'bg-transparent text-muted hover:text-text'}`}>{l}</button>;

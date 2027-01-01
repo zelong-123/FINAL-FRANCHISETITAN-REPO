@@ -26,6 +26,7 @@ import { EmptyState, Field, Modal, Notice, PageHeader } from '../components/ApiU
 import UsageChart from '../components/forecast/UsageChart';
 import LeftOutDays from '../components/forecast/LeftOutDays';
 import { mondayOf, plainNumber, quantity, shortDate } from '../components/forecast/format';
+import MetricStrip from '../components/redesign/MetricStrip';
 import { Button, Pager, PageTurn, usePaged } from '../components/redesign/ui';
 import { SkeletonShape } from '../components/SkeletonView';
 import { ESTIMATE, ESTIMATE_DETAIL, FORECAST_SETTINGS } from '../lib/skeletonSamples';
@@ -49,9 +50,6 @@ const TABLE = 'er-table w-full [border-collapse:collapse] text-[14px] [&_thead_t
 const TONE = { low_cover: 'text-danger-text', normal: 'text-success-text', overstocked: 'text-[color:var(--warning-text)]', no_estimate: 'text-muted' };
 const FILTER = 'filter-box flex-none flex items-center gap-2 min-h-[40px] pl-[12px] pr-[8px] rounded-[10px] border border-input-line bg-input-bg text-muted text-[13.5px]';
 const SELECT = 'flex-1 min-w-0 border-0 bg-transparent text-text text-[14px] font-medium outline-none cursor-pointer [&>option]:bg-panel [&>option]:text-text';
-const CARD = 'relative isolate overflow-hidden flex flex-col gap-[2px] p-[10px_14px] [background:var(--panel)] border border-line rounded-[12px] [&_strong]:text-[18px] [&_strong]:leading-[1.1] [&_strong]:text-text [&_small]:text-muted [&_small]:text-[11px] before:content-[""] before:absolute before:top-[-34px] before:right-[-34px] before:w-[84px] before:h-[84px] before:rounded-full before:[background:radial-gradient(circle_at_30%_30%,_color-mix(in_srgb,_var(--accent)_38%,_transparent),_color-mix(in_srgb,_var(--accent-2)_12%,_transparent)_70%)] before:-z-10 before:[transition:transform_.35s_cubic-bezier(.2,_.8,_.2,_1)] hover:before:[transform:translate(-6px,_6px)_scale(1.12)]';
-const CARD_HEAD = 'flex items-center gap-2 text-accent-text [&_svg]:text-[15px] [&_svg]:flex-none';
-const CARD_LABEL = 'text-text-secondary font-[700] text-[11.5px] tracking-[.03em] uppercase';
 const GHOST = 'ghost-button later:min-h-[38px] inline-flex items-center justify-center later:gap-[7px] later:p-[0_14px] border later:border-line-strong later:rounded-[10px] later:text-text-secondary later:[background:transparent] later:text-[13px] later:font-[650] later:[transition:color_.16s_ease,_background_.16s_ease,_border-color_.16s_ease] later:[&:hover:not(:disabled)]:text-text later:[&:hover:not(:disabled)]:border-accent later:[&:hover:not(:disabled)]:[background:var(--hover)] focus-visible:[outline:2px_solid_var(--accent)] focus-visible:[outline-offset:2px]';
 const PRIMARY = 'primary-button [-webkit-tap-highlight-color:transparent] min-h-[42px] inline-flex items-center justify-center gap-2 p-[0_16px] border border-transparent rounded-[12px] text-[#fff] [background:linear-gradient(135deg,_var(--accent),_var(--accent-2))] [box-shadow:0_12px_28px_color-mix(in_srgb,_var(--accent)_20%,_transparent)] text-[12px] font-[760] tracking-[.01em] [transition:transform_.18s_ease,_box-shadow_.18s_ease,_filter_.18s_ease] [&:hover:not(:disabled)]:[transform:translateY(-2px)] disabled:opacity-60';
 const SECTION = 'mt-[24px] [&_h3]:m-[0_0_10px] [&_h3]:text-[16px] [&_h3]:font-[700] [&_h3]:text-text';
@@ -594,19 +592,17 @@ export default function EstimatedRequirement({ embedded = false }) {
   const mix = summary?.method_mix ?? {};
   const split = [left.closed ? `${left.closed} closed` : '', left.excluded ? `${left.excluded} excluded` : '', left.no_records ? `${left.no_records} no records` : ''].filter(Boolean).join(' · ');
   const metrics = !summary ? [] : predictive ? [
-    { key: '', icon: FaBoxesStacked, label: 'Items tracked', count: formatNumber(summary.items_tracked), caption: 'raw materials' },
-    { key: 'low', icon: FaTriangleExclamation, label: 'Low cover', count: formatNumber(summary.low_cover), caption: `under ${formatNumber(summary.low_cover_days)} days`, tone: 'text-danger-text!' },
-    { key: 'over', icon: FaBoxesStacked, label: 'Overstocked', count: formatNumber(summary.overstocked), caption: `over ${formatNumber(summary.overstock_days)} days`, tone: 'text-[color:var(--warning-text)]!' },
-    { key: 'reorder', icon: FaArrowTrendUp, label: 'Reorders suggested', count: formatNumber(summary.reorders_suggested), caption: `covers ${formatNumber(summary.cover_days)} days`, tone: 'text-success-text!' },
-    { key: 'method', icon: FaChartLine, label: 'Method mix', count: `${mix.wma ?? 0} / ${mix.ses ?? 0} / ${mix.croston ?? 0}`, caption: 'WMA / SES / Croston' },
+    { key: '', icon: FaBoxesStacked, label: 'Items tracked', count: formatNumber(summary.items_tracked), caption: 'raw materials', still: true },
+    { key: 'low', icon: FaTriangleExclamation, label: 'Low cover', count: formatNumber(summary.low_cover), caption: `under ${formatNumber(summary.low_cover_days)} days`, tone: 'danger' },
+    { key: 'over', icon: FaBoxesStacked, label: 'Overstocked', count: formatNumber(summary.overstocked), caption: `over ${formatNumber(summary.overstock_days)} days`, tone: 'warning' },
+    { key: 'reorder', icon: FaArrowTrendUp, label: 'Reorders suggested', count: formatNumber(summary.reorders_suggested), caption: `covers ${formatNumber(summary.cover_days)} days`, tone: 'success' },
+    { key: 'method', icon: FaChartLine, label: 'Method mix', count: `${mix.wma ?? 0} / ${mix.ses ?? 0} / ${mix.croston ?? 0}`, caption: 'WMA / SES / Croston', hint: 'Click to group the items by method', on: sort.key === 'method', onClick: () => toggleSort('method') },
   ] : [
-    { key: '', icon: FaBoxesStacked, label: 'Items tracked', count: formatNumber(summary.items_tracked), caption: 'raw materials' },
+    { key: '', icon: FaBoxesStacked, label: 'Items tracked', count: formatNumber(summary.items_tracked), caption: 'raw materials', still: true },
     { key: 'stale', icon: FaClockRotateLeft, label: 'Stale counts', count: formatNumber(summary.stale_counts), caption: `counted ${formatNumber(summary.stale_count_days)}+ days ago, or never` },
     { key: 'zero', icon: FaCalendarDays, label: 'Avg zero-usage days', count: summary.avg_zero_days_percent === null ? '—' : `${formatNumber(summary.avg_zero_days_percent, 0)}%`, caption: 'across items' },
     { key: 'left', icon: FaCalendarXmark, label: 'Days left out', count: formatNumber(left.total ?? 0), caption: split || 'none in the window' },
   ];
-  const picked = (key) => (key === 'method' ? sort.key === 'method' : key !== '' && lead === key);
-  const pickMetric = (key) => { if (key === 'method') toggleSort('method'); else setLead(lead === key ? '' : key); };
   const TOOL = 'min-h-[36px]! px-[13px]! rounded-[9px]! text-[13px]! font-semibold!';
 
   const body = (
@@ -632,18 +628,7 @@ export default function EstimatedRequirement({ embedded = false }) {
       {remote.error && <Notice type="error">{remote.error}</Notice>}
 
       <SkeletonShape when={waiting} label="Loading the estimate" className="flex flex-col gap-[16px]">
-      {summary && (
-        <div role="group" aria-label="Estimate summary" className="grid grid-cols-[repeat(auto-fit,_minmax(150px,_1fr))] gap-2">
-          {metrics.map(({ key, icon: Icon, label, count, caption, tone = '' }) => (
-            <button key={label} type="button" aria-pressed={picked(key)} title={key === '' ? undefined : key === 'method' ? 'Click to group the items by method' : picked(key) ? 'Click to clear' : 'Click to list these items first'} onClick={() => pickMetric(key)}
-              className={`${CARD} ui-focus w-full text-left ${key === '' ? 'cursor-default' : 'cursor-pointer'} ${picked(key) ? 'border-accent!' : ''}`}>
-              <span className={CARD_HEAD}><Icon aria-hidden="true" /><strong className={tone}>{count}</strong></span>
-              <span className={CARD_LABEL}>{label}</span>
-              <small>{caption}</small>
-            </button>
-          ))}
-        </div>
-      )}
+      {summary && <MetricStrip label="Estimate summary" value={lead} onPick={setLead} items={metrics} />}
 
       <div data-sk-skip="" className="er-filters flex flex-wrap items-center gap-[8px]">
         {!isFranchisee && (

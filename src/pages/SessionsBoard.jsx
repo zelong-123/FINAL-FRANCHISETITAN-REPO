@@ -26,7 +26,7 @@ import { SkeletonShape } from '../components/SkeletonView';
 import { SESSIONS } from '../lib/skeletonSamples';
 import MetricStrip from '../components/redesign/MetricStrip';
 import { Button, Pager, PageTurn, useAutoPosition, usePaged, useSlideOut } from '../components/redesign/ui';
-import { FaCalendarCheck, FaChevronRight } from 'react-icons/fa6';
+import { FaCalendarCheck, FaCalendarDay, FaChevronRight, FaHourglassHalf, FaPenToSquare, FaRightLeft, FaRotateLeft, FaTriangleExclamation, FaUserShield } from 'react-icons/fa6';
 import EmptyArt from '../components/EmptyArt';
 import { ClearButton } from '../components/Clearable';
 import SessionPanel from '../components/schedule/SessionPanel';
@@ -151,25 +151,25 @@ export default function SessionsBoard() {
   const newPages = [...new Set(ordered.flatMap((s, i) => (hasNews(s) ? [Math.floor(i / paged.perPage) + 1] : [])))];
   const c = data?.counts ?? (first ? SESSIONS.counts : null);
   const queues = c ? [
-    { key: 'Awaiting approval', label: 'Awaiting approval', count: c.awaiting_approval, hint: 'Set or moved by Sales: Admin approves', color: '#c084fc' },
-    { key: 'Needs log', label: 'Needs log', count: c.needs_log, hint: 'Ended, attendance not logged yet', color: '#d97706' },
-    { key: 'Log overdue', label: 'Log overdue', count: c.overdue, hint: 'Not logged by the end of the next working day: Did Not Attend only', color: '#ef4444' },
-    { key: 'today', label: 'Today', count: c.today, hint: 'Sessions today', color: '#0ea5e9' },
-    { key: 'Waiting for Admin', label: 'Waiting for Admin', count: c.waiting_admin, hint: 'Logged, to verify', color: '#6366f1' },
-    { key: 'requests', label: 'Schedule requests', count: c.requests ?? 0, hint: 'Applicants who asked for another schedule: Sales reviews first, then Admin approves', color: '#a855f7' },
-    ...(c.not_approved ? [{ key: 'Not approved', label: 'Not approved', count: c.not_approved, hint: 'Returned by Admin: Sales sets another schedule', color: '#ef4444' }] : []),
+    { key: 'Awaiting approval', label: 'Awaiting approval', count: c.awaiting_approval, icon: FaHourglassHalf, caption: 'Admin approves', hint: 'Set or moved by Sales: Admin approves' },
+    { key: 'Needs log', label: 'Needs log', count: c.needs_log, icon: FaPenToSquare, tone: 'warning', caption: 'attendance to log', hint: 'Ended, attendance not logged yet' },
+    { key: 'Log overdue', label: 'Log overdue', count: c.overdue, icon: FaTriangleExclamation, tone: 'danger', caption: 'past the time to log', hint: 'Not logged by the end of the next working day: Did Not Attend only' },
+    { key: 'today', label: 'Today', count: c.today, icon: FaCalendarDay, caption: 'sessions booked', hint: 'Sessions today' },
+    { key: 'Waiting for Admin', label: 'Waiting for Admin', count: c.waiting_admin, icon: FaUserShield, caption: 'attendance to verify', hint: 'Logged, to verify' },
+    { key: 'requests', label: 'Schedule requests', count: c.requests ?? 0, icon: FaRightLeft, caption: 'asked to move', hint: 'Applicants who asked for another schedule: Sales reviews first, then Admin approves' },
+    ...(c.not_approved ? [{ key: 'Not approved', label: 'Not approved', count: c.not_approved, icon: FaRotateLeft, tone: 'danger', caption: 'returned by Admin', hint: 'Returned by Admin: Sales sets another schedule' }] : []),
   ] : [];
   const after = (m) => { setToast(m); reload({ silent: true }); if (showDone) done.reload?.({ silent: true }); };
 
   return (
     <div className="page-container w-full max-w-[1680px] mx-auto box-border px-[14px] min-[861px]:pl-[34px] min-[861px]:pr-[20px] pt-[12px] pb-[24px] flex flex-col gap-[18px]">
       {toast && <div role="status" className="fixed bottom-5 right-5 z-50 px-4 py-3 rounded-[8px] bg-[#16a34a] text-white text-[14px] font-semibold shadow-xl">{toast}</div>}
-      <SectionTabs set="activities" />
+      <SectionTabs set="activities">
+        <Button variant="primary" className="flex-none min-h-[34px]! px-[14px]! text-[12.5px]! font-semibold!" onClick={() => navigate('/activities/older?view=master-schedule&book=1')}>Schedule activity</Button>
+      </SectionTabs>
 
       <SkeletonShape when={first} label="Loading activities" className="flex flex-col gap-[18px]">
-      <MetricStrip compact label="Session summary" items={queues.map((x) => ({ ...x, on: !showDone && queue === x.key, onClick: () => { setShowDone(false); setQueue(queue === x.key ? '' : x.key); } }))}>
-        <Button variant="primary" className="flex-none mb-[8px] min-h-[34px]! px-[14px]! text-[12.5px]! font-semibold!" onClick={() => navigate('/activities/older?view=master-schedule&book=1')}>Schedule activity</Button>
-      </MetricStrip>
+      <MetricStrip label="Session summary" items={queues.map((x) => ({ ...x, on: !showDone && queue === x.key, onClick: () => { setShowDone(false); setQueue(queue === x.key ? '' : x.key); } }))} />
 
       <div ref={toolbar} className="flex gap-[6px] flex-wrap items-center">
         {[['all', 'All', 'var(--muted)'], ['orientation', 'Orientation & Tasting', TYPE_COLOR.orientation], ['training', 'Crew training', TYPE_COLOR.training]].map(([k, l, col]) => (

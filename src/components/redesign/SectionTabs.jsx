@@ -17,7 +17,8 @@ const SETS = {
   ],
 };
 
-export default function SectionTabs({ set }) {
+/** `children`: the page's own button, at the right end of the tabs. */
+export default function SectionTabs({ set, children }) {
   const { pathname, search } = useLocation();
   const { role } = useAuth();
   if (!['admin', 'sales'].includes(role)) return null;
@@ -33,6 +34,7 @@ export default function SectionTabs({ set }) {
           </NavLink>
         );
       })}
+      {children && <span className="ml-auto pb-[6px]">{children}</span>}
     </nav>
   );
 }
