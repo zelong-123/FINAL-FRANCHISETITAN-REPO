@@ -237,6 +237,11 @@ test('predictive: method, rate, error, safety, reorder with pack rounding; cover
   assert.equal(item.cover_days, 30, 'lead 0 + horizon 30');
   assert.ok(item.forecast_error > 0);
   close(item.safety_stock, 1.65 * item.forecast_error * Math.sqrt(30), 0.002);
+  // The chart's past forecasts are the very ones the forecast error is measured on.
+  const { days } = (await call('GET', `${base}/detail?location_id=${branch.id}&material_id=${milk}&horizon=30&dips=raw`, { token: admin })).json.data.item;
+  const past = days.filter((d: any) => d.past_forecast !== null && d.past_forecast !== undefined);
+  assert.equal(past.length, item.error_points);
+  close(Math.sqrt(past.reduce((s: number, d: any) => s + (d.past_forecast - d.adjusted_usage) ** 2, 0) / past.length), item.forecast_error, 0.005);
   close(item.estimated_need, item.daily_rate * 30, 0.02, 'need = rate × 30 (rate shown rounded)');
   close(item.target, item.daily_rate * 30 + item.safety_stock, 0.02);
   close(item.suggested_reorder_raw, Math.max(0, item.target - 12.6 - 13), 0.003);

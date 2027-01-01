@@ -523,6 +523,9 @@ function buildItem(material: Row, x: BranchContext, data: { usage: Map<string, n
   // Daily rate, error and reorder (only for a ready item).
   const rate = method ? methodRate(method, series, settings) : null;
   const error = method ? forecastError(method, series, settings) : null;
+  // For the chart only: what this method gives for each past day from the days before it (the same
+  // one-step-ahead forecasts the error above is measured on).
+  window.forEach((d, i) => { d.past_forecast = method && i >= WARM_UP_DAYS ? round3(methodRate(method, series.slice(0, i), settings)) : null; });
   const productId: number | null = material.warehouse_product_id;
   const productUnit = productId === null ? null : snapshot.units.get(productId) ?? null;
   const unitMatch = productUnit !== null && String(material.unit).trim().toLowerCase() === productUnit.trim().toLowerCase();

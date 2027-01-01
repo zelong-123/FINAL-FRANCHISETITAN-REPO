@@ -21,10 +21,10 @@ import {
 } from 'react-icons/fa6';
 import { Link, useNavigate } from 'react-router-dom';
 import {
+  Area,
   Bar,
   CartesianGrid,
   ComposedChart,
-  Legend,
   Line,
   ReferenceLine,
   ResponsiveContainer,
@@ -56,9 +56,6 @@ const STATUS_LABEL = { low_cover: 'Low cover', normal: 'Normal', overstocked: 'O
 const STATUS_CLASS = { low_cover: 'er-runs_out_soon', normal: 'er-ok', overstocked: 'er-watch', no_estimate: '' };
 const STATUS_ORDER = { low_cover: 0, normal: 1, overstocked: 2, no_estimate: 3 };
 const PATTERN_LABEL = { smooth: 'Smooth', erratic: 'Erratic', intermittent: 'Intermittent', lumpy: 'Lumpy' };
-const DAY_LABEL = {
-  open: 'Counted', closed: 'Branch closed', excluded: 'Week excluded', no_records: 'No records that day', not_yet_open: 'Before opening', not_yet_stocked: 'Not yet stocked',
-};
 
 const TABLE_WRAP = 'table-wrap overflow-x-auto';
 const TABLE_PAGE_SIZE = 7;
@@ -158,94 +155,160 @@ function MethodCell({ item }) {
 }
 
 // ---- Chart ----
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const longDay = (iso) => `${WEEKDAYS[new Date(`${iso}T00:00:00Z`).getUTCDay()]}, ${shortDate(iso)}`;
+const LEFT_OUT = { closed: 'Closed', excluded: 'Week excluded', no_records: 'No records' };
+/** More left-out days in a row than this share one column, so a long gap never fills the chart. */
+const LONG_GAP = 3;
+
+/** One row per column: a day, or a whole run of left-out days. Days before the item's first open day are not drawn. */
 function chartRows(detail, predictive) {
   const item = detail?.item;
   if (!item) return [];
-  const rows = (item.days || []).map((d) => ({
-    offset: d.offset,
-    date: d.date,
-    status: d.status,
-    usage: d.status === 'open' ? d.usage : null,
-    gap: d.status !== 'open' && d.status !== 'not_yet_open' && d.status !== 'not_yet_stocked' ? 1 : null,
-    avg7: d.avg7,
-    reason: d.reason,
-  }));
+  const days = item.days || [];
+  const first = days.findIndex((d) => d.status === 'open' || d.status in LEFT_OUT);
+  const rows = [];
+  for (let i = Math.max(0, first); first >= 0 && i < days.length; i += 1) {
+    const d = days[i];
+    if (!(d.status in LEFT_OUT)) {
+      const open = d.status === 'open';
+      rows.push({ offset: d.offset, date: d.date, status: d.status, usage: open ? d.usage : null, counted: open ? d.adjusted_usage ?? d.usage : null, flagged: d.flagged, avg7: d.avg7, past: d.past_forecast ?? null });
+      continue;
+    }
+    let end = i;
+    while (end + 1 < days.length && days[end + 1].status === d.status && days[end + 1].reason === d.reason) end += 1;
+    const length = end - i + 1;
+    if (length > LONG_GAP) { rows.push({ offset: d.offset, date: d.date, until: days[end].date, days: length, status: d.status, reason: d.reason, left: true }); i = end; }
+    else rows.push({ offset: d.offset, date: d.date, days: 1, status: d.status, reason: d.reason, left: true });
+  }
   if (predictive && item.ready) {
-    for (const point of detail.forecast || []) rows.push({ offset: point.offset, forecast: point.rate, date: addDays(detail.today, point.offset), status: 'forecast' });
+    const error = Number(item.forecast_error ?? 0);
+    for (const point of detail.forecast || []) {
+      rows.push({
+        offset: point.offset, date: addDays(detail.today, point.offset), status: 'forecast', forecast: point.rate,
+        // Today's forecast is also the last one-day-ahead forecast, so the two lines meet.
+        past: point.offset === 0 ? point.rate : null, range: [Math.max(0, point.rate - error), point.rate + error],
+      });
+    }
   } else rows.push({ offset: 0, date: detail.today, status: 'today' });
-  return rows;
+  return rows.map((row, x) => ({ ...row, x }));
 }
 
-function DayTooltip({ active, payload, item }) {
+/** Even steps (1, 2, 2.5 or 5 times a power of ten) from 0 to just above the highest value. */
+function valueTicks(highest) {
+  const rough = Math.max(highest, 0.01) / 4;
+  const power = 10 ** Math.floor(Math.log10(rough));
+  const step = [1, 2, 2.5, 5, 10].map((n) => n * power).find((n) => n >= rough);
+  const ticks = [0];
+  while (ticks[ticks.length - 1] < highest) ticks.push(Number((ticks.length * step).toPrecision(6)));
+  return ticks;
+}
+
+function TooltipLine({ label, children }) {
+  return <span className="flex justify-between gap-[18px]"><span>{label}</span><b className="font-[600] text-text tabular-nums">{children}</b></span>;
+}
+
+function DayTooltip({ active, payload, item, predictive }) {
   if (!active || !payload?.length) return null;
   const row = payload[0].payload;
   return (
-    <div className="p-[8px_10px] border border-line-strong rounded-[10px] [background:var(--panel)] text-[12px] text-text-secondary [box-shadow:var(--shadow-md)]">
-      <strong className="block text-text">{shortDate(row.date)} ({row.offset > 0 ? `+${row.offset}` : row.offset})</strong>
-      {row.status === 'forecast' ? <span>Forecast {quantity(row.forecast, item)} per day</span>
-        : row.status === 'open' ? <span>Used {quantity(row.usage, item)}{row.avg7 !== null && row.avg7 !== undefined ? ` · 7-day avg ${quantity(row.avg7, item)}` : ''}</span>
-          : row.status === 'today' ? <span>Today (left out: still running)</span>
-            : <span>{DAY_LABEL[row.status] || row.status}{row.reason ? `: ${row.reason}` : ''}</span>}
+    <div className="grid gap-[3px] min-w-[170px] max-w-[260px] p-[9px_12px] border border-line-strong rounded-[10px] [background:var(--panel)] text-[12px] text-text-secondary [box-shadow:var(--shadow-md)]">
+      <strong className="text-text mb-[2px]">{row.until ? `${shortDate(row.date)} to ${shortDate(row.until)}` : longDay(row.date)}{row.offset === 0 ? ' (today)' : ''}</strong>
+      {row.status === 'open' && (
+        <>
+          <TooltipLine label="Used">{quantity(row.usage, item)}</TooltipLine>
+          {row.counted !== row.usage && <TooltipLine label={`${row.flagged === 'dip' ? 'Dip' : 'Spike'}, counted as`}>{quantity(row.counted, item)}</TooltipLine>}
+          {predictive && row.past !== null && <TooltipLine label="Forecast for this day">{quantity(row.past, item)}</TooltipLine>}
+          {!predictive && row.avg7 !== null && row.avg7 !== undefined && <TooltipLine label="7-day average">{quantity(row.avg7, item)}</TooltipLine>}
+        </>
+      )}
+      {row.status === 'forecast' && (
+        <>
+          <TooltipLine label="Forecast">{quantity(row.forecast, item)}</TooltipLine>
+          <TooltipLine label="Usual range">{plainNumber(row.range[0], item)} to {quantity(row.range[1], item)}</TooltipLine>
+        </>
+      )}
+      {row.status === 'today' && <span>Still running, not counted yet.</span>}
+      {row.left && <span>{LEFT_OUT[row.status]}{row.days > 1 ? `, ${row.days} days` : ''}. {row.status === 'no_records' ? 'Not counted in the estimate.' : row.reason}</span>}
     </div>
   );
 }
 
-// Pill shown at the top of the "Today" reference line.
-function TodayTag({ viewBox, text }) {
-  const x = viewBox?.x ?? 0;
-  const y = viewBox?.y ?? 0;
-  const width = text.length * 6.5 + 18;
+/** A left-out day, or a run of them: a quiet column as tall as the chart that says why, when there is room. */
+function LeftOutColumn({ x, y, width, height, payload }) {
+  if (!payload?.left || !(height > 0)) return null;
+  const text = `${LEFT_OUT[payload.status]}${payload.days > 1 ? `, ${payload.days} days` : ''}`;
+  const middle = x + width / 2;
   return (
     <g>
-      <rect x={x - width / 2} y={y - 12} width={width} height={20} rx={4} style={{ fill: 'color-mix(in srgb, var(--accent) 16%, transparent)', stroke: 'var(--accent)', strokeOpacity: 0.7 }} />
-      <text x={x} y={y + 2} textAnchor="middle" style={{ fill: 'var(--accent-text)', fontSize: 11, fontWeight: 700 }}>{text}</text>
+      <rect x={x} y={y} width={width} height={height} rx={3} style={{ fill: 'var(--muted)', fillOpacity: 0.13 }} />
+      {width >= 13 && (
+        <text x={middle} y={y + 10} transform={`rotate(-90 ${middle} ${y + 10})`} textAnchor="end" dominantBaseline="central" style={{ fill: 'var(--muted)', fontSize: 11, fontWeight: 600 }}>{text}</text>
+      )}
     </g>
   );
+}
+
+function LegendItem({ children, mark }) {
+  const style = {
+    bar: { width: 10, height: 10, borderRadius: 2, background: 'var(--accent)', opacity: 0.55 },
+    average: { width: 18, borderTop: '2px solid var(--accent)' },
+    past: { width: 18, borderTop: '2px solid var(--warning-text)' },
+    ahead: { width: 18, borderTop: '2px dashed var(--warning-text)' },
+    range: { width: 10, height: 10, borderRadius: 2, background: 'var(--warning-text)', opacity: 0.25 },
+    left: { width: 10, height: 10, borderRadius: 2, background: 'var(--muted)', opacity: 0.3 },
+  }[mark];
+  return <span className="inline-flex items-center gap-[6px]"><i aria-hidden="true" className="flex-none" style={style} />{children}</span>;
 }
 
 function UsageChart({ detail, predictive }) {
   const skeleton = useSkeleton();
   const item = detail.item;
+  const ahead = predictive && item.ready;
   const rows = chartRows(detail, predictive);
-  const max = Math.max(1, ...rows.map((r) => Math.max(r.usage ?? 0, r.avg7 ?? 0, r.forecast ?? 0)));
-  const data = rows.map((r) => ({ ...r, gap: r.gap ? max : null }));
-  const methodLabel = item.method_label ? `Forecast (${item.method_label})` : 'Forecast';
-  const minOffset = Math.min(0, ...rows.map((r) => r.offset));
-  const ticks = [];
-  for (let v = Math.floor(minOffset / 7) * 7; v <= 0; v += 7) ticks.push(v);
-  const todayText = predictive && item.ready ? 'Today | Forecast' : 'Today';
-  if (skeleton) return <div className="relative h-[300px] m-[10px_0_4px]"><ChartShape kind="columns" /></div>;
+  const values = valueTicks(Math.max(0, ...rows.map((r) => Math.max(r.usage ?? 0, r.forecast ?? 0, r.range?.[1] ?? 0, predictive ? r.past ?? 0 : r.avg7 ?? 0))));
+  const top = values[values.length - 1];
+  const data = rows.map((r) => ({ ...r, gap: r.left ? top : null }));
+  const today = rows.find((r) => r.offset === 0)?.x;
+  const every = rows.length > 45 ? 14 : 7;
+  const dates = rows.filter((r) => r.offset % every === 0 && !r.until).map((r) => r.x);
+  const reasons = [...new Set(rows.filter((r) => r.left).map((r) => LEFT_OUT[r.status].toLowerCase()))];
+  const unbroken = !rows.some((r) => r.until); // a line joins over a closed day, not over a long gap
+  if (skeleton) return <div className="relative h-[320px] m-[10px_0_4px]"><ChartShape kind="columns" /></div>;
+  if (!rows.some((r) => r.status === 'open')) return <EmptyState art="products" label="No *usage* to show yet" detail="The chart starts with the first day this branch uses the item." />;
   return (
-    <div className="h-[300px] m-[10px_0_4px]" role="img" aria-label={`Daily usage of ${item.name}${predictive && item.ready ? ' with the forecast' : ''}`}>
-      <svg width="0" height="0" className="absolute" aria-hidden="true">
-        <defs>
-          <pattern id="usage-gap-hatch" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-            <rect width="7" height="7" style={{ fill: 'var(--surface-strong)', fillOpacity: 0.45 }} />
-            <line x1="0" y1="0" x2="0" y2="7" strokeWidth="2.5" style={{ stroke: 'var(--muted)', strokeOpacity: 0.55 }} />
-          </pattern>
-          <linearGradient id="usage-bar-grad" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0" style={{ stopColor: 'var(--muted)', stopOpacity: 0.95 }} />
-            <stop offset="1" style={{ stopColor: 'var(--muted)', stopOpacity: 0.35 }} />
-          </linearGradient>
-        </defs>
-      </svg>
-      <ResponsiveContainer width="100%" height="100%">
-        <ComposedChart data={data} margin={{ top: 22, right: 22, bottom: 18, left: 0 }} barCategoryGap="6%">
-          <CartesianGrid stroke="var(--border)" strokeDasharray="3 4" vertical={false} />
-          <XAxis dataKey="offset" type="number" domain={['dataMin', 'dataMax']} ticks={ticks} tickFormatter={(v) => (v > 0 ? `+${v}` : String(v))} tick={{ fill: 'var(--text-secondary)', fontSize: 12, fontWeight: 600 }} axisLine={false} tickLine={false}
-            label={{ value: 'Days from today', position: 'insideBottom', offset: -10, fill: 'var(--muted)', fontSize: 12 }} allowDecimals={false} />
-          <YAxis tick={{ fill: 'var(--text-secondary)', fontSize: 12, fontWeight: 600 }} width={44} domain={[0, 'auto']} axisLine={false} tickLine={false} />
-          <Tooltip content={<DayTooltip item={item} />} />
-          <Legend verticalAlign="top" height={28} wrapperStyle={{ fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)' }} />
-          <Bar dataKey="gap" name="Left out (closed, excluded, no records)" fill="url(#usage-gap-hatch)" isAnimationActive={false} legendType="square" />
-          <Bar dataKey="usage" name="Actual daily usage" fill="url(#usage-bar-grad)" isAnimationActive={false} />
-          <Line dataKey="avg7" name="7-day rolling average (past usage)" stroke="var(--accent)" strokeWidth={8} strokeOpacity={0.18} dot={false} legendType="none" connectNulls isAnimationActive={false} />
-          <Line dataKey="avg7" name="7-day rolling average (past usage)" stroke="var(--accent)" strokeWidth={2.5} dot={false} connectNulls isAnimationActive={false} />
-          {predictive && item.ready && <Line dataKey="forecast" name={methodLabel} stroke="var(--warning-text)" strokeWidth={2.5} strokeDasharray="6 4" dot={false} isAnimationActive={false} />}
-          <ReferenceLine x={0} stroke="var(--accent)" strokeOpacity={0.6} strokeDasharray="2 3" label={<TodayTag text={todayText} />} />
-        </ComposedChart>
-      </ResponsiveContainer>
-    </div>
+    <figure className="m-[12px_0_4px]">
+      <figcaption className="flex flex-wrap gap-x-[18px] gap-y-[6px] mb-[8px] text-[12px] text-text-secondary">
+        <LegendItem mark="bar">Actual usage</LegendItem>
+        {!predictive && <LegendItem mark="average">7-day average</LegendItem>}
+        {ahead && (
+          <>
+            <LegendItem mark="past">Past forecast</LegendItem>
+            <LegendItem mark="ahead">Forecast ahead: {quantity(item.daily_rate, item)} a day</LegendItem>
+            <LegendItem mark="range">Usual error: ±{quantity(item.forecast_error, item)}</LegendItem>
+          </>
+        )}
+        {reasons.length > 0 && <LegendItem mark="left">Left out: {reasons.join(', ')}</LegendItem>}
+      </figcaption>
+      <div className="h-[320px]" role="img" aria-label={`Daily usage of ${item.name} in ${item.unit}${ahead ? `, with a forecast of ${quantity(item.daily_rate, item)} a day` : ''}`}>
+        <ResponsiveContainer width="100%" height="100%">
+          <ComposedChart data={data} margin={{ top: 8, right: 18, bottom: 4, left: 0 }} barCategoryGap="18%">
+            <CartesianGrid stroke="var(--border)" vertical={false} />
+            <XAxis dataKey="x" ticks={dates} interval={0} tickFormatter={(x) => (x === today ? 'Today' : shortDate(rows[x]?.date))} tick={{ fill: 'var(--text-secondary)', fontSize: 12 }} axisLine={{ stroke: 'var(--border-strong)' }} tickLine={false} tickMargin={8} height={30} />
+            <YAxis ticks={values} domain={[0, top]} tick={{ fill: 'var(--text-secondary)', fontSize: 12 }} tickFormatter={(v) => formatNumber(v, 3)} width={48} axisLine={false} tickLine={false} />
+            <Tooltip content={<DayTooltip item={item} predictive={predictive} />} cursor={{ fill: 'var(--hover)', stroke: 'var(--border-strong)' }} position={{ y: 0 }} isAnimationActive={false} />
+            {ahead && <Area dataKey="range" type="linear" stroke="none" fill="var(--warning-text)" fillOpacity={0.12} activeDot={false} isAnimationActive={false} />}
+            <Bar dataKey="gap" stackId="day" shape={<LeftOutColumn />} isAnimationActive={false} />
+            <Bar dataKey="usage" stackId="day" fill="var(--accent)" fillOpacity={0.55} radius={[3, 3, 0, 0]} maxBarSize={30} isAnimationActive={false} />
+            {today !== undefined && <ReferenceLine x={today} stroke="var(--muted)" strokeDasharray="2 4" />}
+            {!predictive && <Line dataKey="avg7" stroke="var(--accent)" strokeWidth={2} dot={false} activeDot={{ r: 4 }} connectNulls={unbroken} isAnimationActive={false} />}
+            {ahead && <Line dataKey="past" stroke="var(--warning-text)" strokeWidth={2} dot={false} activeDot={{ r: 4 }} connectNulls={unbroken} isAnimationActive={false} />}
+            {ahead && <Line dataKey="forecast" stroke="var(--warning-text)" strokeWidth={2} strokeDasharray="7 5" dot={false} activeDot={{ r: 4 }} isAnimationActive={false} />}
+          </ComposedChart>
+        </ResponsiveContainer>
+      </div>
+      {ahead && <p className="m-[6px_0_0] text-muted text-[12px] leading-[1.55]">The forecast ahead is the expected average a day, so it stays level. The past forecast is what the same method gives for each day, using only the days before it.</p>}
+    </figure>
   );
 }
 
@@ -932,7 +995,6 @@ export default function EstimatedRequirement({ embedded = false }) {
     panelRef.current.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' });
   }, [selected]);
   const rowProps = (item) => ({
-    key: item.material_id,
     onClick: () => toggleRow(item),
     onKeyDown: (event) => {
       if (event.target !== event.currentTarget) return;
@@ -1089,7 +1151,7 @@ export default function EstimatedRequirement({ embedded = false }) {
                   </thead>
                   <tbody>
                     {pagedItems.map((item) => (predictive ? (
-                      <tr {...rowProps(item)}>
+                      <tr key={item.material_id} {...rowProps(item)}>
                         {nameCell(item)}
                         <td className="text-right whitespace-nowrap">
                           {plainNumber(item.on_hand, item)} / {item.on_order === null ? '—' : plainNumber(item.on_order, item)} {item.unit}
@@ -1105,7 +1167,7 @@ export default function EstimatedRequirement({ embedded = false }) {
                         </td>
                       </tr>
                     ) : (
-                      <tr {...rowProps(item)}>
+                      <tr key={item.material_id} {...rowProps(item)}>
                         {nameCell(item)}
                         <td className="text-right">{quantity(item.on_hand, item)}</td>
                         <td className="text-right">{item.open_days ? plainNumber(item.avg_daily_use, item) : <span className="text-muted text-[11.5px]">{item.not_ready_reason}</span>}</td>
