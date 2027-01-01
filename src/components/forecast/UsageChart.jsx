@@ -36,6 +36,14 @@ function chartRows(detail, predictive) {
   }
   if (predictive && item.ready) {
     let stock = Number(item.on_hand ?? 0);
+    // The band is a mirror around the forecast line, which is its zero: thick on the days that need more, close to
+    // the line on the days that need the least. The differences are drawn larger than they are so they can be seen;
+    // the real figures are the percentages on the band and the amounts in the hover card.
+    const shares = (detail.forecast || []).map((point) => point.day_share ?? 0);
+    const [least, most] = [Math.min(...shares, Infinity), Math.max(...shares, 0)];
+    const base = least * 0.6;
+    const size = most > base ? Math.min(0.5 * most, 0.95) / (most - base) : 0;
+    const half = (point) => (point.day_share === undefined ? 0 : point.rate * size * (point.day_share - base));
     for (const point of detail.forecast || []) {
       const need = point.day_need ?? point.rate;
       stock -= need;
@@ -43,8 +51,8 @@ function chartRows(detail, predictive) {
         offset: point.offset, date: addDays(detail.today, point.offset), status: 'forecast', forecast: point.rate,
         // Today's forecast is also the last one-day-ahead forecast, so the two lines meet.
         past: point.offset === 0 ? point.rate : null,
-        // The band: higher and wider on the weekdays that usually need more, lower and narrower on the others.
-        need, share: point.day_share ?? 1, range: [point.day_low ?? point.rate, point.day_high ?? point.rate], stock,
+        need, share: point.day_share ?? 1, low: point.day_low, high: point.day_high, stock,
+        range: [point.rate - half(point), point.rate + half(point)],
       });
     }
   } else rows.push({ offset: 0, date: detail.today, status: 'today' });
@@ -97,7 +105,7 @@ function DayTooltip({ active, payload, coordinate, item, predictive, columns }) 
         <span className="text-[13px]">{change === 0 ? 'About the daily average' : <>usual need on a {weekdayName(row.date)}, <b className="text-text">{Math.abs(change)}% {change > 0 ? 'more' : 'less'}</b> than average</>}</span>
         <span aria-hidden="true" className="h-px my-[3px] bg-line" />
         <TipLine label="Average a day">{quantity(row.forecast, item)}</TipLine>
-        <TipLine label="Usual range">{plainNumber(row.range[0], item)} – {quantity(row.range[1], item)}</TipLine>
+        {row.high !== undefined && <TipLine label="Usual range">{plainNumber(row.low, item)} – {quantity(row.high, item)}</TipLine>}
         <TipLine label="Stock left after it" tone={row.stock > 0 ? 'text-text' : 'text-danger-text'}>{row.stock > 0 ? `about ${quantity(row.stock, item)}` : 'None'}</TipLine>
       </div>
       </div>
@@ -289,6 +297,7 @@ const UsageChart = memo(function UsageChart({ detail, predictive }) {
   const week = rows.filter((r) => r.status === 'forecast' && r.offset > 0 && r.offset <= 7);
   const by = (sign) => week.reduce((best, r) => (!best || (r.share - best.share) * sign > 0 ? r : best), null);
   const peaks = window.innerWidth < 700 ? [] : [[by(1), true], [by(-1), false]].filter(([r]) => r && Math.abs(r.share - 1) >= 0.05);
+  const lowest = Math.min(...rows.filter((r) => r.range).map((r) => r.range[0])); // the lowest day is named under the whole band
   const percent = (share) => `${share > 1 ? '+' : '−'}${Math.abs(Math.round((share - 1) * 100))}%`;
   // "monotone" passes through every point and never goes above or below its neighbours: smooth, and still exact.
   const line = { type: 'monotone', strokeLinecap: 'round', isAnimationActive: moving, animationEasing: 'ease-out' };
@@ -330,12 +339,12 @@ const UsageChart = memo(function UsageChart({ detail, predictive }) {
             {!predictive && <Line {...line} dataKey="avg7_line" stroke="var(--fc-avg)" strokeWidth={3} dot={false} activeDot={false} animationBegin={250} animationDuration={1100} />}
             {ahead && <Line {...line} dataKey="past_line" stroke="var(--fc-line)" strokeWidth={3} dot={false} activeDot={false} animationBegin={250} animationDuration={900} />}
             {ahead && <Line {...line} dataKey="forecast" stroke="var(--fc-line)" strokeWidth={3.5} strokeDasharray="10 8" dot={false} activeDot={false} isAnimationActive={false} className="fc-ahead" />}
-            {peaks.map(([r, above]) => <ReferenceDot key={above ? 'most' : 'least'} x={r.x} y={above ? r.range[1] : r.range[0]} r={0} ifOverflow="visible" label={<PeakLabel above={above} text={`${longDay(r.date).slice(0, 3)} ${percent(r.share)}`} />} />)}
+            {peaks.map(([r, above]) => <ReferenceDot key={above ? 'most' : 'least'} x={r.x} y={above ? r.range[1] : lowest} r={0} ifOverflow="visible" label={<PeakLabel above={above} text={`${longDay(r.date).slice(0, 3)} ${percent(r.share)}`} />} />)}
             {(ahead || !predictive) && <GlidingMarker rows={rows} top={top} line={predictive ? forecastLine : averageLine} color={predictive ? 'var(--fc-line)' : 'var(--fc-avg)'} />}
           </ComposedChart>
         </ResponsiveContainer>
       </div>
-      {ahead && <p className="m-[10px_0_0] text-text-secondary text-[14px] leading-[1.6]">The forecast ahead is the expected average a day, so it stays level.{banded && ' The band around it follows the day of the week: higher and wider on the days that usually need more, lower and narrower on the days that need less (the average use on that weekday against the average of all days, from the same open days).'}</p>}
+      {ahead && <p className="m-[10px_0_0] text-text-secondary text-[14px] leading-[1.6]">The forecast ahead is the expected average a day, so it stays level.{banded && ' The band around it shows each day: thick when that day of the week usually needs more, thin when it needs less (its average use against the average of all days). The thickness is drawn larger so it is easy to see; point at a day for its amount.'}</p>}
     </ChartCard>
   );
 });
