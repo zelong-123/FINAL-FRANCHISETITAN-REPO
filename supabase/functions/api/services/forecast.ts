@@ -189,6 +189,27 @@ export function forecastError(method: Method, values: number[], settings: Foreca
   return { rmse: errors.length ? Math.sqrt(sum(errors.map((e) => e * e)) / errors.length) : 0, points: errors.length };
 }
 
+/**
+ * The day-of-the-week pattern behind the forecast, for the chart only: the average use on each weekday divided
+ * by the average of all days (Sunday first), from the same open days and capped amounts the daily rate uses.
+ * The seven figures average 1, so a full week still adds up to rate × 7. Null without use on every weekday's record.
+ */
+export function weekdayPattern(days: Row[]): number[] | null {
+  const groups: number[][] = [[], [], [], [], [], [], []];
+  for (const d of days) if (d.status === 'open' && d.adjusted_usage !== undefined) groups[parse(d.date).getUTCDay()].push(Number(d.adjusted_usage));
+  if (groups.some((g) => g.length === 0)) return null;
+  const averages = groups.map((g) => mean(g)!);
+  const all = mean(averages)!;
+  return all > 0 ? averages.map((v) => v / all) : null;
+}
+/** An item used only on some days has no weekday pattern of its own: it takes the branch's (the average of its regular items). */
+export function forecastPattern(item: Row, items: Row[]): number[] {
+  const own = item.method === 'croston' ? null : weekdayPattern(item.days);
+  if (own) return own;
+  const others = items.filter((i) => i.ready && i.method !== 'croston').map((i) => weekdayPattern(i.days)).filter((w): w is number[] => w !== null);
+  return others.length ? Array.from({ length: 7 }, (_, n) => mean(others.map((w) => w[n]))!) : Array(7).fill(1);
+}
+
 // ---- Reorder math ----
 export function roundUpToPack(value: number, pack: number | null): number {
   if (value <= 0) return 0;

@@ -9,7 +9,9 @@
 //     overstocked and out-of-stock examples stay) or with about a week of stock when it would have less,
 //     and at every count already in the records the stock is still the amount that was counted;
 //   - physical counts, with a little spoilage on perishables;
-//   - Christmas and New Year as closed days for the branches that do not open then.
+//   - Christmas and New Year as closed days for the branches that do not open then;
+//   - two examples to show in the chart: a week left out (GoDo San Pedro) and days without records (Daily Dash
+//     Muntinlupa, which stay empty).
 // Safe to run again: the next run only adds the days that are still missing. Used by `npm run demo:fill`
 // (the database in .env, dry run unless --apply) and by the local API (`npm run dev:api`).
 import type { Db, Row } from './common.ts';
@@ -34,6 +36,10 @@ interface Character {
   seasons?: [string, string, number, string][];
   /** Christmas Day, New Year's Day. */
   closedOn: string[];
+  /** An example to show: days the branch forgot to record. They stay empty. */
+  unrecorded?: [string, string, string];
+  /** An example to show: a week left out of the estimate (its Monday, why), with less production. */
+  leftOutWeek?: [string, string];
 }
 const XMAS = '2026-12-25';
 const NEW_YEAR = '2027-01-01';
@@ -45,11 +51,11 @@ const CHARACTERS: Record<string, Character> = {
   'DD-PSG-01': { week: [1.4, 0.8, 0.8, 0.85, 0.95, 1.15, 1.45], wave: [0.06, 50, 0.3], closedOn: [], seasons: [['2026-12-12', '2026-12-31', 1.35, 'Holiday shoppers']] },
   'LP-MRK-01': { week: [1.35, 0.7, 0.75, 0.85, 0.95, 1.25, 1.4], wave: [0.1, 30, 0.7], closedOn: [XMAS, NEW_YEAR], seasons: [['2026-12-23', '2026-12-24', 1.7, 'Christmas orders'], ['2026-12-30', '2026-12-31', 1.6, 'New Year orders']] },
   'KK-MKT-01': { week: [0.5, 1.2, 1.2, 1.25, 1.2, 1.15, 0.65], wave: [0.08, 42, 0.9], closedOn: [XMAS, NEW_YEAR], seasons: [['2026-12-24', '2027-01-03', 0.8, 'Offices closed']] },
-  'GD-SPL-01': { week: [1.15, 0.9, 0.9, 0.95, 1, 1.1, 1.2], wave: [0.28, 46, 0.05], closedOn: [XMAS] },
+  'GD-SPL-01': { week: [1.15, 0.9, 0.9, 0.95, 1, 1.1, 1.2], wave: [0.28, 46, 0.05], closedOn: [XMAS], leftOutWeek: ['2026-12-14', 'Road work in front of the branch: shorter hours all week'] },
   'LP-ANT-01': { week: [1.6, 0.65, 0.7, 0.75, 0.85, 1.2, 1.7], wave: [0.1, 38, 0.4], closedOn: [NEW_YEAR], seasons: [['2026-12-26', '2027-01-03', 1.25, 'Visitors on vacation']] },
   'DD-TGG-01': { week: [0.6, 1.15, 1.15, 1.2, 1.2, 1.2, 0.75], wave: [0.07, 44, 0.6], closedOn: [], seasons: [['2026-12-18', '2026-12-18', 3, 'Company party order']] },
   'DD-LPC-01': { week: [1.15, 0.9, 0.9, 0.95, 1, 1.15, 1.25], wave: [0.1, 33, 0.25], closedOn: [XMAS, NEW_YEAR] }, // new: still growing
-  'DD-MNT-01': { week: [1.05, 0.95, 1, 1, 1, 1.05, 1.1], wave: [0.18, 36, 0.55], closedOn: [NEW_YEAR] },
+  'DD-MNT-01': { week: [1.05, 0.95, 1, 1, 1, 1.05, 1.1], wave: [0.18, 36, 0.55], closedOn: [NEW_YEAR], unrecorded: ['2026-12-14', '2026-12-18', 'The branch did not record these days'] },
 };
 const PLAIN: Character = { week: [1.1, 0.95, 0.95, 0.95, 1, 1.05, 1.15], wave: [0.12, 40, 0.3], closedOn: [XMAS, NEW_YEAR] };
 
@@ -68,6 +74,7 @@ function piecesOn(code: string, c: Character, base: number, opening: string, rec
   const age = daysBetween(opening, day);
   let factor = Math.min(1, 0.6 + 0.4 * (age / 75)) * c.week[dow(day)] * swing(c.wave, day);
   for (const [from, to, f] of c.seasons ?? []) if (day >= from && day <= to) factor *= f;
+  if (c.leftOutWeek && day >= c.leftOutWeek[0] && day <= addDays(c.leftOutWeek[0], 6)) factor *= 0.45;
   return recs.map((_, i) => {
     const r = rng(`fill:${code}:${i}:${day}`);
     const own = swing([0.14, 24 + (i % 5) * 6, (i * 0.37) % 1], day);
@@ -132,8 +139,15 @@ export async function fillMissingDays(db: Db, options: { now?: Date; log?: (line
       batch.add('forecast_closure_periods', { id: await ids.next('forecast_closure_periods'), location_id: loc, starts_on: d, ends_on: d, reason: HOLIDAYS[d], created_by_user_id: admin?.id ?? null, created_at: at(addDays(d, -3), '10:00'), updated_at: at(addDays(d, -3), '10:00') });
       closures.push({ a: d, z: d });
     }
+    if (character.leftOutWeek && character.leftOutWeek[0] >= start && addDays(character.leftOutWeek[0], 6) <= yesterday) {
+      const [monday, reason] = character.leftOutWeek;
+      // Undone by someone counts as there: it is not left out again.
+      const [there] = await db.query(`select 1 from forecast_week_exclusions where location_id = $1 and week_start = $2::date limit 1`, [loc, monday]);
+      if (!there) batch.add('forecast_week_exclusions', { id: await ids.next('forecast_week_exclusions'), location_id: loc, material_id: null, week_start: monday, reason, created_by_user_id: admin?.id ?? null, created_at: at(addDays(monday, 7), '09:30'), updated_at: at(addDays(monday, 7), '09:30') });
+    }
+    const forgotten = (d: string) => character.unrecorded !== undefined && d >= character.unrecorded[0] && d <= character.unrecorded[1];
     const missing: string[] = [];
-    for (let d = start; d <= yesterday; d = addDays(d, 1)) if (!made.has(d) && !closedDays(d)) missing.push(d);
+    for (let d = start; d <= yesterday; d = addDays(d, 1)) if (!made.has(d) && !closedDays(d) && !forgotten(d)) missing.push(d);
     if (!missing.length) { skip('complete, nothing to add'); continue; }
 
     // ---- What the records already hold from the first missing day on ----

@@ -266,6 +266,12 @@ test('predictive: method, rate, error, safety, reorder with pack rounding; cover
   assert.match(detail.explanation.steps[5].text, /^1\.65 × forecast error .* × √30 days = /);
   assert.match(detail.explanation.descriptive, /^Last 28 open days, 2 closed days, .* skipped\. Average .* L per day, .*% zero-usage days, last 7 days .* L\. Switch to Predictive/);
   assert.equal(detail.forecast.length, 31, 'today to +30 days');
+  // The band of the chart: each weekday's share of the same rate; a full week still adds up to rate × 7.
+  const seven = detail.forecast.slice(0, 7);
+  assert.ok(detail.forecast.every((p: any) => p.rate === detail.item.daily_rate), 'the forecast itself stays level');
+  close(seven.reduce((n: number, p: any) => n + p.day_need, 0), detail.item.daily_rate * 7, 0.02, 'week');
+  assert.equal(detail.forecast[7].day_need, detail.forecast[0].day_need, 'the same weekday, the same share');
+  assert.ok(seven.every((p: any) => p.day_low <= p.day_need && p.day_need <= p.day_high));
 });
 
 test('dips and spikes: capped and included give different rates; recorded usage is unchanged', async () => {
