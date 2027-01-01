@@ -1,8 +1,8 @@
 // The chart of one raw material: what was used each day, the forecast ahead, and the days left out.
 // It only draws what the API sends (GET /estimated-requirement/detail); nothing is estimated here.
 // Colours and the hover and pop-in motion: ".fc-" in src/tailwind.css.
-import React, { memo, useId, useMemo } from 'react';
-import { Area, Bar, CartesianGrid, ComposedChart, Line, ReferenceArea, ReferenceDot, ReferenceLine, ResponsiveContainer, Tooltip, usePlotArea, XAxis, YAxis } from 'recharts';
+import React, { memo, useEffect, useId, useMemo, useRef } from 'react';
+import { Area, Bar, CartesianGrid, ComposedChart, Line, ReferenceArea, ReferenceDot, ReferenceLine, ResponsiveContainer, Tooltip, useActiveTooltipLabel, useIsTooltipActive, usePlotArea, XAxis, YAxis, ZIndexLayer } from 'recharts';
 import { formatNumber } from '../../lib/format';
 import { useSkeleton } from '../../lib/skeletonContext';
 import { EmptyState } from '../ApiUi';
@@ -127,33 +127,108 @@ function UsageBar({ x, y, width, height, fill, isActive }) {
   return <path className={`fc-bar ${isActive ? 'is-on' : ''}`} fill={fill} d={`M${x},${y + height}V${y + r}Q${x},${y} ${x + r},${y}H${x + width - r}Q${x + width},${y} ${x + width},${y + r}V${y + height}Z`} />;
 }
 
-/** A left-out day, or a run of them: a striped column as tall as the chart that says why, when there is room. */
-function LeftOutColumn({ x, y, width, height, payload, ids }) {
+/** A left-out day, or a run of them: a grey striped column as tall as the chart that says why, when there is room. */
+function LeftOutColumn({ x, y, width, height, payload, hatch }) {
   if (!payload?.left || !(height > 0)) return null;
-  const missing = payload.status === 'no_records';
-  const color = missing ? 'var(--fc-missing)' : 'var(--fc-closed)';
   const text = `${LEFT_OUT[payload.status]}${payload.days > 1 ? `, ${payload.days} days` : ''}`;
-  const wide = width * 1.18;
-  const left = x - (wide - width) / 2;
   const middle = x + width / 2;
-  const length = text.length * 7.6 + 22;
+  const length = text.length * 7.4 + 18;
   return (
     <g className="fc-fade">
-      <rect x={left} y={y} width={wide} height={height} rx={5} fill={`url(#${missing ? ids.missing : ids.closed})`} style={{ stroke: color, strokeOpacity: 0.55 }} />
-      {wide >= 18 && (
+      <rect x={x} y={y} width={width} height={height} fill={`url(#${hatch})`} />
+      {width >= 15 && (
         <g transform={`rotate(-90 ${middle} ${y + height / 2})`}>
-          <rect x={middle - length / 2} y={y + height / 2 - 11} width={length} height={22} rx={6} style={{ fill: 'var(--panel)', stroke: color, strokeOpacity: 0.55 }} />
-          <text x={middle} y={y + height / 2 + 1} textAnchor="middle" dominantBaseline="central" style={{ fill: color, fontSize: 13, fontWeight: 700 }}>{text}</text>
+          <rect x={middle - length / 2} y={y + height / 2 - 10} width={length} height={20} rx={5} style={{ fill: 'var(--panel)' }} />
+          <text x={middle} y={y + height / 2 + 1} textAnchor="middle" dominantBaseline="central" style={{ fill: 'var(--text-secondary)', fontSize: 12.5, fontWeight: 600 }}>{text}</text>
         </g>
       )}
     </g>
   );
 }
 
+/**
+ * The height of a drawn line at any place between its points: the same monotone curve the chart draws
+ * (d3's curveMonotoneX), so the marker stays on the line while it moves. Null where there is no line.
+ */
+function curveAt(points, x) {
+  const at = points.findIndex((p, i) => points[i + 1] && x >= p.x && x <= points[i + 1].x);
+  if (at < 0) return points.find((p) => p.x === x)?.y ?? null;
+  const [a, b] = [points[at], points[at + 1]];
+  if (a.run !== b.run) return a.y + ((b.y - a.y) * (x - a.x)) / (b.x - a.x);
+  const near = (i) => (points[i] && points[i].run === a.run ? points[i] : null);
+  const [before, after] = [near(at - 1), near(at + 2)];
+  const h = b.x - a.x;
+  const s = (b.y - a.y) / h;
+  const inner = (p, q, r) => {
+    const [h0, h1] = [q.x - p.x, r.x - q.x];
+    const [s0, s1] = [(q.y - p.y) / h0, (r.y - q.y) / h1];
+    return (Math.sign(s0) + Math.sign(s1)) * Math.min(Math.abs(s0), Math.abs(s1), 0.5 * Math.abs((s0 * h1 + s1 * h0) / (h0 + h1))) || 0;
+  };
+  let t0 = before ? inner(before, a, b) : null;
+  let t1 = after ? inner(a, b, after) : null;
+  if (t0 === null && t1 === null) { t0 = s; t1 = s; } else if (t0 === null) t0 = (3 * s - t1) / 2; else if (t1 === null) t1 = (3 * s - t0) / 2;
+  const t = (x - a.x) / h;
+  return (2 * t ** 3 - 3 * t ** 2 + 1) * a.y + (t ** 3 - 2 * t ** 2 + t) * h * t0 + (-2 * t ** 3 + 3 * t ** 2) * b.y + (t ** 3 - t ** 2) * h * t1;
+}
+
+/** The round marker of the pointed day. It glides along the line instead of jumping from day to day. */
+function GlidingMarker({ rows, top, line, color }) {
+  const plot = usePlotArea();
+  const active = useIsTooltipActive();
+  const label = useActiveTooltipLabel();
+  const node = useRef(null);
+  const place = useRef(null); // where it is now, in days; null while it is hidden
+  const points = useMemo(() => {
+    const made = [];
+    let run = 0;
+    for (const row of rows) { const y = line(row); if (y === null || y === undefined) run += 1; else made.push({ x: row.x, y, run }); }
+    return made;
+  }, [rows, line]);
+  const target = active && label !== undefined ? Number(label) : null;
+  const shown = target !== null && points.some((p) => p.x === target);
+  useEffect(() => {
+    if (!node.current || !plot) return undefined;
+    if (!shown) { node.current.style.opacity = 0; place.current = null; return undefined; }
+    const draw = (x) => {
+      const y = curveAt(points, x);
+      if (y === null || !node.current) return;
+      node.current.setAttribute('transform', `translate(${plot.x + ((x + 0.5) * plot.width) / rows.length} ${plot.y + plot.height * (1 - y / top)})`);
+    };
+    node.current.style.opacity = 1;
+    if (place.current === null || stillMotion()) { place.current = target; draw(target); return undefined; }
+    let frame;
+    let last = performance.now();
+    const step = (now) => {
+      // Covers the same share of what is left in the same time, on any screen: quick at first, then it settles.
+      place.current += (target - place.current) * (1 - Math.exp(-(now - last) / 75));
+      last = now;
+      if (Math.abs(target - place.current) < 0.004) place.current = target;
+      draw(place.current);
+      if (place.current !== target) frame = requestAnimationFrame(step);
+    };
+    frame = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(frame);
+  }, [shown, target, points, plot, rows.length, top]);
+  return (
+    <ZIndexLayer zIndex={1900}>
+      <g ref={node} className="fc-marker" style={{ opacity: 0 }} pointerEvents="none">
+        <circle r={13} fill={color} fillOpacity={0.24} />
+        <circle r={6.5} fill={color} />
+      </g>
+    </ZIndexLayer>
+  );
+}
+const averageLine = (row) => row.avg7_line;
+const forecastLine = (row) => row.past_line ?? row.forecast ?? null;
+
 /** Says which of the next seven days needs the most and which the least, right on the band. */
 function PeakLabel({ viewBox, text, above }) {
-  if (!viewBox) return null;
-  return <text className="fc-ahead" x={viewBox.x} y={viewBox.y + (above ? -12 : 20)} textAnchor="middle" style={{ fill: 'var(--fc-line)', fontSize: 13, fontWeight: 700 }}>{text}</text>;
+  const plot = usePlotArea();
+  if (!viewBox || !plot) return null;
+  // Kept inside the chart: never over the dates below it or past its right edge.
+  const x = Math.min(viewBox.x, plot.x + plot.width - 30);
+  const y = above ? Math.max(viewBox.y - 12, plot.y + 12) : Math.min(viewBox.y + 20, plot.y + plot.height - 9);
+  return <text className="fc-ahead" x={x} y={y} textAnchor="middle" style={{ fill: 'var(--fc-line)', fontSize: 13, fontWeight: 700 }}>{text}</text>;
 }
 
 const DateTick = ({ x, y, payload, rows, today }) => {
@@ -168,8 +243,7 @@ function Mark({ kind }) {
     past: { width: 22, height: 3, borderRadius: 2, background: 'var(--fc-line)' },
     ahead: { width: 24, height: 0, borderTop: '3px dashed var(--fc-line)' },
     range: { width: 14, height: 12, borderRadius: 3, background: 'var(--fc-line)', opacity: 0.35 },
-    missing: { width: 12, height: 12, borderRadius: 3, background: 'var(--fc-missing)' },
-    closed: { width: 12, height: 12, borderRadius: 3, background: 'var(--fc-closed)' },
+    left: { width: 14, height: 12, borderRadius: 3, background: 'repeating-linear-gradient(135deg, color-mix(in srgb, var(--muted) 62%, transparent) 0 2px, color-mix(in srgb, var(--muted) 20%, transparent) 2px 5px)' },
   }[kind];
   return <i aria-hidden="true" className="flex-none" style={style} />;
 }
@@ -179,7 +253,7 @@ const LegendItem = ({ mark, children }) => <span className="inline-flex items-ce
 const UsageChart = memo(function UsageChart({ detail, predictive }) {
   const skeleton = useSkeleton();
   const key = useId().replace(/[^a-zA-Z0-9]/g, '');
-  const ids = useMemo(() => ({ bar: `fc-bar-${key}`, range: `fc-range-${key}`, missing: `fc-missing-${key}`, closed: `fc-closed-${key}` }), [key]);
+  const ids = useMemo(() => ({ bar: `fc-bar-${key}`, range: `fc-range-${key}`, hatch: `fc-hatch-${key}` }), [key]);
   const item = detail.item;
   const ahead = predictive && item.ready;
   const { rows, values, top } = useMemo(() => {
@@ -194,7 +268,7 @@ const UsageChart = memo(function UsageChart({ detail, predictive }) {
   const today = rows.find((r) => r.offset === 0)?.x;
   const every = rows.length > 45 || window.innerWidth < 700 ? 14 : 7;
   const dates = rows.filter((r) => r.offset % every === 0 && !r.until).map((r) => r.x);
-  const has = (status) => rows.some((r) => r.status === status);
+  const reasons = [...new Set(rows.filter((r) => r.left).map((r) => LEFT_OUT[r.status].toLowerCase()))];
   const moving = !stillMotion();
   const banded = rows.some((r) => r.range && r.range[1] > r.range[0]);
   const week = rows.filter((r) => r.status === 'forecast' && r.offset > 0 && r.offset <= 7);
@@ -203,7 +277,6 @@ const UsageChart = memo(function UsageChart({ detail, predictive }) {
   const percent = (share) => `${share > 1 ? '+' : '−'}${Math.abs(Math.round((share - 1) * 100))}%`;
   // "monotone" passes through every point and never goes above or below its neighbours: smooth, and still exact.
   const line = { type: 'monotone', strokeLinecap: 'round', isAnimationActive: moving, animationEasing: 'ease-out' };
-  const dot = (color, r) => ({ r, fill: color, stroke: 'var(--panel)', strokeWidth: 2.5 });
   return (
     <figure className="fc m-[16px_0_4px]">
       <figcaption className="flex flex-wrap gap-x-[22px] gap-y-[8px] mb-[10px] text-[14px] font-[550] text-text">
@@ -216,36 +289,33 @@ const UsageChart = memo(function UsageChart({ detail, predictive }) {
             {banded && <LegendItem mark="range">Usual need by day of the week</LegendItem>}
           </>
         )}
-        {has('closed') && <LegendItem mark="closed">Closed</LegendItem>}
-        {has('excluded') && <LegendItem mark="closed">Week excluded</LegendItem>}
-        {has('no_records') && <LegendItem mark="missing">No records</LegendItem>}
+        {reasons.length > 0 && <LegendItem mark="left">Left out: {reasons.join(', ')}</LegendItem>}
       </figcaption>
       <div className="h-[340px]" role="img" aria-label={`Daily usage of ${item.name} in ${item.unit}${ahead ? `, with a forecast of ${quantity(item.daily_rate, item)} a day` : ''}`}>
         <ResponsiveContainer width="100%" height="100%">
           <ComposedChart data={rows} margin={{ top: 10, right: 22, bottom: 4, left: 0 }} barCategoryGap="18%">
             <defs>
               <linearGradient id={ids.bar} x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stopColor="var(--fc-bar)" /><stop offset="100%" stopColor="var(--fc-bar-2)" stopOpacity=".55" /></linearGradient>
-              <linearGradient id={ids.range} x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stopColor="var(--fc-line)" stopOpacity=".34" /><stop offset="50%" stopColor="var(--fc-line)" stopOpacity=".14" /><stop offset="100%" stopColor="var(--fc-line)" stopOpacity=".34" /></linearGradient>
-              {[['missing', 'var(--fc-missing)'], ['closed', 'var(--fc-closed)']].map(([kind, color]) => (
-                <pattern key={kind} id={ids[kind]} width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-                  <rect width="8" height="8" style={{ fill: color, fillOpacity: 0.12 }} /><rect width="3" height="8" style={{ fill: color, fillOpacity: 0.3 }} />
-                </pattern>
-              ))}
+              <linearGradient id={ids.range} x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stopColor="var(--fc-line)" stopOpacity=".46" /><stop offset="50%" stopColor="var(--fc-line)" stopOpacity=".2" /><stop offset="100%" stopColor="var(--fc-line)" stopOpacity=".46" /></linearGradient>
+              <pattern id={ids.hatch} width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+                <rect width="7" height="7" style={{ fill: 'var(--surface-strong)', fillOpacity: 0.45 }} />
+                <line x1="0" y1="0" x2="0" y2="7" strokeWidth="2.5" style={{ stroke: 'var(--muted)', strokeOpacity: 0.55 }} />
+              </pattern>
             </defs>
             <CartesianGrid stroke="var(--border)" vertical={false} />
             <XAxis dataKey="x" ticks={dates} interval={0} tick={<DateTick rows={rows} today={today} />} axisLine={{ stroke: 'var(--border-strong)' }} tickLine={false} height={34} />
             <YAxis ticks={values} domain={[0, top]} tick={TICK} tickFormatter={(v) => formatNumber(v, 3)} width={56} axisLine={false} tickLine={false} />
             <Tooltip content={<DayTooltip item={item} predictive={predictive} columns={rows.length} />} cursor={{ fill: 'var(--hover)', stroke: 'var(--border-strong)' }} position={{ y: 4 }} offset={18} reverseDirection={{ x: window.innerWidth >= 700 }} isAnimationActive={moving} animationDuration={220} animationEasing="ease-out" wrapperStyle={{ zIndex: 5 }} />
             {ahead && <ReferenceArea x1={today} x2={rows.length - 1} fill="var(--fc-line)" fillOpacity={0.05} stroke="none" />}
-            {ahead && <Area dataKey="range" type="monotone" stroke="var(--fc-line)" strokeOpacity={0.55} strokeWidth={1.5} fill={`url(#${ids.range})`} activeDot={false} isAnimationActive={moving} animationBegin={700} animationDuration={600} />}
-            <Bar dataKey="gap" stackId="day" shape={<LeftOutColumn ids={ids} />} isAnimationActive={false} />
+            {ahead && <Area dataKey="range" type="monotone" stroke="none" fill={`url(#${ids.range})`} activeDot={false} isAnimationActive={moving} animationBegin={700} animationDuration={600} />}
+            <Bar dataKey="gap" stackId="day" shape={<LeftOutColumn hatch={ids.hatch} />} isAnimationActive={false} />
             <Bar dataKey="usage" stackId="day" fill={`url(#${ids.bar})`} shape={<UsageBar />} activeBar={<UsageBar />} maxBarSize={34} isAnimationActive={moving} animationDuration={700} animationEasing="ease-out" />
             {today !== undefined && <ReferenceLine x={today} stroke="var(--text-secondary)" strokeOpacity={0.7} strokeDasharray="3 4" />}
-            {!predictive && <Line {...line} dataKey="avg7_line" stroke="var(--fc-avg)" strokeWidth={3} dot={false} activeDot={dot('var(--fc-avg)', 6)} animationBegin={250} animationDuration={1100} />}
-            {ahead && <Line {...line} dataKey="past_line" stroke="var(--fc-line)" strokeWidth={3} dot={false} activeDot={dot('var(--fc-line)', 6)} animationBegin={250} animationDuration={900} />}
-            {ahead && <Line {...line} dataKey="forecast" stroke="var(--fc-line)" strokeOpacity={0.2} strokeWidth={11} dot={false} activeDot={false} animationBegin={900} animationDuration={700} tooltipType="none" />}
-            {ahead && <Line {...line} dataKey="forecast" stroke="var(--fc-line)" strokeWidth={3.5} strokeDasharray="9 7" dot={rows.length > 45 ? false : dot('var(--fc-line)', 4.5)} activeDot={{ ...dot('var(--fc-line)', 8), className: 'fc-dot' }} isAnimationActive={false} className="fc-ahead" />}
+            {!predictive && <Line {...line} dataKey="avg7_line" stroke="var(--fc-avg)" strokeWidth={3} dot={false} activeDot={false} animationBegin={250} animationDuration={1100} />}
+            {ahead && <Line {...line} dataKey="past_line" stroke="var(--fc-line)" strokeWidth={3} dot={false} activeDot={false} animationBegin={250} animationDuration={900} />}
+            {ahead && <Line {...line} dataKey="forecast" stroke="var(--fc-line)" strokeWidth={3.5} strokeDasharray="10 8" dot={false} activeDot={false} isAnimationActive={false} className="fc-ahead" />}
             {peaks.map(([r, above]) => <ReferenceDot key={above ? 'most' : 'least'} x={r.x} y={above ? r.range[1] : r.range[0]} r={0} ifOverflow="visible" label={<PeakLabel above={above} text={`${longDay(r.date).slice(0, 3)} ${percent(r.share)}`} />} />)}
+            {(ahead || !predictive) && <GlidingMarker rows={rows} top={top} line={predictive ? forecastLine : averageLine} color={predictive ? 'var(--fc-line)' : 'var(--fc-avg)'} />}
           </ComposedChart>
         </ResponsiveContainer>
       </div>

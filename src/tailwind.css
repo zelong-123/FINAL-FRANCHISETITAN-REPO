@@ -1788,8 +1788,8 @@ td button:hover:not(:disabled) { color: var(--text); border-color: var(--border-
 @media (prefers-reduced-motion: reduce) { .sk-bar::after, .sk-fill::after { animation: none; } }
 
 /* The forecasting chart (components/forecast/UsageChart.jsx): blue for what was used, amber for the forecast. */
-.fc { --fc-bar: #7c9aff; --fc-bar-2: #4b63e6; --fc-line: #ffb84d; --fc-avg: #32d3a0; --fc-closed: #b79cff; --fc-missing: #a3aec4; }
-:root[data-theme='light'] .fc { --fc-bar: #4869eb; --fc-bar-2: #8fa5fb; --fc-line: #d97a06; --fc-avg: #0e9c70; --fc-closed: #7a55d8; --fc-missing: #64718a; }
+.fc { --fc-bar: #7c9aff; --fc-bar-2: #4b63e6; --fc-line: #ffb84d; --fc-avg: #32d3a0; }
+:root[data-theme='light'] .fc { --fc-bar: #4869eb; --fc-bar-2: #8fa5fb; --fc-line: #d97a06; --fc-avg: #0e9c70; }
 .fc-bar { transform-box: fill-box; transform-origin: 50% 100%; transition: transform .24s cubic-bezier(.2, .9, .3, 1.3), filter .24s ease; }
 .fc-bar.is-on { transform: scale(1.22, 1.05); filter: brightness(1.22); }
 /* The hover card has a colour of its own, the same in both themes, so it stands out from the chart behind it. */
@@ -1797,13 +1797,12 @@ td button:hover:not(:disabled) { color: var(--text); border-color: var(--border-
 .fc-pop { animation: fc-pop .28s cubic-bezier(.2, .9, .3, 1.2) both; transform-origin: 0 40%; }
 .fc-fade { animation: fc-fade .5s ease .35s both; }
 .fc-ahead { animation: fc-fade .5s ease 1.15s both; }
-.fc-dot { transform-box: fill-box; transform-origin: center; animation: fc-dot .3s cubic-bezier(.2, .9, .3, 1.4) both; }
+.fc-marker { transition: opacity .18s ease; }
 @keyframes fc-pop { from { opacity: 0; transform: translateY(8px) scale(.93); } }
 @keyframes fc-fade { from { opacity: 0; } }
-@keyframes fc-dot { from { transform: scale(.4); } }
 /* One step of "How this was worked out": its formula slides open and shut. */
 .fc-step { display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows .32s cubic-bezier(.4, 0, .2, 1), opacity .24s ease; }
 .fc-step.is-open { grid-template-rows: 1fr; opacity: 1; }
 .fc-step > div { min-height: 0; overflow: hidden; visibility: hidden; transition: visibility .32s; }
 .fc-step.is-open > div { visibility: visible; }
-@media (prefers-reduced-motion: reduce) { .fc-bar, .fc-step, .fc-step > div { transition: none; } .fc-bar.is-on { transform: none; } .fc-pop, .fc-fade, .fc-ahead, .fc-dot { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .fc-bar, .fc-step, .fc-step > div { transition: none; } .fc-bar.is-on { transform: none; } .fc-pop, .fc-fade, .fc-ahead { animation: none; } }
