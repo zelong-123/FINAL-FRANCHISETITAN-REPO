@@ -133,13 +133,14 @@ function LeftOutColumn({ x, y, width, height, payload, hatch }) {
   const text = `${LEFT_OUT[payload.status]}${payload.days > 1 ? `, ${payload.days} days` : ''}`;
   const middle = x + width / 2;
   const length = text.length * 7.4 + 18;
+  const centre = y + length / 2 + 16; // near the top, where the lines seldom pass
   return (
     <g className="fc-fade">
       <rect x={x} y={y} width={width} height={height} fill={`url(#${hatch})`} />
       {width >= 15 && (
-        <g transform={`rotate(-90 ${middle} ${y + height / 2})`}>
-          <rect x={middle - length / 2} y={y + height / 2 - 10} width={length} height={20} rx={5} style={{ fill: 'var(--panel)' }} />
-          <text x={middle} y={y + height / 2 + 1} textAnchor="middle" dominantBaseline="central" style={{ fill: 'var(--text-secondary)', fontSize: 12.5, fontWeight: 600 }}>{text}</text>
+        <g transform={`rotate(-90 ${middle} ${centre})`}>
+          <rect x={middle - length / 2} y={centre - 10} width={length} height={20} rx={5} style={{ fill: 'var(--fc-card)' }} />
+          <text x={middle} y={centre + 1} textAnchor="middle" dominantBaseline="central" style={{ fill: 'var(--text-secondary)', fontSize: 12.5, fontWeight: 600 }}>{text}</text>
         </g>
       )}
     </g>
@@ -249,6 +250,19 @@ function Mark({ kind }) {
 }
 const LegendItem = ({ mark, children }) => <span className="inline-flex items-center gap-[8px]"><Mark kind={mark} />{children}</span>;
 
+/** The dark card around the chart, the same as the chart cards of the dashboards. */
+function ChartCard({ title, legend, children }) {
+  return (
+    <figure className="fc m-[16px_0_4px] border border-line rounded-[10px] overflow-hidden bg-[color:var(--fc-card)] shadow-sm">
+      <figcaption className="p-[14px_18px] border-b border-line text-[15.5px] font-[700] uppercase text-text">{title}</figcaption>
+      <div className="p-[14px_18px_16px] max-[640px]:px-[10px]!">
+        {legend && <div className="flex flex-wrap gap-x-[22px] gap-y-[8px] mb-[12px] text-[14px] font-[550] text-text">{legend}</div>}
+        {children}
+      </div>
+    </figure>
+  );
+}
+
 // memo: the page re-reads quietly in the background; that must not start the motion again.
 const UsageChart = memo(function UsageChart({ detail, predictive }) {
   const skeleton = useSkeleton();
@@ -262,7 +276,8 @@ const UsageChart = memo(function UsageChart({ detail, predictive }) {
     const highest = ticks[ticks.length - 1];
     return { rows: made.map((r) => ({ ...r, gap: r.left ? highest : null })), values: ticks, top: highest };
   }, [detail, predictive]);
-  if (skeleton) return <div className="relative h-[340px] m-[10px_0_4px]"><ChartShape kind="columns" /></div>;
+  const title = `${predictive ? 'Daily usage and forecast' : 'Daily usage'}, in ${item.unit}`;
+  if (skeleton) return <ChartCard title={title}><div className="relative h-[394px]"><ChartShape kind="columns" /></div></ChartCard>;
   if (!rows.some((r) => r.status === 'open')) return <EmptyState art="products" label="No *usage* to show yet" detail="The chart starts with the first day this branch uses the item." />;
 
   const today = rows.find((r) => r.offset === 0)?.x;
@@ -278,8 +293,8 @@ const UsageChart = memo(function UsageChart({ detail, predictive }) {
   // "monotone" passes through every point and never goes above or below its neighbours: smooth, and still exact.
   const line = { type: 'monotone', strokeLinecap: 'round', isAnimationActive: moving, animationEasing: 'ease-out' };
   return (
-    <figure className="fc m-[16px_0_4px]">
-      <figcaption className="flex flex-wrap gap-x-[22px] gap-y-[8px] mb-[10px] text-[14px] font-[550] text-text">
+    <ChartCard title={title} legend={(
+      <>
         <LegendItem mark="bar">Actual usage</LegendItem>
         {!predictive && <LegendItem mark="average">7-day average</LegendItem>}
         {ahead && (
@@ -290,19 +305,20 @@ const UsageChart = memo(function UsageChart({ detail, predictive }) {
           </>
         )}
         {reasons.length > 0 && <LegendItem mark="left">Left out: {reasons.join(', ')}</LegendItem>}
-      </figcaption>
-      <div className="h-[340px]" role="img" aria-label={`Daily usage of ${item.name} in ${item.unit}${ahead ? `, with a forecast of ${quantity(item.daily_rate, item)} a day` : ''}`}>
+      </>
+    )}>
+      <div className="h-[360px]" role="img" aria-label={`Daily usage of ${item.name} in ${item.unit}${ahead ? `, with a forecast of ${quantity(item.daily_rate, item)} a day` : ''}`}>
         <ResponsiveContainer width="100%" height="100%">
           <ComposedChart data={rows} margin={{ top: 10, right: 22, bottom: 4, left: 0 }} barCategoryGap="18%">
             <defs>
-              <linearGradient id={ids.bar} x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stopColor="var(--fc-bar)" /><stop offset="100%" stopColor="var(--fc-bar-2)" stopOpacity=".55" /></linearGradient>
+              <linearGradient id={ids.bar} x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stopColor="var(--fc-bar)" /><stop offset="100%" stopColor="var(--fc-bar-2)" stopOpacity=".75" /></linearGradient>
               <linearGradient id={ids.range} x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stopColor="var(--fc-line)" stopOpacity=".46" /><stop offset="50%" stopColor="var(--fc-line)" stopOpacity=".2" /><stop offset="100%" stopColor="var(--fc-line)" stopOpacity=".46" /></linearGradient>
               <pattern id={ids.hatch} width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
                 <rect width="7" height="7" style={{ fill: 'var(--surface-strong)', fillOpacity: 0.45 }} />
                 <line x1="0" y1="0" x2="0" y2="7" strokeWidth="2.5" style={{ stroke: 'var(--muted)', strokeOpacity: 0.55 }} />
               </pattern>
             </defs>
-            <CartesianGrid stroke="var(--border)" vertical={false} />
+            <CartesianGrid stroke="rgba(143, 154, 178, .18)" vertical={false} />
             <XAxis dataKey="x" ticks={dates} interval={0} tick={<DateTick rows={rows} today={today} />} axisLine={{ stroke: 'var(--border-strong)' }} tickLine={false} height={34} />
             <YAxis ticks={values} domain={[0, top]} tick={TICK} tickFormatter={(v) => formatNumber(v, 3)} width={56} axisLine={false} tickLine={false} />
             <Tooltip content={<DayTooltip item={item} predictive={predictive} columns={rows.length} />} cursor={{ fill: 'var(--hover)', stroke: 'var(--border-strong)' }} position={{ y: 4 }} offset={18} reverseDirection={{ x: window.innerWidth >= 700 }} isAnimationActive={moving} animationDuration={220} animationEasing="ease-out" wrapperStyle={{ zIndex: 5 }} />
@@ -320,7 +336,7 @@ const UsageChart = memo(function UsageChart({ detail, predictive }) {
         </ResponsiveContainer>
       </div>
       {ahead && <p className="m-[10px_0_0] text-text-secondary text-[14px] leading-[1.6]">The forecast ahead is the expected average a day, so it stays level.{banded && ' The band around it follows the day of the week: higher and wider on the days that usually need more, lower and narrower on the days that need less (the average use on that weekday against the average of all days, from the same open days).'}</p>}
-    </figure>
+    </ChartCard>
   );
 });
 

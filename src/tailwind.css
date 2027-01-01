@@ -1788,8 +1788,8 @@ td button:hover:not(:disabled) { color: var(--text); border-color: var(--border-
 @media (prefers-reduced-motion: reduce) { .sk-bar::after, .sk-fill::after { animation: none; } }
 
 /* The forecasting chart (components/forecast/UsageChart.jsx): blue for what was used, amber for the forecast. */
-.fc { --fc-bar: #7c9aff; --fc-bar-2: #4b63e6; --fc-line: #ffb84d; --fc-avg: #32d3a0; }
-:root[data-theme='light'] .fc { --fc-bar: #4869eb; --fc-bar-2: #8fa5fb; --fc-line: #d97a06; --fc-avg: #0e9c70; }
+.fc { --fc-card: #080b13; --fc-bar: #86a2ff; --fc-bar-2: #4b63e6; --fc-line: #ffb84d; --fc-avg: #32d3a0; }
+:root[data-theme='light'] .fc { --fc-card: #f8faff; --fc-bar: #4869eb; --fc-bar-2: #8fa5fb; --fc-line: #d97a06; --fc-avg: #0e9c70; }
 .fc-bar { transform-box: fill-box; transform-origin: 50% 100%; transition: transform .24s cubic-bezier(.2, .9, .3, 1.3), filter .24s ease; }
 .fc-bar.is-on { transform: scale(1.22, 1.05); filter: brightness(1.22); }
 /* The hover card has a colour of its own, the same in both themes, so it stands out from the chart behind it. */
