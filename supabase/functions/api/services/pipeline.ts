@@ -123,7 +123,7 @@ export async function setAgainTarget(db: Db, a: Row): Promise<string> {
   if (target === null) fail('activity_type', 'Both activities are Done — there is no next step to schedule. Use [Completed] at the Scheduling stage to move to LOI Submission.');
   // After a No Show, Set Again reschedules the same activity (Orientation included).
   const noShow = (await latestOfType(db, a, target!))?.status === 'no_show';
-  if (target === ACTIVITY_ORDER[0] && !noShow) fail('activity_type', `No activity is Done yet — schedule ${activityLabel(target!)} with Set Schedule instead of Set Again.`);
+  if (target === ACTIVITY_ORDER[0] && !noShow) fail('activity_type', `No activity is Done yet — schedule ${activityLabel(target!)} with Set Schedule instead of Reschedule.`);
   await assertPreviousActivityDone(db, a, target!);
   return target!;
 }

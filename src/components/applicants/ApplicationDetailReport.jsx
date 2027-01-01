@@ -6,6 +6,7 @@ import { downloadCsv, downloadPdf } from '../../lib/export';
 import { formatLocation, locationPlain } from '../../lib/locations';
 import LocationValue from '../LocationValue';
 import { formatDate, manilaDateTimeLabel, titleCase } from '../../lib/format';
+import { lockScroll } from '../../lib/scrollLock';
 
 /*
  * Application Detail: ONE read-only modal, one stage per page. Every page reads what the database
@@ -212,9 +213,8 @@ export default function ApplicationDetailReport({ report, onClose }) {
   useEffect(() => {
     const onKey = (event) => { if (event.key === 'Escape') onClose(); };
     document.addEventListener('keydown', onKey);
-    const previous = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => { document.removeEventListener('keydown', onKey); document.body.style.overflow = previous; };
+    const release = lockScroll();
+    return () => { document.removeEventListener('keydown', onKey); release(); };
   }, [onClose]);
 
 

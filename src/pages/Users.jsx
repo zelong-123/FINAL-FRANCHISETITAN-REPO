@@ -1,11 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { useLocation } from 'react-router-dom';
-import { FaMagnifyingGlass, FaPen, FaShieldHalved, FaUserPlus } from 'react-icons/fa6';
+import { FaMagnifyingGlass, FaShieldHalved, FaUserPlus } from 'react-icons/fa6';
 import { api, firstValidationMessage } from '../lib/api';
 import useRemote from '../lib/useRemote';
 import useLiveRefresh from '../lib/useLiveRefresh';
 import useRecordNews from '../lib/useRecordNews';
-import { NewsDot, Pager } from '../components/redesign/ui';
+import { NewsDot, PageTitle, Pager, ROW_BUTTON, StatusPill } from '../components/redesign/ui';
 import { formatDate, titleCase } from '../lib/format';
 import { useAuth } from '../context/AuthContext';
 import { EmptyState, Field, Modal, Notice } from '../components/ApiUi';
@@ -31,7 +31,7 @@ const CREATE_ROLES = [
 
 const cleanPhone = (value) => String(value || '').replace(/\D/g, '').slice(0, 11);
 
-const PRIMARY = 'primary-button [-webkit-tap-highlight-color:transparent] min-h-[42px] inline-flex items-center justify-center gap-2 p-[0_16px] border border-transparent rounded-[12px] text-[#fff] [background:linear-gradient(135deg,_var(--accent),_var(--accent-2))] [box-shadow:0_12px_28px_color-mix(in_srgb,_var(--accent)_20%,_transparent)] text-[12px] font-[760] tracking-[.01em] [transition:transform_.18s_ease,_box-shadow_.18s_ease,_filter_.18s_ease] [&:hover:not(:disabled)]:[transform:translateY(-2px)] [&:hover:not(:disabled)]:[box-shadow:0_17px_34px_color-mix(in_srgb,_var(--accent)_27%,_transparent)] [&:hover:not(:disabled)]:[filter:saturate(1.08)] later:[&:active:not(:disabled)]:[transform:translateY(0)]';
+const PRIMARY = 'primary-button [-webkit-tap-highlight-color:transparent] min-h-[42px] inline-flex items-center justify-center gap-2 p-[0_16px] border border-transparent rounded-[10px] text-[#fff] [background:var(--primary)] [&:hover:not(:disabled)]:[background:var(--primary-hover)] text-[12px] font-[760] tracking-[.01em] transition-colors';
 const DANGER = 'min-h-[42px] inline-flex items-center justify-center gap-2 p-[0_16px] border border-transparent! rounded-[12px] text-[#fff]! bg-[#c9374a]! hover:bg-[#b52f41]! text-[12px] font-[760] disabled:opacity-60';
 const FORM_GRID = 'form-grid grid grid-cols-[repeat(2,_minmax(0,_1fr))] gap-[14px] max-[681px]:later:grid-cols-[1fr]';
 
@@ -57,15 +57,7 @@ const clock = (value) => {
 
 const BRANCH_USERS = [...USERS, ...USERS].slice(0, 8).map((user, i) => ({ ...user, id: -1 - i, role: 'franchisee' }));
 const TABS = [['staff', 'Staff / Admin'], ['branch', 'Active Franchisees']];
-const PILL = 'inline-flex items-center gap-[6px] min-h-[24px] px-[11px] rounded-full border text-[12px] font-semibold whitespace-nowrap';
-const PILL_TONE = {
-  active: 'border-[#2b6d97] bg-[#143a56] text-[#d3ecfb] light:border-[#a5d0ea] light:bg-[#e3f2fb] light:text-[#10527a]',
-  inactive: 'border-[#a32c39] bg-[#6d101b] text-[#ffdfe2] light:border-[#efb4ba] light:bg-[#fdeaec] light:text-[#a11d2b]',
-  suspended: 'border-[#a32c39] bg-[#6d101b] text-[#ffdfe2] light:border-[#efb4ba] light:bg-[#fdeaec] light:text-[#a11d2b]',
-};
-const ROW_BUTTON = 'ui-focus inline-flex items-center justify-center gap-[7px] min-h-[32px] px-[12px] rounded-[8px] border text-[12.5px] font-semibold whitespace-nowrap cursor-pointer transition-colors duration-150 disabled:opacity-50 disabled:cursor-default';
-const ROW_PLAIN = `${ROW_BUTTON} border-line bg-surface-strong text-text hover:border-line-strong`;
-
+const PILL = 'inline-flex items-center gap-[6px] min-h-[24px] px-[11px] rounded-full border text-[12px] font-normal whitespace-nowrap';
 /** The same round icon as the header's profile icon, in the colour of the role. */
 function Avatar({ name, role, blank }) {
   const theme = roleTheme(role);
@@ -342,6 +334,8 @@ export default function Users() {
     ].filter(Boolean);
   };
 
+  /** The person opened the link sent to this address (the API refuses a change of it too). */
+  const emailConfirmed = (user) => Boolean(user.email_verified_at || user.invite_accepted_at);
   const roleOf = (user) => user.role?.name || user.role;
   const openEdit = (user) => {
     setActionError('');
@@ -384,7 +378,7 @@ export default function Users() {
   return (
     <div className="page-container w-full max-w-[1680px] mx-auto box-border px-[14px] min-[861px]:pl-[34px] min-[861px]:pr-[20px] pt-[18px] pb-[24px] flex flex-col gap-[18px]">
       <div className="flex flex-col gap-[6px]">
-        <h1 className="m-0 text-[26px] leading-tight font-extrabold text-text uppercase tracking-[.02em]">User management</h1>
+        <PageTitle>User management</PageTitle>
         <div role="tablist" aria-label="User account types" className="flex flex-wrap items-center gap-1 border-b border-line">
           {TABS.map(([key, label]) => (
             <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => switchTab(key)}
@@ -453,7 +447,7 @@ export default function Users() {
                     </>
                   )}
                   <span role="cell" className="flex flex-col items-start gap-[4px] min-w-0">
-                    <span className={`${PILL} ${waiting ? 'border-line' : PILL_TONE[badge.key] ?? ''}`} style={badge.style}><span aria-hidden="true" className={`w-[7px] h-[7px] rounded-full ${waiting ? 'bg-transparent' : badge.key === 'active' ? 'bg-[#38bdf8]' : 'bg-current'}`} />{badge.label}</span>
+                    <StatusPill tone={waiting ? '' : badge.key} style={badge.style} blank={waiting}>{badge.label}</StatusPill>
                     {badge.detail && <span className="text-[11.5px] text-muted">{badge.detail}</span>}
                   </span>
                   <span role="cell" className="flex justify-end gap-2">
@@ -461,8 +455,8 @@ export default function Users() {
                       <span className={`${PILL} min-h-[28px] border-line-strong bg-input-bg text-text-secondary`}><FaShieldHalved aria-hidden="true" className="text-[11px]" />Your account</span>
                     ) : (
                       <>
-                        {!pending && <button type="button" className={ROW_PLAIN} aria-label={`Edit ${user.full_name}`} onClick={() => openEdit(user)}><FaPen aria-hidden="true" className="text-[11px]" />Edit</button>}
-                        <RowMenu label="Update" name={user.full_name} items={menuOf(user)} className={ROW_PLAIN} />
+                        {tab === 'staff' && !pending && <button type="button" className={ROW_BUTTON} aria-label={`Edit ${user.full_name}`} onClick={() => openEdit(user)}>Edit</button>}
+                        <RowMenu label="Update" name={user.full_name} items={menuOf(user)} className={ROW_BUTTON} />
                       </>
                     )}
                   </span>
@@ -544,32 +538,28 @@ export default function Users() {
           onClose={() => setEditing(null)}
           footer={(
             <>
-              <button type="button" onClick={() => setEditing(null)}>{roleOf(editing.user) === 'franchisee' ? 'Close' : 'Cancel'}</button>
-              {roleOf(editing.user) !== 'franchisee' && <button className={PRIMARY} form="edit-user-form" disabled={busy}>{busy ? 'Saving…' : 'Save changes'}</button>}
+              <button type="button" onClick={() => setEditing(null)}>Cancel</button>
+              <button className={PRIMARY} form="edit-user-form" disabled={busy}>{busy ? 'Saving…' : 'Save changes'}</button>
             </>
           )}
         >
           <Notice type="error">{editError}</Notice>
-          {roleOf(editing.user) === 'franchisee' ? (
-            <p className="m-0 text-[14px] leading-[1.6]">The name, email and phone of a branch account come from its applicant record. Change them there.</p>
-          ) : (
-            <form id="edit-user-form" className={FORM_GRID} onSubmit={saveEdit}>
-              <Field label="Full name" required>
-                <input required value={editing.full_name} maxLength={255} autoComplete="off" onChange={(e) => setEditing({ ...editing, full_name: e.target.value })} />
-              </Field>
-              <Field label="Role" required hint={roleOf(editing.user) === 'admin' ? 'The Admin role cannot be changed.' : undefined}>
-                <select value={editing.role} disabled={roleOf(editing.user) === 'admin'} onChange={(e) => setEditing({ ...editing, role: e.target.value })} aria-label="Role">
-                  {(roleOf(editing.user) === 'admin' ? ['admin'] : ['marketing', 'sales', 'logistics']).map((role) => <option key={role} value={role}>{titleCase(role)}</option>)}
-                </select>
-              </Field>
-              <Field label="Email (their username)" required>
-                <input required type="email" maxLength={255} value={editing.email} onChange={(e) => setEditing({ ...editing, email: e.target.value })} />
-              </Field>
-              <Field label="Phone / Contact" hint="Exactly 11 digits, e.g. 09123456789.">
-                <input inputMode="numeric" maxLength={11} value={editing.phone} onChange={(e) => setEditing({ ...editing, phone: cleanPhone(e.target.value) })} />
-              </Field>
-            </form>
-          )}
+          <form id="edit-user-form" className={FORM_GRID} onSubmit={saveEdit}>
+            <Field label="Full name" required>
+              <input required value={editing.full_name} maxLength={255} autoComplete="off" onChange={(e) => setEditing({ ...editing, full_name: e.target.value })} />
+            </Field>
+            <Field label="Role" required hint={roleOf(editing.user) === 'admin' ? 'The Admin role cannot be changed.' : undefined}>
+              <select value={editing.role} disabled={roleOf(editing.user) === 'admin'} onChange={(e) => setEditing({ ...editing, role: e.target.value })} aria-label="Role">
+                {(roleOf(editing.user) === 'admin' ? ['admin'] : ['marketing', 'sales', 'logistics']).map((role) => <option key={role} value={role}>{titleCase(role)}</option>)}
+              </select>
+            </Field>
+            <Field label="Email (their username)" required hint={emailConfirmed(editing.user) ? 'Confirmed by this person, so it cannot be changed here.' : 'Not confirmed yet, so it can still be corrected.'}>
+              <input required type="email" maxLength={255} value={editing.email} readOnly={emailConfirmed(editing.user)} className={emailConfirmed(editing.user) ? 'opacity-60 cursor-not-allowed' : ''} onChange={(e) => setEditing({ ...editing, email: e.target.value })} />
+            </Field>
+            <Field label="Phone / Contact" hint="Exactly 11 digits, e.g. 09123456789.">
+              <input inputMode="numeric" maxLength={11} value={editing.phone} onChange={(e) => setEditing({ ...editing, phone: cleanPhone(e.target.value) })} />
+            </Field>
+          </form>
         </Modal>
       )}
 

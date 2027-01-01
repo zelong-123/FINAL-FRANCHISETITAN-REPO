@@ -77,3 +77,19 @@ test('a supply request: from its notifications, only for the role told, never fr
   assert.deepEqual([b.meta.news_pages, b.meta.news_tabs.sort()], [[1], ['all', 'scheduled_preparing']]);
   assert.equal((await seen(logistics, 'other', sr.id)).status, 422);
 });
+
+test('the bell: opening a record reads its notifications; the next page starts after the last one shown', async () => {
+  const [user] = (await pg.query(`select u.id from users u where u.email = $1`, [ADMIN])).rows as any[];
+  const add = async (n: number) => Number(((await pg.query(
+    `insert into system_notifications (user_id, type, title, message, data) values ($1, 'stage_submitted', 'Test', 'x', $2) returning id`, [user.id, JSON.stringify({ applicant_id: n })])).rows[0] as any).id);
+  const ids = [await add(990001), await add(990001), await add(990002)];
+  const list = async (query: string) => (await call('GET', `/notifications?${query}`, { token: admin })).json;
+  const first = await list('per_page=2');
+  assert.deepEqual(first.data.map((n: any) => Number(n.id)), [ids[2], ids[1]]);
+  await add(990003); // a new one meanwhile does not shift the next page
+  const next = await list(`per_page=2&before_id=${ids[1]}`);
+  assert.equal(Number(next.data[0].id), ids[0]);
+  const unread = (await list('per_page=1&unread_only=1')).meta.total;
+  await call('POST', '/notifications/news-seen', { token: admin, body: { record_type: 'applicant', record_id: 990001 } });
+  assert.equal((await list('per_page=1&unread_only=1')).meta.total, unread - 2, 'both about that applicant, not the others');
+});

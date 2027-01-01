@@ -8,7 +8,7 @@ import { readInput, validate } from '../lib/validate.ts';
 import { requireFound, role, roleName } from '../lib/middleware.ts';
 import { audit } from '../services/users.ts';
 import {
-  addDays, DAY_STATUS_LABELS, firstActivityDates, FORECAST_DEFAULTS, forecastAudit, type ForecastSettings, forLocation, horizonDays, isMonday, longDate, phpRound, resolveForecastLocation, settingsFrom, settingsRow,
+  addDays, DAY_STATUS_LABELS, firstActivityDates, FORECAST_DEFAULTS, forecastAudit, forecastPattern, type ForecastSettings, forLocation, horizonDays, isMonday, longDate, phpRound, resolveForecastLocation, settingsFrom, settingsRow,
   visibleLocations, weekEnd, weekLabel, weekStart,
 } from '../services/forecast.ts';
 
@@ -168,7 +168,15 @@ forecastRoutes.get(`${base}/detail`, anyRole, async (c) => {
   if (!item) abort(404, 'That raw material is not tracked for this branch.');
   const days = item!.days as Row[];
   // The forecast line: a flat daily rate from today to +horizon days.
-  const forecast = item!.ready ? Array.from({ length: horizon + 1 }, (_, i) => ({ offset: i, rate: item!.daily_rate })) : [];
+  // Around it, for the chart: what each of those days usually needs by its day of the week (rate and error × its share).
+  const week = item!.ready ? forecastPattern(item!, result.items) : [];
+  const forecast = item!.ready ? Array.from({ length: horizon + 1 }, (_, i) => {
+    const share = week[new Date(`${addDays(result.today, i)}T00:00:00Z`).getUTCDay()];
+    return {
+      offset: i, rate: item!.daily_rate, day_share: phpRound(share, 3), day_need: phpRound(item!.daily_rate * share, 3),
+      day_low: phpRound(Math.max(0, item!.daily_rate - item!.forecast_error) * share, 3), day_high: phpRound((item!.daily_rate + item!.forecast_error) * share, 3),
+    };
+  }) : [];
   return ok(c, {
     generated_at: result.generated_at, timezone: result.timezone, today: result.today, horizon_days: horizon, settings, dips_mode: settings.cap_spikes_and_dips ? 'cap' : 'raw',
     location: locationSummary(location, (await firstActivityDates(db, [location.id]))[location.id] ?? null),

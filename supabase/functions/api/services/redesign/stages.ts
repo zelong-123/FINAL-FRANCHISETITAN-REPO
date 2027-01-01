@@ -254,7 +254,7 @@ export async function checklist(db: Db, a: Row, stage: Stage = stageOf(a), pre?:
       const pay = pre?.clearance.get(Number(a.id)) ?? await clearanceOf(db, a.id);
       return [
         { key: 'clearance', label: 'Payment clearance', title: 'Payment clearance', brief: pay.label, done: pay.done, detail: pay.label, by: pay.state === 'submitted' ? 'admin' : 'sales' },
-        { key: 'branch', label: 'Branch created and invite sent', done: Boolean(f?.invite_sent_at || a.user_id), detail: f?.invite_sent_at ? `Sent ${when(f.invite_sent_at)}` : 'Admin creates the branch', by: 'admin' },
+        { key: 'branch', label: 'Branch created and invite sent', done: Boolean(f?.invite_sent_at || a.user_id), detail: f?.invite_sent_at ? `Sent ${when(f.invite_sent_at)}` : a.user_id ? 'Older record' : 'Admin creates the branch', by: 'admin' },
         { key: 'accepted', label: 'Invite accepted', done: Boolean(f?.invite_accepted_at), detail: f?.invite_accepted_at ? `Accepted ${when(f.invite_accepted_at)}` : 'The franchisee sets a password', by: 'applicant' },
       ];
     }

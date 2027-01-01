@@ -39,7 +39,9 @@ import { RECORD_FOLDERS } from '../lib/recordFolders';
 import { loiHalves, qualificationFill } from '../lib/stepperProgress';
 import { brandColor } from '../lib/brandColors';
 import SectionTabs from '../components/redesign/SectionTabs';
+import { PageTitle } from '../components/redesign/ui';
 import Clearable, { ClearButton } from '../components/Clearable';
+import { lockScroll } from '../lib/scrollLock';
 
 const statuses = [
   'converted', 'qualified', 'scheduled', 'loi_submitted',
@@ -162,16 +164,15 @@ const fmtDateTime = (value) => {
  * CSS rules still match, exactly like the portal used on the Inquiries page.
  */
 let scrollLocks = 0;
-let savedOverflow = '';
+let releaseScroll = null;
 let savedPaddingRight = '';
 let dialogCounter = 0;
 
 function lockBodyScroll() {
   if (scrollLocks === 0) {
     const scrollbar = window.innerWidth - document.documentElement.clientWidth;
-    savedOverflow = document.body.style.overflow;
     savedPaddingRight = document.body.style.paddingRight;
-    document.body.style.overflow = 'hidden';
+    releaseScroll = lockScroll();
     if (scrollbar > 0) document.body.style.paddingRight = `${scrollbar}px`;
   }
   scrollLocks += 1;
@@ -180,7 +181,7 @@ function lockBodyScroll() {
 function unlockBodyScroll() {
   scrollLocks = Math.max(0, scrollLocks - 1);
   if (scrollLocks === 0) {
-    document.body.style.overflow = savedOverflow;
+    releaseScroll?.();
     document.body.style.paddingRight = savedPaddingRight;
   }
 }
@@ -3699,7 +3700,8 @@ export default function Applicants() {
     if (tracked.type === 'training' && !state?.orientation?.done) return null;
     const pendingAnywhere = TRACKED_ACTIVITIES.some((item) => state?.[item.type]?.state === 'pending_admin');
     if (state?.[tracked.type]?.active || pendingAnywhere || editing?.has_pending_schedule_update) return null;
-    return tracked;
+    // Missed before: the same activity again. Otherwise this is its first schedule.
+    return { ...tracked, again: (editing?.schedules || []).some((row) => row.activity_type === tracked.type && row.status === 'no_show') };
   })();
 
   // First schedule (Orientation): nothing is DONE yet, so Set Again does not
@@ -3978,7 +3980,7 @@ export default function Applicants() {
       <PageHeader title="Applicant pipeline" />
       {/* Same place and spacing as Applicant monitoring, so nothing moves when the tab changes. */}
       <div className="flex flex-col gap-[6px]">
-        <h1 className="m-0 text-[26px] leading-tight font-extrabold text-text uppercase tracking-[.02em]">{{ franchisees: 'Franchisees', archived: 'Archive', detail: 'Application Detail' }[tab] ?? 'Applicant record'}</h1>
+        <PageTitle>{{ franchisees: 'Franchisees', archived: 'Archive', detail: 'Application Detail' }[tab] ?? 'Applicant record'}</PageTitle>
         <SectionTabs set="applicants" />
       </div>
       <Notice type="success">{success}</Notice>
@@ -4552,10 +4554,10 @@ export default function Applicants() {
                     type="button"
                     className="[#update-applicant-form_&]:min-h-[34px] [#update-applicant-form_&]:mt-0 [#update-applicant-form_&]:p-[0_14px] [#update-applicant-form_&]:border [#update-applicant-form_&]:border-[color:color-mix(in_srgb,_#39ffb0_45%,_transparent)] [#update-applicant-form_&]:rounded-[7px] [#update-applicant-form_&]:[background:color-mix(in_srgb,_#39ffb0_10%,_transparent)] [#update-applicant-form_&]:text-[#39ffb0] [#update-applicant-form_&]:text-[11px] [#update-applicant-form_&]:font-[700] [#update-applicant-form_&]:tracking-[.02em] [#update-applicant-form_&]:whitespace-nowrap [#update-applicant-form_&:hover:not(:disabled)]:[background:color-mix(in_srgb,_#39ffb0_18%,_transparent)]"
                     disabled={acting || saving}
-                    title={`Schedule the next step: ${nextActivity.label}`}
+                    title={nextActivity.again ? `Did not attend: set another ${nextActivity.label} schedule` : `Schedule the next step: ${nextActivity.label}`}
                     onClick={() => goSchedule(nextActivity.type)}
                   >
-                    Set again – {nextActivity.label}
+                    {nextActivity.again ? 'Reschedule' : 'Set schedule'} – {nextActivity.label}
                   </button>
                 )}
               </div>

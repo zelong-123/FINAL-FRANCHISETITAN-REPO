@@ -85,6 +85,9 @@ if (!process.argv.includes('--empty')) {
   console.log(`Current residence filled for ${(await fillResidences(db)).length} sample record(s).`);
 }
 
+// The in-memory database never gathers statistics on its own, and the forecast pages took ten times longer without them.
+await pg.exec('analyze');
+
 const root = new Hono();
 root.use('/auth/*', cors({ origin: '*', allowHeaders: ['authorization', 'content-type', 'apikey', 'x-client-info', 'x-supabase-api-version'] }));
 

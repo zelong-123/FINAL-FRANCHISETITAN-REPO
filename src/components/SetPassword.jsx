@@ -101,6 +101,8 @@ export default function SetPassword() {
       const { error: updateError } = await supabase.auth.updateUser({ password });
       if (updateError) throw new Error(updateError.message);
       if (link.kind === 'invite') await linkCall('POST', '/auth/invite/accept', link.token);
+      // A reset link only tells the API that this mailbox is theirs; the password is already saved without it.
+      else await linkCall('POST', '/auth/invite/accept', link.token).catch(() => {});
       await finishSignIn(link.role?.name);
     } catch (err) {
       setError(err.message || 'Could not save the password. Try again.');

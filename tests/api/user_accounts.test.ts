@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { setup } from '../support/harness.ts';
-import { NEW_PASSWORD, signInInvited } from '../support/accounts.ts';
+import { NEW_PASSWORD, createStaff, signInInvited } from '../support/accounts.ts';
 import { createAccount } from '../../supabase/functions/api/services/users.ts';
 
 // Everything written to the console during these tests, to prove no password is ever logged.
@@ -311,4 +311,34 @@ test('no password anywhere: no response, table or log carries a password or a te
   // Passwords are never set through the API either.
   const [someone] = await q(`select id from users where email = 'maria.staff@example.test'`);
   assert.match(firstError(await call('PUT', `/users/${someone.id}`, { token: admin, body: { password: 'Abcdefg1', password_confirmation: 'Abcdefg1' } })), /set by the person from their email link/);
+});
+test('a confirmed email can no longer be changed by an Admin; one that was never confirmed still can', async () => {
+  const open = (await staff({ full_name: 'Maria Cruz', email: 'maria.typo@example.test' })).json.data;
+  const fixed = await call('PUT', `/users/${open.id}`, { token: admin, body: { email: 'maria.fixed@example.test' } });
+  assert.equal(fixed.status, 200, JSON.stringify(fixed.json));
+  assert.equal(fixed.json.data.email, 'maria.fixed@example.test');
+
+  for (const column of ['email_verified_at', 'invite_accepted_at']) {
+    await q(`update users set email_verified_at = null, invite_accepted_at = null where id = $1`, [open.id]);
+    await q(`update users set ${column} = now() where id = $1`, [open.id]);
+    const refused = await call('PUT', `/users/${open.id}`, { token: admin, body: { email: 'other@example.test' } });
+    assert.equal(refused.status, 422, column);
+    assert.match(refused.json.errors.email[0], /confirmed by its owner/);
+  }
+  assert.equal((await q(`select email from users where id = $1`, [open.id]))[0].email, 'maria.fixed@example.test');
+  // The rest of the account can still be edited, also when the same address is sent along.
+  const rest = await call('PUT', `/users/${open.id}`, { token: admin, body: { email: 'Maria.Fixed@example.test', full_name: 'Maria Reyes' } });
+  assert.equal(rest.status, 200, JSON.stringify(rest.json));
+  assert.equal(rest.json.data.full_name, 'Maria Reyes');
+});
+
+test('an older account without an invitation: using the reset link confirms its email', async () => {
+  const email = 'older.account@example.test';
+  await createStaff(call, admin, { full_name: 'Older Account', email, role: 'sales' });
+  await q(`update users set email_verified_at = null, invite_accepted_at = null where email = $1`, [email]);
+  const link = await auth.openInviteLink(email);
+  assert.equal((await call('POST', '/auth/invite/accept', { token: link })).status, 200);
+  const [after] = await q(`select id, email_verified_at from users where email = $1`, [email]);
+  assert.ok(after.email_verified_at);
+  assert.equal((await call('PUT', `/users/${after.id}`, { token: admin, body: { email: 'someone.else@example.test' } })).status, 422);
 });

@@ -34,8 +34,15 @@ notificationRoutes.get('/', async (c) => {
   if (boolParam(c.req.query('unread_only'))) where.push('read_at is null');
   const scoped = scopeClause(c.req.query('scope'));
   if (scoped) where.push(scoped);
+  // The bell's next page: the ones after the last on screen, so new ones never shift the list.
+  const params: unknown[] = [c.get('user').id];
+  const before = Number(c.req.query('before_id'));
+  if (Number.isSafeInteger(before) && before > 0) {
+    params.push(before);
+    where.push(`(created_at, id) < (select n.created_at, n.id from system_notifications n where n.id = $2 and n.user_id = $1)`);
+  }
   return paginate(c, db, {
-    columns: '*', from: 'system_notifications', where, params: [c.get('user').id],
+    columns: '*', from: 'system_notifications', where, params,
     orderBy: 'created_at desc, id desc', perPage: perPage(c, 30),
   });
 });

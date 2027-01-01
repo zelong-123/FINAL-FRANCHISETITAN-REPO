@@ -397,7 +397,7 @@ export async function evaluateDrag(db: Db, source: Row, from: Date, to: Date, ac
   const out: Row[] = [];
   // Past or same-day targets are not offered at all; only future sessions can be shown (and locked when not allowed).
   const today = localDay(new Date());
-  for (const target of sessions.filter((s) => !s.held && s.id !== source.id && localDay(startOf(s)) > today)) {
+  for (const target of sessions.filter((s) => !s.held && s.id !== source.id && localDay(startOf(s)) > today && (isAdmin(actor) || Number(s.handler_id) === Number(actor.id)))) {
     const reasons = await mergeReasons(db, source, target, sessions);
     // The whole group does not fit, but some of it may: who, and for how many seats (the session window lets Admin choose them).
     const able: number[] = [];

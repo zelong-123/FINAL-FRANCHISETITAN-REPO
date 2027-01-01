@@ -79,21 +79,22 @@ export const NAVIGATION = {
 
 /**
  * Dashboard panels per role — drives the dashboard renderer.
- * Panel ids: kpi, dateFilter, salesTrend, applicantFunnel, inquirySource,
- * inquiryAcquisition, topBranches, insights, recentApplications, transactions,
+ * Panel ids: kpi, dateFilter, inquiryTrend, leadSources, applicantProgress, stagesNow,
+ * followUpBySales, followUpMine, salesTrend, topBranches, insights, recentApplications, transactions,
  * inventoryHealth, stageTracker, stageChevrons, supplyPerformance, stageBreakdown, fulfillmentTrend.
  */
 export const DASHBOARD_PANELS = {
   admin: [
     'kpi',
     'dateFilter',
-    'inquiryAcquisition',
+    'inquiryTrend',
+    'leadSources',
+    'applicantProgress',
+    'stagesNow',
     'inventoryHealth',
     'stageChevrons',
     'supplyPerformance',
     'fulfillmentTrend',
-    'applicantFunnel',
-    'inquirySource',
     'salesTrend',
     'topBranches',
     'insights',
@@ -104,17 +105,19 @@ export const DASHBOARD_PANELS = {
   sales: [
     'kpi',
     'dateFilter',
-    'salesTrend',
-    'applicantFunnel',
-    'inquirySource',
-    'topBranches',
+    'stagesNow',
+    'leadSources',
+    'applicantProgress',
+    'followUpMine',
     'recentApplications',
+    'salesTrend',
+    'topBranches',
   ],
   marketing: [
     'kpi',
     'dateFilter',
-    'inquiryAcquisition',
-    'inquirySource',
+    'inquiryTrend',
+    'leadSources',
   ],
   logistics: [
     'dateFilter',

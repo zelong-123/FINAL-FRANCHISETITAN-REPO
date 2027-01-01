@@ -1,15 +1,16 @@
 // Shared pieces of the redesigned Inquiry -> Active Franchisee screens (design canvas, Nov 29):
 // one button color system, stage bars, chips, a searchable PSGC address, a signature pad.
-import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ClearButton } from '../Clearable';
 
 /** Indigo = submit/save/next · green = approve/verify · amber = return · red = reject/delete · outline = cancel. */
 const BUTTON = {
   primary: 'bg-primary text-white border-transparent hover:bg-[var(--primary-hover)]',
-  approve: 'bg-[#22c55e] text-[#06210f] border-transparent hover:bg-[#1fb455]',
+  approve: 'bg-[#16a34a] text-white border-transparent hover:bg-[#15803d]',
   return: 'bg-[rgba(251,191,36,.08)] text-[#d97706] border-[rgba(251,191,36,.5)] hover:bg-[rgba(251,191,36,.16)]',
   reject: 'bg-transparent text-[#ef4444] border-[rgba(248,113,113,.5)] hover:bg-[rgba(248,113,113,.08)]',
   outline: 'bg-transparent text-text border-line-strong hover:bg-hover',
+  danger: 'bg-[#c9374a] text-white border-transparent hover:bg-[#dc4257]',
 };
 export function Button({ variant = 'outline', className = '', busy = false, children, disabled, ...rest }) {
   return (
@@ -20,6 +21,24 @@ export function Button({ variant = 'outline', className = '', busy = false, chil
     </button>
   );
 }
+
+/** The one page title style: big capitals above the page's content. */
+export const PageTitle = ({ children, className = '' }) => <h1 className={`m-0 text-[26px] leading-tight font-extrabold text-text uppercase tracking-[.02em] ${className}`}>{children}</h1>;
+
+/** The left and right room of a page, so every title and table starts on the same line. */
+export const PAGE_ROOM = 'px-[14px] min-[861px]:pl-[34px] min-[861px]:pr-[20px] pt-[18px] pb-[24px]';
+
+/** The one button of a table row (Edit, Update, Adjust): outlined, and it only lights up on hover. */
+export const ROW_BUTTON = 'ui-focus inline-flex items-center justify-center gap-[7px] min-h-[32px]! px-[12px]! py-0! border border-solid! border-line-strong! rounded-[10px]! bg-transparent! text-text-secondary! text-[12px]! font-[650]! whitespace-nowrap cursor-pointer transition-colors duration-150 hover:enabled:border-accent! hover:enabled:bg-hover! hover:enabled:text-text! disabled:opacity-50 disabled:cursor-default';
+/** The same button for an action that removes something. */
+export const ROW_BUTTON_DANGER = ROW_BUTTON.replace('border-line-strong!', 'border-[color:color-mix(in_srgb,var(--danger)_40%,transparent)]!').replace('text-text-secondary!', 'text-danger-text!').replace('hover:enabled:border-accent!', 'hover:enabled:border-[color:var(--danger)]!').replace(' hover:enabled:text-text!', '');
+
+/** The status of a table row: a dot and plain text in a soft pill. `style` is for a state with its own colours. */
+export const StatusPill = ({ tone = '', children, style, blank = false }) => (
+  <span className={`status-pill inline-flex items-center gap-[7px] min-h-[24px] px-[10px] border border-line rounded-full text-[12px] font-normal text-text-secondary whitespace-nowrap ${tone ? `status-${tone}` : ''}`} style={style}>
+    <span aria-hidden="true" className={`w-[6px] h-[6px] rounded-full ${blank ? 'bg-transparent' : 'bg-current'}`} />{children}
+  </span>
+);
 
 /** Role colours, the same as each role's profile icon (lib/roleTheme.js), as text only:
  * Sales green, Admin purple, Marketing red; the applicant is not a system role (plain text). */
@@ -220,6 +239,38 @@ export function usePanelInView(key) {
   return ref;
 }
 
+/** A closed side panel stays drawn while it slides away. `shown` is what to draw, `closing` whether it is leaving. */
+export function useSlideOut(selected) {
+  const [held, setHeld] = useState(null);
+  if (selected && held !== selected) setHeld(selected);
+  const closing = !selected && Boolean(held);
+  useEffect(() => { if (!closing) return undefined; const t = setTimeout(() => setHeld(null), 240); return () => clearTimeout(t); }, [closing]);
+  return { shown: selected ?? held, closing };
+}
+
+/** The panel's own part of it: a ref for its box and its animation. The width it had is kept inside, so its text does not wrap on the way out. */
+export function usePanelSlide(closing, ref) {
+  const own = useRef(null);
+  const box = ref ?? own;
+  useLayoutEffect(() => { if (closing && box.current) box.current.style.setProperty('--panel-width', `${box.current.offsetWidth}px`); }, [closing, box]);
+  return { box, slide: closing ? 'session-panel-out' : 'animate-[panel-in_.22s_ease-out]' };
+}
+
+/** Picking a row near the top brings the search and the filters (`toolbar`) under the header, so the table and the
+ * details (`board`: its two children) fill the screen. Already further down: nothing moves. */
+export function useAutoPosition(key) {
+  const toolbar = useRef(null);
+  const board = useRef(null);
+  useEffect(() => {
+    const [table, panel] = board.current?.children ?? [];
+    if (key == null || !toolbar.current || !panel || Math.abs(panel.offsetTop - table.offsetTop) > 4) return; // the details are under the table: phones
+    const header = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--header-height')) || 72;
+    const target = window.scrollY + toolbar.current.getBoundingClientRect().top - header - 12;
+    if (window.scrollY < target - 4) window.scrollTo({ top: target, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  }, [key]);
+  return { toolbar, board };
+}
+
 /** The value, once it has stopped changing for `ms` (search boxes: one request after typing, not one per key). */
 export function useDebounced(value, ms = 300) {
   const [settled, setSettled] = useState(value);
@@ -227,14 +278,23 @@ export function useDebounced(value, ms = 300) {
   return settled;
 }
 
-/** 10 rows a page, client-side. The page goes back to 1 when `resetKey` (the filters) changes. */
-export function usePaged(items, resetKey = '', perPage = 10) {
-  const [page, setPage] = useState(1);
-  useEffect(() => { setPage(1); }, [resetKey]);
+/** 10 rows a page, client-side. The page goes back to 1 when `resetKey` (the filters) changes.
+ * `turn`: how the last page change went, for <PageTurn>. */
+export function usePaged(items, resetKey = '', perPage = 10, start = 1) {
+  const [page, goTo] = useState(start);
+  const key = useRef(resetKey);
+  const [turn, setTurn] = useState({ n: 0, way: '' });
+  useEffect(() => { if (key.current !== resetKey) { key.current = resetKey; goTo(1); } }, [resetKey]);
   const pages = Math.max(1, Math.ceil(items.length / perPage));
   const current = Math.min(page, pages);
-  return { page: current, pages, total: items.length, perPage, setPage, slice: items.slice((current - 1) * perPage, current * perPage) };
+  const setPage = (to) => { if (to !== current) setTurn((t) => ({ n: t.n + 1, way: to > current ? 'next' : 'prev' })); goTo(to); };
+  return { page: current, pages, total: items.length, perPage, setPage, turn, slice: items.slice((current - 1) * perPage, current * perPage) };
 }
+
+/** Around the rows of a paged table: the next page comes in from the right, the previous one from the left. */
+export const PageTurn = ({ paged, children }) => (
+  <div role="presentation" className="overflow-x-clip"><div key={paged.turn.n} role="presentation" className={paged.turn.way && `page-turn-${paged.turn.way}`}>{children}</div></div>
+);
 
 /** The blinking blue dot beside a name: something new, until the record is opened. */
 export const NewsDot = ({ news, className = '' }) => (news ? <span role="img" aria-label={`New: ${news}`} title={`${news}: click to view`} className={`session-dot flex-none ${className}`} /> : null);
@@ -242,26 +302,33 @@ export const NewsDot = ({ news, className = '' }) => (news ? <span role="img" ar
 /** `marks`: pages that hold something new (a blue dot on their number).
  * Showing 1–10 of 42 · Previous · page numbers · Next. Always shown when there are rows, so every
  * table has the same footer; the buttons are disabled when everything fits on one page. */
-export function Pager({ paged, label = 'rows', marks = [] }) {
+/** `spread`: Previous at the left, the page numbers in the middle, Next at the right. */
+export function Pager({ paged, label = 'rows', marks = [], spread = false }) {
   const { page, pages, total, perPage, setPage } = paged;
   if (!total) return null;
   const nums = [...new Set([1, page - 1, page, page + 1, pages, ...marks].filter((n) => n >= 1 && n <= pages))].sort((a, b) => a - b);
   const btn = 'min-w-[34px] min-h-[34px] px-[10px] rounded-[6px] border text-[12.5px] font-bold cursor-pointer disabled:opacity-40 disabled:cursor-default';
+  const back = <button type="button" disabled={page <= 1} onClick={() => setPage(page - 1)} className={`${btn} border-line bg-transparent text-text`}>Previous</button>;
+  const next = <button type="button" disabled={page >= pages} onClick={() => setPage(page + 1)} className={`${btn} border-line bg-transparent text-text`}>Next</button>;
+  const numbers = nums.map((n, i) => (
+    <React.Fragment key={n}>
+      {i > 0 && n - nums[i - 1] > 1 && <span className="px-1">…</span>}
+      <button type="button" aria-current={n === page ? 'page' : undefined} onClick={() => setPage(n)}
+        aria-label={marks.includes(n) ? `Page ${n}, has something new` : undefined}
+        className={`relative ${btn} ${n === page ? 'border-[#6366f1] bg-[#6366f1] text-white' : 'border-line bg-transparent text-text hover:bg-hover'}`}>{n}{marks.includes(n) && n !== page && <span aria-hidden="true" className="session-dot absolute -top-[4px] -right-[4px] !mr-0" />}</button>
+    </React.Fragment>
+  ));
+  if (spread) {
+    return (
+      <nav aria-label={`${label} pages`} className="grid grid-cols-[1fr_auto_1fr] items-center gap-3 px-4 py-[10px] text-[12.5px] text-muted [&_button]:font-medium!">
+        <span>{back}</span><span className="flex flex-wrap justify-center items-center gap-[6px]">{numbers}</span><span className="text-right">{next}</span>
+      </nav>
+    );
+  }
   return (
     <nav aria-label={`${label} pages`} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 border-t border-line text-[12.5px] text-muted">
       <span>Showing {(page - 1) * perPage + 1}–{Math.min(page * perPage, total)} of {total} {label}</span>
-      <span className="flex items-center gap-[6px]">
-        <button type="button" disabled={page <= 1} onClick={() => setPage(page - 1)} className={`${btn} border-line bg-transparent text-text`}>Previous</button>
-        {nums.map((n, i) => (
-          <React.Fragment key={n}>
-            {i > 0 && n - nums[i - 1] > 1 && <span className="px-1">…</span>}
-            <button type="button" aria-current={n === page ? 'page' : undefined} onClick={() => setPage(n)}
-              aria-label={marks.includes(n) ? `Page ${n}, has something new` : undefined}
-              className={`relative ${btn} ${n === page ? 'border-[#6366f1] bg-[#6366f1] text-white' : 'border-line bg-transparent text-text hover:bg-hover'}`}>{n}{marks.includes(n) && n !== page && <span aria-hidden="true" className="session-dot absolute -top-[4px] -right-[4px] !mr-0" />}</button>
-          </React.Fragment>
-        ))}
-        <button type="button" disabled={page >= pages} onClick={() => setPage(page + 1)} className={`${btn} border-line bg-transparent text-text`}>Next</button>
-      </span>
+      <span className="flex items-center gap-[6px]">{back}{numbers}{next}</span>
     </nav>
   );
 }

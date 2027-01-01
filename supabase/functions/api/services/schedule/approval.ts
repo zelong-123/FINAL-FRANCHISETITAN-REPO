@@ -5,12 +5,13 @@
 import type { Db, Row } from '../../lib/db.ts';
 import { fail } from '../../lib/http.ts';
 import { logEvent } from '../applicantStage.ts';
-import { assertActivityAllowed, saveActivity } from './activities.ts';
+import { assertActivityAllowed, saveActivity, twinSession } from './activities.ts';
 import { isAdmin } from './conflict.ts';
 import { acquireDayLocks, iso8601, longDateTime, MINUTE } from './rules.ts';
 import { moveSeat } from './sessions.ts';
 import { recomputeStatus, syncActivity, updateActivity } from './sync.ts';
 import { notifyRoles } from '../notifications.ts';
+import { tellChange } from './news.ts';
 import { notifyAssignedSales } from '../accountability.ts';
 import { activityLabel } from '../pipeline.ts';
 
@@ -40,6 +41,7 @@ export async function askChange(tx: Db, activity: Row, next: { start: Date; end:
     [activity.id, by.notice_id ?? null, by.source, next.start, next.end, next.session_id ?? null, by.agreed_via ?? null, by.message ?? null, next.start, by.actor.id],
   );
   await tx.query(`update activity_schedules set news_kind = 'change', news_at = now(), news_by_user_id = $2 where id = $1`, [activity.id, by.actor.id]);
+  if (by.source === 'sales') await tellChange(tx, null, activity, 'change', Number(by.actor.id), next.start);
   return row;
 }
 
@@ -50,8 +52,9 @@ export async function proposeChange(tx: Db, activity: Row, window: Row, actor: R
   await dropChange(tx, activity.id);
   await acquireDayLocks(tx, [window.starts_at, activity.starts_at]);
   if (new Date(window.starts_at).getTime() === new Date(activity.starts_at).getTime() && new Date(window.ends_at).getTime() === new Date(activity.ends_at).getTime()) fail('starts_at', 'Choose another date or time: this is the current schedule.');
-  await assertActivityAllowed(tx, { ...activity, ...window }, actor);
-  return askChange(tx, activity, { start: window.starts_at, end: window.ends_at }, { source: 'sales', actor, agreed_via: agreed });
+  const twin = await twinSession(tx, { ...activity, ...window }, Number(activity.id));
+  await assertActivityAllowed(tx, { ...activity, ...window, ...(twin ? { session_key: `session-${twin.id}` } : {}) }, actor);
+  return askChange(tx, activity, { start: window.starts_at, end: window.ends_at, session_id: twin?.id ?? null }, { source: 'sales', actor, agreed_via: agreed });
 }
 
 /** Admin decides on a new time. Returns the change; the caller tells the people concerned. */
@@ -69,7 +72,7 @@ export async function decideChange(tx: Db, activity: Row, actor: Row, approve: b
       await saveActivity(tx, activity, {
         starts_at: new Date(change!.start_at), ends_at: new Date(change!.end_at), duration_minutes: Math.round((new Date(change!.end_at).getTime() - new Date(change!.start_at).getTime()) / MINUTE),
         proposed_changes: null, approval_status: 'immediate', approved_by_user_id: actor.id, approved_at: new Date(), ...(change!.agreed_via ? { agreed_via: change!.agreed_via } : {}),
-      }, actor);
+      }, actor, { quiet: true });
     }
     await tx.query(`update activity_schedules set approved_by_user_id = $2, approved_at = now(), news_kind = 'approved', news_at = now(), news_by_user_id = $2 where id = $1`, [activity.id, actor.id]);
   } else await tx.query(`update activity_schedules set news_kind = 'kept', news_at = now(), news_by_user_id = $2 where id = $1`, [activity.id, actor.id]);

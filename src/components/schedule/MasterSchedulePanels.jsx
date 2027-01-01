@@ -103,34 +103,63 @@ export function MonthYearWheel({ month, todayYear, onPick }) {
   );
 }
 
-/** Minimalist Week side box: uppercase title with a rule, then label/value rows. */
-function WeekSideBox({ title, rows, className = '' }) {
+/** Minimalist side box: a title, then label/value rows. */
+function WeekSideBox({ title, rows, className = '', children = null }) {
   return (
     <div className={`rounded-[10px] border border-line px-[16px] py-[14px] [background:var(--panel)] ${className}`}>
-      <h3 className="m-0 mb-[10px] text-text text-[14px] font-bold">{title}</h3>
-      <ul className="grid gap-[9px] list-none p-0 m-0">
+      <h3 className="m-0 mb-[8px] text-text text-[14px] font-bold">{title}</h3>
+      <ul className="grid gap-[1px] list-none p-0 m-0">
         {rows.map((row) => {
+          const line = `flex items-center justify-between w-[calc(100%_+_16px)] mx-[-8px] px-[8px] min-h-[26px] rounded-[6px] transition-colors ${row.active ? 'bg-surface-strong text-text' : row.dim ? 'text-muted' : 'text-text-secondary'}`;
           const content = (
             <>
-              <span className="inline-flex items-center gap-[7px] text-[13px]">{row.color && <i className="w-[7px] h-[7px] rounded-[50%]" style={{ background: row.color }} aria-hidden="true" />}{row.label}</span>
-              <strong className="font-mono tabular-nums text-text text-[13px] font-semibold">{row.value}</strong>
+              <span className="inline-flex items-center gap-[7px] text-[13px]">{row.dot ? <i className={`${row.dot} mr-0! w-[7px]! h-[7px]!`} aria-hidden="true" /> : row.color && <i className="w-[7px] h-[7px] rounded-[50%]" style={{ background: row.color }} aria-hidden="true" />}{row.label}</span>
+              <strong className={`font-mono tabular-nums text-[13px] font-semibold ${row.dim ? 'text-muted' : 'text-text'}`}>{row.value}</strong>
             </>
           );
           return (
-            <li key={row.key} className="flex items-center justify-between text-text-secondary">
-              {row.onClick ? (
-                <button type="button" data-sk-open="" aria-pressed={row.active} onClick={row.onClick} className={`w-full flex items-center justify-between [background:transparent] border-0 p-0 cursor-pointer hover:text-text ${row.active ? 'text-text' : 'text-text-secondary'}`}>{content}</button>
-              ) : content}
+            <li key={row.key} className="flex">
+              {row.onClick
+                ? <button type="button" data-sk-open="" title={row.hint} aria-pressed={row.active} onClick={row.onClick} className={`${line} border-0 cursor-pointer hover:bg-hover hover:text-text ${row.active ? '' : 'bg-transparent'}`}>{content}</button>
+                : <div className={line}>{content}</div>}
             </li>
           );
         })}
       </ul>
+      {children}
     </div>
   );
 }
 
+/** The statuses with their counts. A click shows only that status on the calendar, the same one again shows
+ * them all. "New" leads to its applicants in Activities, and is there only while somebody is new. */
+function StatusBox({ counts, only = '', onOnly, newCount = 0, onNew, period, className }) {
+  const picked = SESSION_STATUSES.find((item) => item.value === only);
+  return (
+    <WeekSideBox
+      className={className}
+      title="Status"
+      rows={[
+        ...(newCount > 0 ? [{ key: 'new', label: 'New', dot: 'session-dot', value: newCount, onClick: onNew, hint: 'Scheduled, rescheduled or merged in the last 2 days: view in Pipeline' }] : []),
+        ...SESSION_STATUSES.map((item) => ({
+          key: item.value, label: item.label, color: STATUS_COLORS[item.value], value: counts?.[item.value] ?? 0,
+          onClick: () => onOnly(item.value === only ? '' : item.value), active: item.value === only, dim: Boolean(only) && item.value !== only,
+          hint: item.value === only ? 'Show every status' : `Show only ${item.label.toLowerCase()} sessions`,
+        })),
+      ]}
+    >
+      {picked && (
+        <p className="m-[12px_0_0] pt-[11px] border-t border-line flex items-center justify-between gap-3 text-muted text-[12.5px]">
+          <span>{counts?.[only] ? `${picked.label} only` : `None ${period}`}</span>
+          <button type="button" onClick={() => onOnly('')} className="p-0 border-0 bg-transparent text-accent text-[12.5px] font-semibold cursor-pointer">Show all</button>
+        </p>
+      )}
+    </WeekSideBox>
+  );
+}
+
 /** Week side panels: Activities counts, then Status counts (same data as the Day status list). */
-export function WeekSidePanels({ activityCounts, statusCounts, showCompleted = false, onToggleCompleted }) {
+export function WeekSidePanels({ activityCounts, ...status }) {
   return (
     <div className="flex flex-col gap-[12px] h-full">
       <WeekSideBox
@@ -140,32 +169,12 @@ export function WeekSidePanels({ activityCounts, statusCounts, showCompleted = f
           { key: 'training', label: 'Crew training', value: activityCounts?.training ?? 0 },
         ]}
       />
-      <WeekSideBox
-        className="flex-1"
-        title="Status"
-        rows={SESSION_STATUSES.map((item) => ({
-          key: item.value,
-          label: item.label,
-          color: STATUS_COLORS[item.value], value: statusCounts?.[item.value] ?? 0,
-          ...(item.value === 'completed' && onToggleCompleted ? { onClick: onToggleCompleted, active: showCompleted } : {}),
-        }))}
-      />
+      <StatusBox className="flex-1" period="this week" {...status} />
     </div>
   );
 }
 
-/** Status legend with counts for the displayed month. Counts come from the summary endpoint, or the client fallback. */
-export function StatusPanel({ counts, showCompleted = false, onToggleCompleted }) {
-  return (
-    <WeekSideBox
-      title="Status"
-      rows={SESSION_STATUSES.map((item) => ({
-        key: item.value,
-        label: item.label,
-        color: STATUS_COLORS[item.value],
-        value: counts?.[item.value] ?? 0,
-        ...(item.value === 'completed' && onToggleCompleted ? { onClick: onToggleCompleted, active: showCompleted } : {}),
-      }))}
-    />
-  );
+/** Status legend with counts for the displayed day. Counts come from the summary endpoint, or the client fallback. */
+export function StatusPanel(props) {
+  return <StatusBox period="on this day" {...props} />;
 }

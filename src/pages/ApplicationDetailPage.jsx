@@ -4,10 +4,12 @@
 // redesign removed (proof of funds / bank certificate, initial interview) are not shown.
 // A page, not a modal; CSV and PDF downloads of what is shown.
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useLocation, useParams } from 'react-router-dom';
 import { jsPDF } from 'jspdf';
 import { FaChevronLeft, FaFileCsv, FaFileLines, FaFilePdf } from 'react-icons/fa6';
 import { api, fetchBlob, firstValidationMessage } from '../lib/api';
+import { useAuth } from '../context/AuthContext';
+import { readLastList } from '../lib/lastList';
 import { Notice } from '../components/ApiUi';
 import { SkeletonShape } from '../components/SkeletonView';
 import { sampleRecord } from '../lib/skeletonSamples';
@@ -158,6 +160,10 @@ function buildStages(rec, report) {
 
 export default function ApplicationDetailPage() {
   const { id } = useParams();
+  const { user } = useAuth();
+  // Opened from Applicant monitoring: Back returns to that list, in the category it was left.
+  const fromList = Boolean(useLocation().state?.fromList);
+  const back = fromList ? { to: `/applicants${readLastList(user?.id)?.search ?? ''}`, state: { back: true }, title: 'Back to Applicants' } : { to: '/applicants/older?tab=detail', title: 'Back to Application Detail' };
   const [loaded, setRec] = useState(null);
   const [report, setReport] = useState(null);
   const [error, setError] = useState('');
@@ -221,7 +227,7 @@ export default function ApplicationDetailPage() {
           <Link to={`/applicants/${id}`}><Button variant="outline">Open full record</Button></Link>
           <Button variant="outline" onClick={csv}><FaFileCsv aria-hidden="true" /> CSV</Button>
           <Button variant="outline" onClick={pdf}><FaFilePdf aria-hidden="true" /> PDF</Button>
-          <Link to="/applicants/older?tab=detail" title="Back to Application Detail"><Button variant="outline"><FaChevronLeft aria-hidden="true" /> Back</Button></Link>
+          <Link {...back}><Button variant="outline"><FaChevronLeft aria-hidden="true" /> Back</Button></Link>
         </span>
       </div>
 

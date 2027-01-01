@@ -261,7 +261,7 @@ export default function SessionDetail({ preview = null, sessionId, can, onClose,
                     </div>
                     {live && (
                       <div className="flex-none flex gap-[6px]">
-                        {can.schedule && !participant.activity_done && participant.attendance_status !== 'attended' && <button type="button" className={sessionButton} disabled={busy} onClick={() => onSetAgain?.(session, participant.applicant)}><FaRotate aria-hidden="true" /><span className="max-[640px]:sr-only">Set again</span></button>}
+                        {can.schedule && !participant.activity_done && participant.attendance_status !== 'attended' && <button type="button" className={sessionButton} disabled={busy} onClick={() => onSetAgain?.(session, participant.applicant)}><FaRotate aria-hidden="true" /><span className="max-[640px]:sr-only">Reschedule</span></button>}
                         {can.remove && <button type="button" className={`${sessionButton} w-[34px] px-0! hover:border-[rgba(248,113,113,.5)]!`} disabled={busy} aria-label={`Remove ${participant.applicant?.full_name || 'applicant'}`} title="Remove from this session" onClick={() => setConfirm({ kind: 'remove', participant })}><FaTrashCan aria-hidden="true" className="text-[#f87171]" /></button>}
                       </div>
                     )}

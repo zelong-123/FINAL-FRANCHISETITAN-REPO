@@ -14,6 +14,7 @@ import * as service from '../services/schedule/sessions.ts';
 import { availability, joinableSessions } from '../services/schedule/availability.ts';
 import { LIMIT_BOUNDS, LIMIT_KEYS, loadScheduleLimits, SCHEDULE_LIMIT_DEFAULTS } from '../services/schedule/settings.ts';
 import { audit } from '../services/users.ts';
+import { recentCount } from '../services/schedule/news.ts';
 import { agreedVia, dropChange, needsApprovalAgain, proposeChange, tellAdmin, tellSales } from '../services/schedule/approval.ts';
 
 export const sessionRoutes = new Hono<AppEnv>();
@@ -116,7 +117,22 @@ async function moveBySales(c: Context<AppEnv>, session: Row, v: Row, move: () =>
   return ok(c, applicantId === null ? present(fresh) : { session: present(fresh), previous_session: present((await loadSession(db, session.id))!), empty_session: false }, 'Schedule sent to Admin for approval.');
 }
 
-const load = async (c: Context<AppEnv>, name = 'session'): Promise<Row> => requireFound(await loadSession(c.get('deps').db, routeId(c, name)));
+/** Only Admin sees every session. Sales sees the ones with their own applicants (an empty or cancelled one: the
+ * ones they handle). `?` is the Sales user's id. */
+const MINE = (() => {
+  const seat = `select 1 from schedule_session_participants p join applicants a on a.id = p.applicant_id where p.session_id = s.id and p.attendance_status not in ('cancelled', 'removed')`;
+  return `(exists (${seat} and a.assigned_sales_user_id = ?) or (s.handler_id = ? and not exists (${seat})))`;
+})();
+const salesId = (c: Context<AppEnv>): number | null => (isAdmin(c.get('user')) ? null : Number(c.get('user').id));
+/** An applicant reassigned to another Sales user can still sit in a shared session: that name stays private. */
+const onlyMine = (s: Row, id: number | null): Row => (id === null ? s : { ...s, active_participants: (s.active_participants ?? []).filter((p: Row) => Number(p.applicant?.assigned_sales_user_id) === id) });
+const load = async (c: Context<AppEnv>, name = 'session'): Promise<Row> => {
+  const { db } = c.get('deps');
+  const id = routeId(c, name);
+  const own = salesId(c);
+  if (own !== null) requireFound((await db.query(`select s.id from schedule_sessions s where s.id = $1 and ${MINE.replaceAll('?', '$2::bigint')}`, [id, own]))[0] ?? null);
+  return requireFound(await loadSession(db, id));
+};
 
 sessionRoutes.get('/schedule-sessions', gate, async (c) => {
   can(c, 'schedule_sessions.view');
@@ -129,18 +145,20 @@ sessionRoutes.get('/schedule-sessions', gate, async (c) => {
   });
   const params: unknown[] = [parseLocal(v.to), parseLocal(v.from)];
   const where = ['s.start_at < $1', 's.end_at > $2'];
-  const add = (sql: string, value: unknown) => { params.push(value); where.push(sql.replace('?', `$${params.length}`)); };
+  const add = (sql: string, value: unknown) => { params.push(value); where.push(sql.replaceAll('?', `$${params.length}`)); };
   if (v.activity_type) add('s.activity_type = ?', v.activity_type);
   if (v.brand_id) add('s.brand_id = ?', v.brand_id);
   if (v.handler_id) add('s.handler_id = ?', v.handler_id);
   if (v.status?.length) add('s.status = any(?::text[])', `{${v.status.filter((x: string) => STATUSES.includes(x)).join(',')}}`);
   if ('merge_suggested' in c.req.query()) add('s.merge_suggested = ?', boolParam(c.req.query('merge_suggested')));
+  const own = salesId(c);
+  if (own !== null) add(MINE, own);
   const rows = await db.query(`select s.*, ${SESSION_RELATIONS('s')} from schedule_sessions s where ${where.join(' and ')} order by s.start_at limit 1000`, params);
-  return ok(c, rows.map((s) => present(s)));
+  return ok(c, rows.map((s) => present(onlyMine(s, own))));
 });
 
 // Counts for the Master Schedule status and activity panels. Same range and brand/handler filters as the list.
-// Sales sees only the sessions where they are the handler.
+// Sales: their own sessions only, the same as the list.
 sessionRoutes.get('/schedule-sessions/summary', gate, async (c) => {
   can(c, 'schedule_sessions.view');
   const { db } = c.get('deps');
@@ -151,7 +169,7 @@ sessionRoutes.get('/schedule-sessions/summary', gate, async (c) => {
   });
   const params: unknown[] = [parseLocal(v.to), parseLocal(v.from)];
   const where = ['s.start_at < $1', 's.end_at > $2'];
-  const add = (sql: string, value: unknown) => { params.push(value); where.push(sql.replace('?', `$${params.length}`)); };
+  const add = (sql: string, value: unknown) => { params.push(value); where.push(sql.replaceAll('?', `$${params.length}`)); };
   // The same filters as the calendar feed, so the panels count exactly what the chart can show.
   const statuses = ([] as unknown[]).concat(c.req.queries('status[]') ?? c.req.queries('status') ?? []).map(String).filter((s) => STATUSES.includes(s));
   if (statuses.length) add('s.status = any(?::text[])', `{${statuses.join(',')}}`);
@@ -159,7 +177,7 @@ sessionRoutes.get('/schedule-sessions/summary', gate, async (c) => {
   if (v.activity_type) add('s.activity_type = ?', v.activity_type);
   if (v.brand_id) add('s.brand_id = ?', v.brand_id);
   if (v.handler_id) add('s.handler_id = ?', v.handler_id);
-  if (roleName(c) === 'sales') add('s.handler_id = ?', user.id);
+  if (salesId(c) !== null) add(MINE, user.id);
   const rows = await db.query(
     `select s.status, s.activity_type, count(*)::int as sessions from schedule_sessions s where ${where.join(' and ')} group by s.status, s.activity_type`,
     params,
@@ -168,9 +186,11 @@ sessionRoutes.get('/schedule-sessions/summary', gate, async (c) => {
   const activity_counts: Record<string, number> = Object.fromEntries(TRACKED_TYPES.map((t) => [t, 0]));
   for (const r of rows) {
     status_counts[r.status] = (status_counts[r.status] ?? 0) + Number(r.sessions);
-    activity_counts[r.activity_type] = (activity_counts[r.activity_type] ?? 0) + Number(r.sessions);
+    // A merged session lives on in the one it joined: counted once.
+    if (r.status !== 'merged') activity_counts[r.activity_type] = (activity_counts[r.activity_type] ?? 0) + Number(r.sessions);
   }
-  return ok(c, { status_counts, activity_counts });
+  // "New" is not about the days shown: every applicant set, moved or merged within two days.
+  return ok(c, { status_counts, activity_counts, new_count: await recentCount(db, roleName(c) === 'sales' ? Number(user.id) : null) });
 });
 
 /** The window plus the Admin limits (capacity per session and sessions at the same time). */
@@ -299,8 +319,10 @@ sessionRoutes.get('/schedule-sessions/:session', gate, async (c) => {
      from schedule_session_participants p where p.session_id = $1 order by p.id`, [session.id],
   );
   const history = await db.query(`select h.*, (select u.full_name from users u where u.id = h.performed_by) as performed_by_name from schedule_session_history h where h.session_id = $1 order by h.id`, [session.id]);
-  return ok(c, present(session, {
-    participants: participants.map(participantJson),
+  const own = salesId(c);
+  const hidden = own === null ? new Set() : new Set((session.active_participants ?? []).filter((p: Row) => Number(p.applicant?.assigned_sales_user_id) !== own).map((p: Row) => Number(p.applicant_id)));
+  return ok(c, present(onlyMine(session, own), {
+    participants: participants.filter((p) => !hidden.has(Number(p.applicant_id))).map(participantJson),
     history: history.map((h) => ({ id: h.id, action: h.action, from_value: h.from_value, to_value: h.to_value, performed_by: h.performed_by, performed_by_name: h.performed_by_name, performed_by_role: h.performed_by_role, remarks: h.remarks, created_at: iso8601(h.created_at) })),
   }));
 });

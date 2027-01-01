@@ -13,6 +13,7 @@ import { audit } from '../services/users.ts';
 import { notifyAssignedSales } from '../services/accountability.ts';
 import { assertAssignedSales } from '../services/accountability.ts';
 import { notifyRoles } from '../services/notifications.ts';
+import { OWN_NEWS, RECENT } from '../services/schedule/news.ts';
 import { newsOf as recordNewsOf, noteRecord } from '../services/recordNews.ts';
 import { APPLICANT_MODEL } from '../services/applicantModel.ts';
 import { followUpSettings } from '../services/followUp.ts';
@@ -44,7 +45,7 @@ const editable = (a: Row) => {
 const daysSince = (d: unknown) => (d ? Math.max(0, Math.floor((Date.now() - new Date(d as string).getTime()) / 86_400_000)) : 0);
 
 /** Many applicants at once: everything their rows need is loaded first in a handful of queries. */
-async function summaries(db: Db, rows: Row[], thresholds: Row): Promise<Row[]> {
+export async function summaries(db: Db, rows: Row[], thresholds: Row): Promise<Row[]> {
   if (!rows.length) return [];
   const pre = await preload(db, rows);
   return Promise.all(rows.map((a) => summary(db, a, thresholds, pre)));
@@ -71,7 +72,7 @@ async function summary(db: Db, a: Row, thresholds: Row, pre?: Preload): Promise<
   };
 }
 
-const LIST_SQL = `select a.*, (select name from brands b where b.id = a.preferred_brand_id) as brand_name,
+export const LIST_SQL = `select a.*, (select name from brands b where b.id = a.preferred_brand_id) as brand_name,
   (select full_name from users u where u.id = a.assigned_sales_user_id) as sales_name from applicants a`;
 
 redesignRoutes.get('/pipeline/applicants', staff, async (c) => {
@@ -97,6 +98,13 @@ redesignRoutes.get('/pipeline/applicants', staff, async (c) => {
      from activity_schedules where (starts_at at time zone 'Asia/Manila')::date = $1::date and status in ('pending', 'confirmed') ${roleName(c) === 'sales' ? 'and assigned_to_user_id = $2' : ''}`,
     roleName(c) === 'sales' ? [today, c.get('user').id] : [today],
   );
+  // The line on the "Sessions today" card: how many sessions each of the last 14 days had, today last.
+  const sessionDays = await db.query(
+    `select d::date::text as day, count(s.id)::int as n from generate_series($1::date - 13, $1::date, interval '1 day') d
+     left join activity_schedules s on (s.starts_at at time zone 'Asia/Manila')::date = d::date and s.status <> 'cancelled' ${roleName(c) === 'sales' ? 'and s.assigned_to_user_id = $2' : ''}
+     group by d order by d`,
+    roleName(c) === 'sales' ? [today, c.get('user').id] : [today],
+  );
   // `everything=1` (Applicant monitoring): every row, so the page switches its stage tabs by itself.
   let list = all;
   if (!q.everything) list = q.stage && q.stage !== 'all' ? list.filter((r) => r.stage === q.stage) : list.filter((r) => r.stage !== 'active');
@@ -108,7 +116,7 @@ redesignRoutes.get('/pipeline/applicants', staff, async (c) => {
     queues: {
       waiting_on_me: all.filter((r) => r.waiting_on === me).length, me,
       overdue: all.filter((r) => r.flag === 'Overdue').length, stalled: all.filter((r) => r.flag === 'Stalled').length,
-      sessions_today: sessions?.n ?? 0, sessions_list: sessions?.list ?? '',
+      sessions_today: sessions?.n ?? 0, sessions_list: sessions?.list ?? '', sessions_days: sessionDays.map((d) => Number(d.n)),
     },
     thresholds, stages: STAGES.map((s) => ({ key: s, ...STAGE_INFO[s] })),
   });
@@ -475,7 +483,7 @@ redesignRoutes.post('/pipeline/applicants/:applicant/activate', admin, async (c)
 });
 
 // ---- Activities & Schedule · Pipeline: sessions with live statuses (no automatic Did Not Attend) ----
-const SESSION_STATUS = sessionStatus; // one rule for the record checklist and the Pipeline list
+const SESSION_STATUS = (r: Row) => (r.status === 'cancelled' ? 'Cancelled' : sessionStatus(r)); // one rule for the record checklist and the Pipeline list
 
 /** The Pipeline list: everything still open (Verified sessions are left out). With `completed`, only the
  * verified sessions whose day falls in [from, to] (Manila dates), for "Show completed". */
@@ -495,21 +503,26 @@ async function sessionRows(c: Context<AppEnv>, completed: { from: string; to: st
   }
   const rows = await db.query(
     `select s.id, s.applicant_id, s.activity_type, s.starts_at, s.ends_at, s.status, s.review_status, s.approval_status, s.venue, s.no_show_reason, s.return_reason, s.session_key,
+       (select sp.session_id from schedule_session_participants sp where sp.activity_schedule_id = s.id order by sp.id desc limit 1) as session_id,
        (select jsonb_build_object('start_at', n.requested_start_at, 'end_at', n.requested_end_at, 'message', n.request_message, 'hold_until', n.hold_expires_at, 'joins', n.requested_session_id is not null)
           from schedule_notices n where n.activity_schedule_id = s.id and n.request_state = 'requested' order by n.id desc limit 1) as request,
        (select count(*)::int from activity_schedules x where x.applicant_id = s.applicant_id and x.activity_type = s.activity_type and x.status = 'no_show') as missed,
        (select jsonb_build_object('start_at', k.start_at, 'end_at', k.end_at, 'source', k.source, 'agreed_via', k.agreed_via, 'message', k.message)
           from schedule_changes k where k.activity_schedule_id = s.id and k.state = 'waiting' limit 1) as change,
-       s.agreed_via, s.reject_reason, (select full_name from users u where u.id = s.scheduled_by_user_id) as set_by,
+       s.agreed_via, s.reject_reason, s.cancel_reason, (select full_name from users u where u.id = s.cancelled_by_user_id) as cancelled_by, (select full_name from users u where u.id = s.scheduled_by_user_id) as set_by,
        (select k.decline_reason from schedule_changes k where k.activity_schedule_id = s.id and k.state = 'declined' and k.decided_at = s.news_at limit 1) as kept_reason,
-       case when s.news_at is not null and s.news_by_user_id is distinct from $1::bigint
+       case when s.news_at is not null and (s.news_by_user_id is distinct from $1::bigint or (s.news_kind in ${OWN_NEWS} and s.news_at > now() - interval '2 days'))
          and not exists (select 1 from activity_schedule_views v where v.activity_schedule_id = s.id and v.user_id = $1::bigint and v.seen_at >= s.news_at) then s.news_kind end as news,
+       case when ${RECENT} then s.news_kind end as recent, s.news_at as recent_at,
+       coalesce(s.placed_kind, 'new') as placed, coalesce(s.placed_at, s.created_at) as placed_at,
        s.completed_at, a.full_name, a.applicant_code, a.stage, a.preferred_brand_id,
        exists (select 1 from activity_schedules x where x.applicant_id = s.applicant_id and x.activity_type = s.activity_type and x.id > s.id and x.status <> 'cancelled' and x.approval_status <> 'rejected') as rebooked,
        (select name from brands b where b.id = coalesce(s.selected_brand_id, a.preferred_brand_id)) as brand,
        (select full_name from users u where u.id = coalesce(s.assigned_to_user_id, a.assigned_sales_user_id)) as handler
      from activity_schedules s join applicants a on a.id = s.applicant_id
-     where s.activity_type in ('orientation', 'training') and s.status <> 'cancelled'
+     where s.activity_type in ('orientation', 'training') and s.list_removed_at is null
+       -- Missed or cancelled, and booked again since: only the new booking is listed.
+       and not (s.status in ('no_show', 'cancelled') and exists (select 1 from activity_schedules x where x.applicant_id = s.applicant_id and x.activity_type = s.activity_type and x.id > s.id))
        and (s.approval_status <> 'rejected' or (s.reject_reason is not null and s.approved_at > now() - interval '14 days'
          and not exists (select 1 from activity_schedules x where x.applicant_id = s.applicant_id and x.activity_type = s.activity_type and x.id > s.id)))
        and a.archived_at is null and coalesce(a.status, '') <> 'rejected' ${mine}
@@ -518,7 +531,7 @@ async function sessionRows(c: Context<AppEnv>, completed: { from: string; to: st
   );
   // News matters while the session is still ahead; the request of an applicant is for its Sales user.
   // A logged attendance is news for Admin, who verifies it.
-  const newsOf = (r: Row, status: string) => (r.news === 'logged' ? (status === 'Waiting for Admin' && roleName(c) === 'admin' ? r.news : null) : ['Scheduled', 'Awaiting approval', 'Not approved'].includes(status) && (r.news !== 'request' || roleName(c) === 'sales') ? r.news : null);
+  const newsOf = (r: Row, status: string) => (r.news === 'logged' ? (status === 'Waiting for Admin' && roleName(c) === 'admin' ? r.news : null) : ['Scheduled', 'Awaiting approval', 'Not approved', 'Cancelled'].includes(status) && (r.news !== 'request' || roleName(c) === 'sales') ? r.news : null);
   const out = rows.map((r) => ({ ...r, news: newsOf(r, SESSION_STATUS(r)), live_status: SESSION_STATUS(r), late_log: isLateLog(r), type_label: r.activity_type === 'orientation' ? 'Orientation & Tasting' : 'Crew training' }));
   return completed ? out : out.filter((r) => r.live_status !== 'Verified');
 }
@@ -543,7 +556,7 @@ redesignRoutes.get('/pipeline/sessions', staff, async (c) => {
   const counts = {
     needs_log: rows.filter((r) => r.live_status === 'Needs log').length,
     overdue: rows.filter((r) => r.live_status === 'Log overdue').length,
-    today: rows.filter((r) => dayOf(r.starts_at) === today).length,
+    today: rows.filter((r) => r.live_status !== 'Cancelled' && dayOf(r.starts_at) === today).length,
     waiting_admin: rows.filter((r) => r.live_status === 'Waiting for Admin').length,
     requests: rows.filter((r) => r.request && r.live_status === 'Scheduled').length,
     awaiting_approval: rows.filter((r) => r.live_status === 'Awaiting approval' || r.change).length,
@@ -563,6 +576,8 @@ redesignRoutes.post('/pipeline/sessions/seen', staff, async (c) => {
      select s.id, $1 from activity_schedules s join applicants a on a.id = s.applicant_id
      where s.id = any($2::bigint[]) and ($3::boolean or a.assigned_sales_user_id = $1)
      on conflict (activity_schedule_id, user_id) do update set seen_at = now()`, [c.get('user').id, `{${list.join(',')}}`, roleName(c) === 'admin']);
+  // The bell's notifications about the same schedule are read too.
+  await db.query(`update system_notifications set read_at = now() where user_id = $1 and read_at is null and type like 'schedule\\_%' and data ->> 'activity_id' = any($2::text[])`, [c.get('user').id, `{${list.join(',')}}`]);
   return ok(c, null);
 });
 

@@ -8,6 +8,7 @@ import { brandColor } from '../lib/brandColors';
 import { SkeletonShape } from '../components/SkeletonView';
 import { PAGE_META, STOCK_ITEMS } from '../lib/skeletonSamples';
 import { EmptyState, Field, Modal, Notice, PageHeader, Pagination } from '../components/ApiUi';
+import { PageTitle, ROW_BUTTON, ROW_BUTTON_DANGER } from '../components/redesign/ui';
 import SlidingPagination from '../components/SlidingPagination';
 import StockStatus from '../components/StockStatus';
 import { useAuth } from '../context/AuthContext';
@@ -214,7 +215,8 @@ function WarehouseInventory({ role }) {
   };
 
   return (
-    <div className="page-container w-full m-[0_auto] p-[clamp(10px,_1.2vw,_16px)] max-[861px]:later:p-[22px_17px_30px] [--sr-accent:var(--accent,_#2f7de1)] [--sr-accent-soft:rgba(47,_125,_225,_0.18)] [--sr-text:var(--text,_#f4f4f5)] [--sr-muted:var(--text-muted,_#a1a1aa)] [--sr-border:var(--border,_#2e2e33)] [--sr-border-strong:var(--border-strong,_#3f3f46)] [--sr-surface-hover:var(--surface-hover,_rgba(255,_255,_255,_0.04))] [--sr-danger:var(--danger-text,_#f87171)] [--sr-success:var(--success-text,_#4ade80)] [--sr-todo:#3a3a40] inventory-page [&_.filter-chips]:flex [&_.filter-chips]:flex-wrap [&_.filter-chips]:gap-2 [&_td_small]:block [&_td_small]:mt-[2px] [&_td_small]:text-muted later-2:[&_td_small]:text-[9px]">
+    <div className="page-container w-full m-[0_auto] px-[14px] min-[861px]:pl-[34px] min-[861px]:pr-[20px] pt-[18px] pb-[24px] [--sr-accent:var(--accent,_#2f7de1)] [--sr-accent-soft:rgba(47,_125,_225,_0.18)] [--sr-text:var(--text,_#f4f4f5)] [--sr-muted:var(--text-muted,_#a1a1aa)] [--sr-border:var(--border,_#2e2e33)] [--sr-border-strong:var(--border-strong,_#3f3f46)] [--sr-surface-hover:var(--surface-hover,_rgba(255,_255,_255,_0.04))] [--sr-danger:var(--danger-text,_#f87171)] [--sr-success:var(--success-text,_#4ade80)] [--sr-todo:#3a3a40] inventory-page [&_.filter-chips]:flex [&_.filter-chips]:flex-wrap [&_.filter-chips]:gap-2 [&_td_small]:block [&_td_small]:mt-[2px] [&_td_small]:text-muted later-2:[&_td_small]:text-[9px]">
+      <PageTitle className="mb-[14px]">Warehouse inventory</PageTitle>
       <SkeletonShape when={brandWait} label="Loading the summary">
       <div className="flex flex-wrap items-center gap-3 mb-3">
         <section className="flex flex-wrap gap-[10px]" aria-label="Warehouse summary">
@@ -257,7 +259,7 @@ function WarehouseInventory({ role }) {
             </>
           )}
           {canAdd && (
-            <button type="button" className="primary-button inline-flex items-center justify-center gap-2 min-h-[40px] p-[0_18px] border border-transparent rounded-[8px] text-[#fff] text-[13px] font-[760] whitespace-nowrap [background:linear-gradient(135deg,_var(--accent),_var(--accent-2))] [box-shadow:0_10px_24px_color-mix(in_srgb,_var(--accent)_22%,_transparent)] [transition:filter_.16s_ease] hover:[filter:saturate(1.1)_brightness(1.05)]" onClick={() => { setActionError(''); setAddOpen(true); }}>
+            <button type="button" className="ui-btn ui-btn-primary" onClick={() => { setActionError(''); setAddOpen(true); }}>
               <FaPlus aria-hidden="true" /> Add Product
             </button>
           )}
@@ -371,7 +373,7 @@ function WarehouseInventory({ role }) {
                             {canThresholds && (
                               <button
                                 type="button"
-                                className="min-w-[72px]"
+                                className={`${ROW_BUTTON} min-w-[72px]`}
                                 onClick={() => { setActionError(''); setSuccess(''); setThresholdItem(item); }}
                                 title={`Set the Low and Critical thresholds for ${item.name || 'this item'} (Admin only)`}
                               >
@@ -379,14 +381,14 @@ function WarehouseInventory({ role }) {
                               </button>
                             )}
                             {canAdjust && (
-                              <button type="button" className="min-w-[72px]" onClick={() => { setActionError(''); setSuccess(''); setAdjustItem(item); }}>
+                              <button type="button" className={`${ROW_BUTTON} min-w-[72px]`} onClick={() => { setActionError(''); setSuccess(''); setAdjustItem(item); }}>
                                 Adjust
                               </button>
                             )}
                             {canDelete && (
                               <button
                                 type="button"
-                                className="min-w-[72px] border-[rgba(255,_107,_107,_.38)]! text-[#ff9ca3]! [background:rgba(255,_107,_107,_.08)]! hover:[background:rgba(255,_107,_107,_.16)]! hover:border-[rgba(255,_107,_107,_.6)]!"
+                                className={`${ROW_BUTTON_DANGER} min-w-[72px]`}
                                 onClick={() => { setActionError(''); setSuccess(''); setDeleteItem(item); }}
                                 aria-label={`Delete ${item.name || 'product'}`}
                               >
@@ -611,7 +613,7 @@ function AddProductModal({ role, brands, defaultBrandId, onClose, onSaved }) {
       footer={(
         <>
           <button type="button" onClick={onClose}>Cancel</button>
-          <button className="primary-button [-webkit-tap-highlight-color:transparent] min-h-[42px] inline-flex items-center justify-center gap-2 p-[0_16px] border border-transparent rounded-[12px] text-[#fff] [background:linear-gradient(135deg,_var(--accent),_var(--accent-2))] [box-shadow:0_12px_28px_color-mix(in_srgb,_var(--accent)_20%,_transparent)] text-[12px] font-[760] tracking-[.01em] [transition:transform_.18s_ease,_box-shadow_.18s_ease,_filter_.18s_ease] [&:hover:not(:disabled)]:[transform:translateY(-2px)] [&:hover:not(:disabled)]:[box-shadow:0_17px_34px_color-mix(in_srgb,_var(--accent)_27%,_transparent)] [&:hover:not(:disabled)]:[filter:saturate(1.08)] later:[&:active:not(:disabled)]:[transform:translateY(0)]" form="add-product-form" disabled={saving}>
+          <button className="primary-button [-webkit-tap-highlight-color:transparent] min-h-[42px] inline-flex items-center justify-center gap-2 p-[0_16px] border border-transparent rounded-[10px] text-[#fff] [background:var(--primary)] [&:hover:not(:disabled)]:[background:var(--primary-hover)] text-[12px] font-[760] tracking-[.01em] transition-colors" form="add-product-form" disabled={saving}>
             {saving ? 'Adding…' : 'Add product'}
           </button>
         </>
@@ -999,7 +1001,7 @@ function ThresholdModal({ item, onClose, onSaved }) {
             type="submit"
             form="threshold-form"
             disabled={!ready}
-            className="min-h-[42px]! inline-flex items-center justify-center gap-2 rounded-[12px]! border-2! border-transparent! p-[0_16px]! text-[14px]! font-[700]! text-[#fff]! cursor-pointer [background:linear-gradient(135deg,_var(--accent),_var(--accent-2))]! [transition:filter_.16s_ease,_opacity_.16s_ease] enabled:hover:[filter:brightness(1.06)] disabled:opacity-[.55]! disabled:cursor-not-allowed focus-visible:[outline:2px_solid_var(--accent)] focus-visible:[outline-offset:2px] max-[520px]:flex-1"
+            className="min-h-[42px]! inline-flex items-center justify-center gap-2 rounded-[10px]! border-2! border-transparent! p-[0_16px]! text-[14px]! font-[700]! text-[#fff]! cursor-pointer [background:var(--primary)]! [&:hover:not(:disabled)]:[background:var(--primary-hover)]! transition-colors disabled:opacity-[.55]! disabled:cursor-not-allowed focus-visible:[outline:2px_solid_var(--accent)] focus-visible:[outline-offset:2px] max-[520px]:flex-1"
           >
             {saving ? 'Saving…' : 'Save thresholds'}
           </button>
@@ -1180,7 +1182,7 @@ function ImportCsvModal({ brand, onClose, onImported }) {
           <button type="button" onClick={onClose}>Cancel</button>
           <button
             type="button"
-            className="primary-button [-webkit-tap-highlight-color:transparent] min-h-[42px] inline-flex items-center justify-center gap-2 p-[0_16px] border border-transparent rounded-[12px] text-[#fff] [background:linear-gradient(135deg,_var(--accent),_var(--accent-2))] [box-shadow:0_12px_28px_color-mix(in_srgb,_var(--accent)_20%,_transparent)] text-[12px] font-[760] tracking-[.01em] [transition:transform_.18s_ease,_box-shadow_.18s_ease,_filter_.18s_ease] [&:hover:not(:disabled)]:[transform:translateY(-2px)] [&:hover:not(:disabled)]:[box-shadow:0_17px_34px_color-mix(in_srgb,_var(--accent)_27%,_transparent)] [&:hover:not(:disabled)]:[filter:saturate(1.08)] later:[&:active:not(:disabled)]:[transform:translateY(0)]"
+            className="primary-button [-webkit-tap-highlight-color:transparent] min-h-[42px] inline-flex items-center justify-center gap-2 p-[0_16px] border border-transparent rounded-[10px] text-[#fff] [background:var(--primary)] [&:hover:not(:disabled)]:[background:var(--primary-hover)] text-[12px] font-[760] tracking-[.01em] transition-colors"
             onClick={() => void apply()}
             disabled={!preview?.can_apply || busy}
             title={preview && !preview.can_apply ? 'Fix the errors and duplicates, then preview again.' : undefined}
@@ -1237,7 +1239,7 @@ function ImportCsvModal({ brand, onClose, onImported }) {
             <small className="muted-note text-muted text-[8px] leading-[1.6]">Columns: brand, sku, product_name, category, unit, quantity. Excel/WPS CSVs (comma or semicolon) are fine.</small>
           </div>
 
-          <button type="submit" className="primary-button [-webkit-tap-highlight-color:transparent] min-h-[42px] inline-flex items-center justify-center gap-2 p-[0_16px] border border-transparent rounded-[12px] text-[#fff] [background:linear-gradient(135deg,_var(--accent),_var(--accent-2))] [box-shadow:0_12px_28px_color-mix(in_srgb,_var(--accent)_20%,_transparent)] text-[12px] font-[760] tracking-[.01em] [transition:transform_.18s_ease,_box-shadow_.18s_ease,_filter_.18s_ease] [&:hover:not(:disabled)]:[transform:translateY(-2px)] [&:hover:not(:disabled)]:[box-shadow:0_17px_34px_color-mix(in_srgb,_var(--accent)_27%,_transparent)] [&:hover:not(:disabled)]:[filter:saturate(1.08)] later:[&:active:not(:disabled)]:[transform:translateY(0)] [justify-self:start]" disabled={!file || busy}>
+          <button type="submit" className="primary-button [-webkit-tap-highlight-color:transparent] min-h-[42px] inline-flex items-center justify-center gap-2 p-[0_16px] border border-transparent rounded-[10px] text-[#fff] [background:var(--primary)] [&:hover:not(:disabled)]:[background:var(--primary-hover)] text-[12px] font-[760] tracking-[.01em] transition-colors [justify-self:start]" disabled={!file || busy}>
             {busy ? 'Checking…' : 'Preview import'}
           </button>
         </form>
@@ -1391,7 +1393,7 @@ function BranchInventory({ role }) {
       </section>
 
       {selected && (
-        <Modal title={`Adjust ${selected.product?.name || 'inventory'}`} onClose={() => setSelected(null)} size="small" footer={<><button onClick={() => setSelected(null)}>Cancel</button><button className="primary-button [-webkit-tap-highlight-color:transparent] min-h-[42px] inline-flex items-center justify-center gap-2 p-[0_16px] border border-transparent rounded-[12px] text-[#fff] [background:linear-gradient(135deg,_var(--accent),_var(--accent-2))] [box-shadow:0_12px_28px_color-mix(in_srgb,_var(--accent)_20%,_transparent)] text-[12px] font-[760] tracking-[.01em] [transition:transform_.18s_ease,_box-shadow_.18s_ease,_filter_.18s_ease] [&:hover:not(:disabled)]:[transform:translateY(-2px)] [&:hover:not(:disabled)]:[box-shadow:0_17px_34px_color-mix(in_srgb,_var(--accent)_27%,_transparent)] [&:hover:not(:disabled)]:[filter:saturate(1.08)] later:[&:active:not(:disabled)]:[transform:translateY(0)]" form="adjust-form" disabled={saving}>{saving ? 'Saving…' : 'Apply adjustment'}</button></>}>
+        <Modal title={`Adjust ${selected.product?.name || 'inventory'}`} onClose={() => setSelected(null)} size="small" footer={<><button onClick={() => setSelected(null)}>Cancel</button><button className="primary-button [-webkit-tap-highlight-color:transparent] min-h-[42px] inline-flex items-center justify-center gap-2 p-[0_16px] border border-transparent rounded-[10px] text-[#fff] [background:var(--primary)] [&:hover:not(:disabled)]:[background:var(--primary-hover)] text-[12px] font-[760] tracking-[.01em] transition-colors" form="adjust-form" disabled={saving}>{saving ? 'Saving…' : 'Apply adjustment'}</button></>}>
           <Notice type="error">{actionError}</Notice>
           <div className="grid grid-cols-[minmax(0,_1fr)_auto] gap-[5px_15px] mb-4 p-[13px_14px] border border-line rounded-[13px] [background:var(--surface-subtle)] [&_span]:text-muted later:[&_span]:text-[8px] [&_strong]:row-[span_2] [&_strong]:self-center [&_strong]:text-text later:[&_strong]:text-[16px] later:[&_strong]:tracking-[-.03em] [&_small]:text-text-secondary [&_small]:text-[9px]"><span>Current balance</span><strong>{formatNumber(selected.current_stock)} {selected.product?.unit || ''}</strong><small>{selected.location?.name || 'Unknown location'}</small></div>
           <form id="adjust-form" className="form-grid grid grid-cols-[repeat(2,_minmax(0,_1fr))] gap-[14px] max-[681px]:later:grid-cols-[1fr] [.branch-portal-financial_&>button]:min-h-[42px] [.branch-portal-financial_&>button]:[justify-self:start] [.branch-portal-financial_&>button]:p-[0_16px] [.branch-portal-financial_&>button]:border [.branch-portal-financial_&>button]:border-transparent [.branch-portal-financial_&>button]:rounded-[12px] [.branch-portal-financial_&>button]:text-[#fff] [.branch-portal-financial_&>button]:[background:linear-gradient(135deg,_var(--branch-accent),_color-mix(in_srgb,_var(--branch-accent)_70%,_#695cff))] [.branch-portal-financial_&>button]:[box-shadow:0_10px_24px_color-mix(in_srgb,_var(--branch-accent)_22%,_transparent)] [.branch-portal-financial_&>button]:text-[10px] [.branch-portal-financial_&>button]:font-[780] [.branch-portal-financial_&>button]:[transition:transform_.18s_ease,_box-shadow_.18s_ease,_filter_.18s_ease] [.branch-portal-financial_&>button:hover:not(:disabled)]:[transform:translateY(-2px)] [.branch-portal-financial_&>button:hover:not(:disabled)]:[box-shadow:0_14px_28px_color-mix(in_srgb,_var(--branch-accent)_29%,_transparent)] [.branch-portal-financial_&>button:hover:not(:disabled)]:[filter:saturate(1.08)] [.branch-portal-financial_&>button[type='button']]:min-h-[38px] [.branch-portal-financial_&>button[type='button']]:[justify-self:start] [.branch-portal-financial_&>button[type='button']]:p-[0_13px] [.branch-portal-financial_&>button[type='button']]:[border:1px_solid_color-mix(in_srgb,_var(--branch-accent)_22%,_var(--border))] [.branch-portal-financial_&>button[type='button']]:rounded-[11px] [.branch-portal-financial_&>button[type='button']]:text-text-secondary [.branch-portal-financial_&>button[type='button']]:[background:color-mix(in_srgb,_var(--branch-accent)_7%,_var(--panel))] [.branch-portal-financial_&>button[type='button']]:text-[9px] [.branch-portal-financial_&>button[type='button']]:font-[740] [.branch-portal-financial_&>button[type='button']:hover]:text-text [.branch-portal-financial_&>button[type='button']:hover]:border-[color:var(--branch-accent)] [.branch-portal-financial_&>button[type='button']:hover]:[background:color-mix(in_srgb,_var(--branch-accent)_12%,_var(--panel))] [#update-applicant-form_&]:gap-3" onSubmit={adjust}>

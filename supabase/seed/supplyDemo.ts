@@ -127,7 +127,8 @@ export async function seedSupplyDemo(pg: PG, app: App, options: { local?: boolea
   // 6. Logistics asked for a new date; Admin decides in the demo.
   const s6 = await make(branch, SAMPLE, items(['Cup lids', 100]));
   await act(admin, s6.id, 'start-review'); await act(admin, s6.id, 'endorse');
-  await act(logistics, s6.id, 'date-change', { proposed_date: later(6), reason: 'The truck is in repair' });
+  // Twelve days: past the holidays that can be in between (New Year, Holy Week).
+  await act(logistics, s6.id, 'date-change', { proposed_date: later(12), reason: 'The truck is in repair' });
   made.date_change = s6.request_number;
   // 7. Logistics reported a shortage; Admin makes a new decision in the demo.
   const s7 = await make(branch, SAMPLE, items(['White sugar', 8]));

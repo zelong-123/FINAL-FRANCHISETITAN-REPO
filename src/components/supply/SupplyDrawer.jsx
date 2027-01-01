@@ -1,9 +1,9 @@
 // The request detail, opening on the right: status, stepper, reasons, the next action for the
 // signed-in role (others get a read-only line), details, items, fulfillment, delivery, receipt
 // and discrepancy, and the audit trail.
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { FaXmark } from 'react-icons/fa6';
+import { FaArrowUp, FaStore, FaXmark } from 'react-icons/fa6';
 import dailyDashLogo from '../../assets/dailydash_new.png';
 import godoLogo from '../../assets/godo_new.png';
 import kkopiLogo from '../../assets/kkopi_new.png';
@@ -17,7 +17,7 @@ import useRemote from '../../lib/useRemote';
 import { Notice } from '../ApiUi';
 import SkeletonView from '../SkeletonView';
 import { Callout, Chip, KV, Section, StatusChip, Stepper, UrgencyText } from './supplyUi';
-import { BTN_DANGER, BTN_GHOST, BTN_PRIMARY, BTN_SMALL, STAGES, qty, stageIndex, branchLabel, urgencyLabel } from './supplyStyles';
+import { BTN_DANGER, BTN_GHOST, BTN_PRIMARY, BTN_SMALL, BTN_STEP, STAGES, qty, stageIndex, branchLabel, urgencyLabel } from './supplyStyles';
 
 const when = (value) => (value ? new Intl.DateTimeFormat('en-PH', { timeZone: 'Asia/Manila', month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(value)) : '—');
 const ROLE_NAME = { admin: 'Admin', logistics: 'Logistics', franchisee: 'Branch', system: 'System' };
@@ -183,10 +183,12 @@ function sampleRequest(row) {
   };
 }
 
-export default function SupplyDrawer({ requestId, role, onClose, onAction, onOpenRequest, reloadKey, busyKey = '', preview = null }) {
+export default function SupplyDrawer({ requestId, role, onClose, onAction, onOpenRequest, onOpenBranch, reloadKey, busyKey = '', preview = null }) {
   const remote = useRemote(async () => (await api.get(`/supply-requests/${requestId}`)).data, [requestId, reloadKey]);
   const [error, setError] = useState('');
   const [itemsOpen, setItemsOpen] = useState(true);
+  const panel = useRef(null);
+  const [scrolled, setScrolled] = useState(false);
   // Until the request arrives (also when another one is opened from here), the panel is drawn with the
   // table's row of it and sample texts, as a loading view of the same shape.
   const loaded = Number(remote.data?.id) === Number(requestId) ? remote.data : null;
@@ -224,7 +226,7 @@ export default function SupplyDrawer({ requestId, role, onClose, onAction, onOpe
   return createPortal(
     <div className="fixed inset-0 z-140" role="presentation">
       <div className="absolute inset-0 [background:rgba(2,_5,_12,_.6)] [backdrop-filter:blur(4px)] [animation:overlayFade_.18s_ease_both]" onClick={onClose} />
-      <aside role="dialog" aria-label={loaded ? `Request ${r.request_number}` : 'Request'} aria-busy={!loaded && !remote.error} className="absolute top-0 right-0 bottom-0 w-[min(720px,_100%)] overflow-y-auto [overscroll-behavior:contain] border-l border-line-strong [background:var(--panel)] [box-shadow:var(--shadow-xl)] p-[22px] pt-[calc(22px_+_env(safe-area-inset-top,0px))] max-[520px]:p-[16px] [animation:drawerIn_.24s_cubic-bezier(.2,.8,.2,1)_both]">
+      <aside ref={panel} onScroll={(event) => setScrolled(event.currentTarget.scrollTop > 240)} role="dialog" aria-label={loaded ? `Request ${r.request_number}` : 'Request'} aria-busy={!loaded && !remote.error} className="absolute top-0 right-0 bottom-0 w-[min(720px,_100%)] overflow-y-auto [overscroll-behavior:contain] border-l border-line-strong [background:var(--panel)] [box-shadow:var(--shadow-xl)] p-[22px] pt-[calc(22px_+_env(safe-area-inset-top,0px))] max-[520px]:p-[16px] [animation:drawerIn_.24s_cubic-bezier(.2,.8,.2,1)_both]">
         <style>{'@keyframes drawerIn{from{transform:translateX(40px);opacity:.4}to{transform:none;opacity:1}}'}</style>
         {!loaded && <button type="button" aria-label="Close" className="absolute top-[14px] right-[14px] z-20 w-[44px] h-[44px] grid place-items-center border-0 rounded-[10px] bg-transparent text-muted cursor-pointer hover:text-text" onClick={onClose}><FaXmark aria-hidden="true" /></button>}
         {remote.error && (
@@ -254,17 +256,16 @@ export default function SupplyDrawer({ requestId, role, onClose, onAction, onOpe
                 <span className="text-muted text-[13px]">{urgencyLabel(r.urgency)} priority</span>
                 {r.reservation_incomplete && <Chip tone="warning">Reservation incomplete</Chip>}
                 {r.parent && <Chip>Backorder of {r.parent.request_number}</Chip>}
+                {onOpenBranch && staff && r.location?.id && (
+                  <button type="button" className="ui-btn ui-btn-sm ui-btn-tertiary ml-auto -my-[6px]" onClick={() => onOpenBranch(r)}><FaStore aria-hidden="true" className="text-[12px]" />View branch</button>
+                )}
               </div>
             </div>
             <div className="mt-[14px]"><Stepper status={r.status} wide /></div>
             <div className="mt-[5px] text-muted text-[11.5px]">Stage {stage + 1} of {STAGES.length} · {STAGES[stage][1]}{r.status !== STAGES[stage][0] ? ` (${supplyStatusLabel(r.status)})` : ''}</div>
-            {r.overdue && <div className="mt-[12px] p-[10px_12px] rounded-[10px] [background:#2a1a24] text-[#ffb4b4] text-[13px]"><b className="font-[700]">Overdue.</b> {r.overdue_reason}</div>}
-            {(r.urgency_reason || r.bulk_reason) && (
-              <Callout>
-                {r.urgency_reason && <div><b>{r.urgency === 'critical' ? 'Critical' : 'Urgent'} reason:</b> {r.urgency_reason}</div>}
-                {r.bulk_reason && <div><b>Bulk reason:</b> {r.bulk_reason}</div>}
-              </Callout>
-            )}
+            {r.overdue && <Callout tone="danger"><b>Overdue:</b> {r.overdue_reason}</Callout>}
+            {r.urgency_reason && <Callout tone={r.urgency === 'critical' ? 'danger' : 'warning'}><b>{r.urgency === 'critical' ? 'Critical' : 'Urgent'} reason:</b> {r.urgency_reason}</Callout>}
+            {r.bulk_reason && <Callout><b>Bulk reason:</b> {r.bulk_reason}</Callout>}
             {r.status === 'returned' && <Callout><b>Returned – waiting for branch:</b> {r.returned_reason}</Callout>}
             {r.status === 'on_hold' && <Callout><b>On hold</b> until the restock (expected {formatDate(r.expected_restock_date) || '—'}{r.restock_revision_count ? `, changed ${r.restock_revision_count}×` : ''}). {r.fulfillment_reason}</Callout>}
             {r.restock_ready && <Callout tone="info"><b>Stock is back.</b> The warehouse can cover this request now.</Callout>}
@@ -282,7 +283,7 @@ export default function SupplyDrawer({ requestId, role, onClose, onAction, onOpe
             )}
 
             <Section title={`Next action · ${(r.owners || []).map((o) => ({ admin: 'Admin', logistics: 'Logistics', branch: 'Branch' }[o])).join(' / ') || 'None'}`}>
-              {/* Primary solid button is the only filled one; Reject and Cancel are text-only danger. */}
+              {/* Only the next step is filled. Cancel is a plain second choice; Reject keeps its red. */}
               {!(r.owners || []).includes({ admin: 'admin', logistics: 'logistics', franchisee: 'branch' }[role]) && (
                 <p className="m-[0_0_8px] text-text-secondary text-[13px]">{waitingLine(r)}{actions.length ? '' : ' Read-only for you.'}</p>
               )}
@@ -291,11 +292,11 @@ export default function SupplyDrawer({ requestId, role, onClose, onAction, onOpe
                   {actions.map((a) => {
                     // The pressed button runs its loading lap until the request settles.
                     const busy = busyKey === a.key;
-                    const base = a.kind === 'primary' ? BTN_PRIMARY : a.kind === 'danger' ? 'min-h-[44px] px-[10px] border-0 rounded-[10px] bg-transparent text-danger-text cursor-pointer hover:[background:color-mix(in_srgb,_var(--danger)_11%,_transparent)] disabled:opacity-50' : BTN_GHOST;
+                    const base = a.kind === 'primary' ? BTN_PRIMARY : a.key === 'reject' ? BTN_DANGER : BTN_GHOST;
                     return (
                       <button key={`${a.key}-${a.label}`} type="button" disabled={a.disabled || (Boolean(busyKey) && !busy)} title={a.reason || undefined}
                         aria-busy={busy || undefined}
-                        className={`${base} ${busy ? 'supply-action-loading' : ''}`}
+                        className={`${base} ${BTN_STEP} !w-auto min-w-[188px] ${busy ? 'supply-action-loading' : ''}`}
                         onClick={() => onAction(a.key, r)}
                       >{a.label}</button>
                     );
@@ -452,6 +453,12 @@ export default function SupplyDrawer({ requestId, role, onClose, onAction, onOpe
           </Shape>
         )}
       </aside>
+      {/* At the panel's lower left, over its text, once the header's status and actions are out of sight. */}
+      <button type="button" aria-label="Back to top" title="Back to top" tabIndex={scrolled ? 0 : -1} aria-hidden={!scrolled}
+        onClick={() => panel.current?.scrollTo({ top: 0, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })}
+        className={`ui-focus absolute z-10 bottom-[18px] left-[calc(100%_-_min(720px,_100%)_+_18px)] w-[40px] h-[40px] grid place-items-center border border-line-strong rounded-[8px] bg-raised text-text-secondary cursor-pointer shadow-lg transition-[opacity,color,border-color] duration-200 hover:text-text hover:border-accent ${scrolled ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}>
+        <FaArrowUp aria-hidden="true" className="text-[14px]" />
+      </button>
     </div>,
     document.body,
   );

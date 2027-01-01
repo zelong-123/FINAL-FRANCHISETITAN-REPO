@@ -193,7 +193,7 @@ inquiryRoutes.post('/inquiries', role('marketing'), async (c) => {
     await audit(c, db, 'inquiry.duplicate_confirmed', { type: INQUIRY_MODEL, id: inquiry.id }, null, { duplicate_reason: inquiry.duplicate_reason, matches });
   }
   await noteRole(db, 'marketing', 'inquiry', inquiry.id, 'New lead');
-  await notifyRoles(db, ['admin'], 'inquiry_created', 'New inquiry recorded', `${inquiry.lead_name} was added to the Leads & inquiries pipeline.`, { inquiry_id: inquiry.id }, user);
+  // Admin hears about a lead only once Marketing endorses it (/endorse below).
   if (inquiry.email) await sendConfirmation(db, inquiry, originOf(c, input));
   return ok(c, await withRelations(db, inquiry.id), 'Inquiry recorded.', 201);
 });

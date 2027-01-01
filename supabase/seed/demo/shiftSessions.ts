@@ -40,7 +40,9 @@ export async function shiftOpenSessions(db: Db, keep: string[] = ['Wendy Chua', 
   for (const r of sessions) {
     await db.query(`update schedule_sessions set start_at = start_at + $1::interval, end_at = end_at + $1::interval where id = $2`, [days(new Date(r.start_at)), r.id]);
   }
-  return { weeks, activities: acts.length, sessions: sessions.length };
+  // Two weeks can land on the same day after the Christmas break: same handler, same time = one session.
+  const [{ n: merged }] = await db.query(`select public.merge_twin_sessions() as n`);
+  return { weeks, activities: acts.length, sessions: sessions.length, merged: Number(merged) };
 }
 
 /** Rows inserted the older way get "entered this stage" = the moment of insert (the stage trigger), so a

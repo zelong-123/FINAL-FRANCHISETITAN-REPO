@@ -103,7 +103,7 @@ publicRoutes.post('/public/inquiries', async (c) => {
     subject: `Franchise Titan: we received your inquiry (${reference})`,
     body: `Hi ${first},\n\nThank you for your interest in a Franchise Titan franchise. Your reference is ${reference}.\n\nPlease confirm your email by opening this link:\n${origin}/inquire/confirm/${token}\n\nOur team will contact you within 2 working days to invite you to an Orientation & Tasting.\n\nFranchise Titan`,
   });
-  await notifyRoles(db, ['marketing', 'admin'], 'inquiry_form', 'New inquiry from the form', `${first} ${last}${tag ? ` · ${tag}` : ''}${dup || dupApplicant ? ' · possible duplicate' : ''}`, { inquiry_id: row.id });
+  await notifyRoles(db, ['marketing'], 'inquiry_form', 'New inquiry from the form', `${first} ${last}${tag ? ` · ${tag}` : ''}${dup || dupApplicant ? ' · possible duplicate' : ''}`, { inquiry_id: row.id });
   return ok(c, { reference, email: maskEmail(email) }, 'Inquiry received.', 201);
 });
 

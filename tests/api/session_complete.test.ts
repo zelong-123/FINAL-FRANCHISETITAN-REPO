@@ -135,3 +135,22 @@ test('an attended orientation of an applicant already past that stage is Verifie
   await q(`update applicants set stage = 'orientation' where id = $1`, [a.id]);
   assert.equal((await live(Number(s.id))).live_status, 'Waiting for Admin', 'still at Orientation: Admin verifies it');
 });
+
+test('Edit: until Admin verifies it, Sales corrects the brand, or changes Attended to Did Not Attend', async () => {
+  const id = await applicant();
+  const act = await session(id, 4);
+  const log = (body: any) => call('POST', `/activities/${act}/log`, { token: sales, body });
+  const state = async () => (await q(`select state from applicant_stage_submissions where applicant_id = $1 and stage = 'orientation'`, [id]))[0].state;
+  assert.equal((await log({ attended: 'yes', selected_brand_id: brands[0].id })).status, 200);
+  assert.equal((await log({ attended: 'yes', selected_brand_id: brands[1].id })).status, 200);
+  assert.deepEqual([(await live(act)).live_status, Number((await live(act)).preferred_brand_id), await state()], ['Waiting for Admin', Number(brands[1].id), 'submitted']);
+
+  const no = await log({ attended: 'no', reason: 'Marked by mistake' });
+  assert.equal(no.status, 200, JSON.stringify(no.json));
+  assert.deepEqual([(await live(act)).live_status, await state()], ['Did Not Attend', 'draft']);
+  assert.equal((await review(id, { decision: 'approve' })).status, 422, 'nothing is left to verify');
+
+  assert.equal((await log({ attended: 'yes', selected_brand_id: brands[1].id })).status, 200);
+  assert.equal((await review(id, { decision: 'approve' })).status, 200);
+  assert.equal((await log({ attended: 'no', reason: 'Too late to change' })).status, 422, 'verified: closed');
+});

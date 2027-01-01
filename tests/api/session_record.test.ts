@@ -82,7 +82,7 @@ test('record: no new booking while one is open; checklist and Pipeline agree', a
   st = await record(id);
   assert.equal(st.session.status, 'Scheduled');
   assert.equal(st.session.can_book, false);
-  assert.equal((await call('GET', '/pipeline/sessions', { token: sales })).json.data.rows.find((r: any) => r.id === act).rebooked, true, 'the Did Not Attend row knows a new date is booked');
+  assert.equal((await call('GET', '/pipeline/sessions', { token: sales })).json.data.rows.find((r: any) => r.id === act), undefined, 'booked again: only the new booking is listed');
 });
 
 test('demo: past open sessions move ahead by whole weeks; logged ones and the kept example stay', async () => {
