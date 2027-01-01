@@ -82,7 +82,7 @@ function DayTooltip({ active, payload, coordinate, item, predictive, columns }) 
   if (!active || !payload?.length) return null;
   const row = payload[0].payload;
   const title = `${row.until ? `${shortDate(row.date)} to ${shortDate(row.until)}` : longDay(row.date)}${row.offset === 0 ? ' (today)' : ''}`;
-  const box = 'fc-pop grid gap-[5px] max-w-[280px] p-[11px_14px] rounded-[11px] border text-[13.5px] text-text-secondary bg-panel shadow-xl';
+  const box = 'fc-pop grid gap-[5px] max-w-[280px] p-[11px_14px] rounded-[11px] border text-[13.5px] text-text-secondary shadow-xl';
   // Another key on the other side of Today: the card pops in again when the pointer crosses over.
   if (row.status === 'forecast') {
     const change = Math.round((row.share - 1) * 100);
@@ -104,7 +104,7 @@ function DayTooltip({ active, payload, coordinate, item, predictive, columns }) 
     );
   }
   return (
-    <div key="past" className={`${box} min-w-[196px] border-line-strong`}>
+    <div key="past" className={`${box} min-w-[196px] border-[#5d71a6]`}>
       <strong className="text-text text-[14px]">{title}</strong>
       {row.status === 'open' && (
         <>
@@ -196,6 +196,7 @@ const UsageChart = memo(function UsageChart({ detail, predictive }) {
   const dates = rows.filter((r) => r.offset % every === 0 && !r.until).map((r) => r.x);
   const has = (status) => rows.some((r) => r.status === status);
   const moving = !stillMotion();
+  const banded = rows.some((r) => r.range && r.range[1] > r.range[0]);
   const week = rows.filter((r) => r.status === 'forecast' && r.offset > 0 && r.offset <= 7);
   const by = (sign) => week.reduce((best, r) => (!best || (r.share - best.share) * sign > 0 ? r : best), null);
   const peaks = window.innerWidth < 700 ? [] : [[by(1), true], [by(-1), false]].filter(([r]) => r && Math.abs(r.share - 1) >= 0.05);
@@ -212,7 +213,7 @@ const UsageChart = memo(function UsageChart({ detail, predictive }) {
           <>
             <LegendItem mark="past">Past forecast</LegendItem>
             <LegendItem mark="ahead">Forecast ahead: {quantity(item.daily_rate, item)} a day</LegendItem>
-            <LegendItem mark="range">Usual need by day of the week</LegendItem>
+            {banded && <LegendItem mark="range">Usual need by day of the week</LegendItem>}
           </>
         )}
         {has('closed') && <LegendItem mark="closed">Closed</LegendItem>}
@@ -248,7 +249,7 @@ const UsageChart = memo(function UsageChart({ detail, predictive }) {
           </ComposedChart>
         </ResponsiveContainer>
       </div>
-      {ahead && <p className="m-[10px_0_0] text-text-secondary text-[14px] leading-[1.6]">The forecast ahead is the expected average a day, so it stays level. The band around it follows the day of the week: higher and wider on the days that usually need more, lower and narrower on the days that need less (the average use on that weekday against the average of all days, from the same open days).</p>}
+      {ahead && <p className="m-[10px_0_0] text-text-secondary text-[14px] leading-[1.6]">The forecast ahead is the expected average a day, so it stays level.{banded && ' The band around it follows the day of the week: higher and wider on the days that usually need more, lower and narrower on the days that need less (the average use on that weekday against the average of all days, from the same open days).'}</p>}
     </figure>
   );
 });

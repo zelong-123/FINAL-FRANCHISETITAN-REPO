@@ -85,14 +85,14 @@ function MethodCell({ item }) {
   );
 }
 
-/** The item's main figures, large and in one row, like the numbers above the Activities table. */
+/** The item's main figures, small and in one line under its name. */
 function Figures({ items }) {
   return (
-    <dl className="m-0 flex flex-wrap gap-y-[12px] border-y border-line py-[12px]">
-      {items.map((x, i) => (
-        <div key={x.label} className={`flex-[1_1_140px] min-w-[132px] px-[18px] ${i ? 'border-l border-line' : 'pl-[2px]!'}`}>
-          <dt className="text-[13.5px] text-text-secondary">{x.label}</dt>
-          <dd className={`m-[2px_0_0] text-[21px] leading-[1.3] font-[650] tabular-nums ${x.tone ?? 'text-text'}`}>{x.value}</dd>
+    <dl className="m-0 flex flex-wrap gap-x-[22px] gap-y-[4px]">
+      {items.map((x) => (
+        <div key={x.label} className="inline-flex items-baseline gap-[7px]">
+          <dt className="text-[13px] text-muted">{x.label}</dt>
+          <dd className={`m-0 text-[14.5px] font-[650] tabular-nums ${x.tone ?? 'text-text'}`}>{x.value}</dd>
         </div>
       ))}
     </dl>
@@ -171,11 +171,13 @@ function ItemDetailPanel({ locationId, materialId, horizon, dips, view, canExclu
   const title = item && !first ? `${item.name}${item.variant ? ` · ${item.variant}` : ''}` : nav?.currentName ?? 'Loading…';
   const NAV_BUTTON = 'group/nav inline-flex! items-center! gap-[8px]! h-[36px]! min-h-0! px-[13px]! border! border-line! rounded-[9px]! bg-transparent! text-text! text-[13.5px]! font-[600]! cursor-pointer transition-colors hover:border-line-strong! hover:bg-hover! disabled:opacity-35 disabled:cursor-not-allowed';
   const ARROW = 'w-[11px] h-[11px] transition-transform duration-200';
+
   const figures = !item ? [] : predictive ? [
     { label: 'On hand', value: quantity(item.on_hand, item) },
     { label: 'On order', value: quantity(item.on_order, item) },
     { label: 'Days of cover', value: item.ready && item.days_of_cover !== null ? formatNumber(item.days_of_cover, 1) : '—', tone: TONE[item.status] },
-    { label: `Estimated need, ${horizon} days`, value: item.ready ? quantity(item.estimated_need, item) : '—' },
+    ...(item.ready && Number(item.on_order) > 0 && item.days_on_hand !== null ? [{ label: 'On hand only', value: `${formatNumber(item.days_on_hand, 1)} days` }] : []),
+    { label: `Need, ${horizon} days`, value: item.ready ? quantity(item.estimated_need, item) : '—' },
     { label: 'Suggested reorder', value: item.ready ? quantity(item.suggested_reorder ?? 0, item) : '—', tone: 'text-accent-text' },
   ] : [
     { label: 'On hand', value: quantity(item.on_hand, item) },
@@ -184,7 +186,6 @@ function ItemDetailPanel({ locationId, materialId, horizon, dips, view, canExclu
     { label: 'Trend', value: <TrendText trend={item.trend} /> },
     { label: 'Last counted', value: item.days_since_count === null || item.days_since_count === undefined ? 'Never' : item.days_since_count === 0 ? 'Today' : `${item.days_since_count} day${item.days_since_count === 1 ? '' : 's'} ago`, tone: item.count_stale ? 'text-[color:var(--warning-text)]' : undefined },
   ];
-
   return (
     <section
       ref={panelRef}
@@ -213,14 +214,11 @@ function ItemDetailPanel({ locationId, materialId, horizon, dips, view, canExclu
         <div className={`overflow-x-clip transition-opacity duration-200 ${changing ? 'opacity-40' : ''}`}>
         <div key={first ? 'first' : item?.material_id} className={side > 0 ? 'page-turn-next' : side < 0 ? 'page-turn-prev' : ''}>
         <SkeletonShape when={first} label="Loading the daily history">
-          <div className="flex flex-wrap items-baseline justify-between gap-x-[18px] gap-y-[4px] mb-[12px]">
+          <div className="flex flex-wrap items-baseline justify-between gap-x-[18px] gap-y-[4px] mb-[6px]">
             <h2 className="m-0 text-[21px] leading-[1.3] font-[700] text-text">{title}{predictive && item?.ready && <span className="ml-[12px] text-[14px] font-[600] text-accent-text">{item.method_label}, {PATTERN_TEXT[item.pattern]} demand</span>}</h2>
             <span className="text-text-secondary text-[14px]">{detail?.freshness}</span>
           </div>
           <Figures items={figures} />
-          {predictive && item?.ready && Number(item.on_order) > 0 && item.days_on_hand !== null && (
-            <p className="m-[12px_0_0] text-[14.5px] text-text">The stock on hand alone covers <strong>{formatNumber(item.days_on_hand, 1)} days</strong>. What is on order may not have arrived yet.</p>
-          )}
           {item?.on_order_note && <div className="mt-[12px]"><Notice type="info" inline>{item.on_order_note}.{item?.warehouse_product?.note ? ` ${item.warehouse_product.note}` : ''}</Notice></div>}
 
           <UsageChart key={view} detail={detail} predictive={predictive} />
