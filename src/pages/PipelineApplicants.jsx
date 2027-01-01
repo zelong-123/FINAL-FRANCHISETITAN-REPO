@@ -13,7 +13,7 @@ import { useAuth } from '../context/AuthContext';
 import { Notice } from '../components/ApiUi';
 import useRecordNews, { newsPages } from '../lib/useRecordNews';
 import MetricStrip from '../components/redesign/MetricStrip';
-import { NewsDot, Pager, StageBar, WaitingChip, WHO_STYLE, usePaged, PageTurn, useAutoPosition, useSlideOut } from '../components/redesign/ui';
+import { NewsDot, PageTitle, Pager, StageBar, WaitingChip, WHO_STYLE, usePaged, PageTurn, useAutoPosition, useSlideOut } from '../components/redesign/ui';
 import ApplicantPanel from '../components/applicants/ApplicantPanel';
 import ProfileIcon from '../components/ProfileIcon';
 import { readLastList, saveLastList } from '../lib/lastList';
@@ -113,7 +113,7 @@ export default function PipelineApplicants() {
     <div className="page-container w-full max-w-[1680px] mx-auto box-border px-[14px] min-[861px]:pl-[34px] min-[861px]:pr-[20px] pt-[18px] pb-[24px] flex flex-col gap-[18px]">
       {toast && <div role="status" className="fixed bottom-5 right-5 z-50 px-4 py-3 rounded-[8px] bg-[#16a34a] text-white text-[14px] font-semibold shadow-xl">{toast}</div>}
       <div className="flex flex-col gap-[6px]">
-        <h1 className="m-0 text-[26px] leading-tight font-extrabold text-text uppercase tracking-[.02em]">{board ? 'Stage board' : 'Applicant monitoring'}</h1>
+        <PageTitle>{board ? 'Stage board' : 'Applicant monitoring'}</PageTitle>
         <SectionTabs set="applicants" />
       </div>
 

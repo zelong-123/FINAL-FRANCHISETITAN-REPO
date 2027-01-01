@@ -10,7 +10,7 @@ import {
 } from 'react-icons/md';
 import { api, firstValidationMessage } from '../lib/api';
 import useRecordNews, { newsPages } from '../lib/useRecordNews';
-import { NewsDot } from '../components/redesign/ui';
+import { NewsDot, PageTitle } from '../components/redesign/ui';
 import useRemote from '../lib/useRemote';
 import { setHeaderCrumb } from '../lib/headerCrumbs';
 import { formatDate, formatNumber } from '../lib/format';
@@ -28,23 +28,21 @@ import SupplySettingsModal from '../components/supply/SupplySettingsModal';
 import {
   ConfirmActionModal, FindingsModal, FulfillmentModal, ReasonModal, RequestDateModal, ResolveDiscrepancyModal, RestockDateModal, ShortageModal,
 } from '../components/supply/SupplyModals';
-import { Chip, StatusChip, Stepper, UrgencyText } from '../components/supply/supplyUi';
-import { BTN_GHOST, BTN_PRIMARY, BTN_SMALL, TOOL, PANEL, branchLabel, waitingText } from '../components/supply/supplyStyles';
+import { Chip, Stepper, UrgencyText } from '../components/supply/supplyUi';
+import { BTN_GHOST, BTN_PRIMARY, BTN_STEP, TOOL, PANEL, branchLabel, waitingText } from '../components/supply/supplyStyles';
 import { useAuth } from '../context/AuthContext';
 import Clearable from '../components/Clearable';
 
 /** Icon shown before a row action label; labels without a match stay text-only. */
 const ACTION_ICONS = {
-  'Review': [MdOutlineFindInPage, 'search'], 'Review date': [MdOutlineFindInPage, 'search'], 'Review shortage': [MdOutlineFindInPage, 'search'],
-  'Resolve': [MdOutlineFactCheck, 'tilt'], 'Resume': [MdOutlinePlayCircleOutline, 'lift'], 'Start preparing': [MdOutlinePlayCircleOutline, 'lift'],
-  'Dispatch': [MdOutlineLocalShipping, 'lift'], 'Encode POD': [MdOutlineInventory2, 'tilt'], 'Confirm schedule': [MdOutlineCalendarMonth, 'tilt'],
-  'Complete': [MdOutlineCheckCircleOutline, 'lift'],
+  'Review': MdOutlineFindInPage, 'Review date': MdOutlineFindInPage, 'Review shortage': MdOutlineFindInPage,
+  'Resolve': MdOutlineFactCheck, 'Resume': MdOutlinePlayCircleOutline, 'Start preparing': MdOutlinePlayCircleOutline,
+  'Dispatch': MdOutlineLocalShipping, 'Encode POD': MdOutlineInventory2, 'Confirm schedule': MdOutlineCalendarMonth,
+  'Complete': MdOutlineCheckCircleOutline,
 };
 const actionIcon = (label) => {
-  const entry = ACTION_ICONS[label];
-  if (!entry) return null;
-  const [Icon, motion] = entry;
-  return <Icon aria-hidden="true" data-icon={motion} className="supply-action-icon text-[16px] shrink-0" />;
+  const Icon = ACTION_ICONS[label];
+  return Icon ? <Icon aria-hidden="true" className="text-[16px] shrink-0" /> : null;
 };
 const TAB_ICONS = {
   needs_action: MdOutlineAssignment, all: MdOutlineGridView, under_review: MdOutlineManageSearch, on_hold: MdOutlinePauseCircleOutline,
@@ -126,16 +124,20 @@ function TargetCell({ request }) {
   );
 }
 
-function ProgressCell({ request }) {
+/**
+ * The stage, its name, and under it one line with what happened or whose turn it is, always in the same place.
+ * `mine`: the list of what waits for this user, where the turn goes without saying.
+ */
+function ProgressCell({ request, mine = false }) {
+  const note = request.pending_shortage ? ['Shortage reported', 'text-danger-text'] : request.pending_date_change ? ['New date requested', 'text-[color:var(--warning-text)]'] : null;
+  const turn = mine ? '' : waitingText(request.owners);
   return (
     <>
       <Stepper status={request.status} />
-      <div className="mt-[5px] flex flex-wrap items-center gap-[6px]">
-        {request.status === 'returned' ? <StatusChip status="returned" /> : <span className="text-text text-[13px]">{supplyStatusLabel(request.status)}</span>}
-        {request.pending_date_change && <Chip tone="warning">New date requested</Chip>}
-        {request.pending_shortage && <Chip tone="danger">Shortage reported</Chip>}
+      <div className="mt-[6px] text-text text-[13px] leading-[18px]">{supplyStatusLabel(request.status)}</div>
+      <div className="min-h-[17px] text-muted text-[12px] leading-[17px]">
+        {note && <span className={note[1]}>{note[0]}</span>}{note && turn && ' · '}{turn}
       </div>
-      <div className="text-muted text-[11.5px]">{waitingText(request.owners)}</div>
     </>
   );
 }
@@ -277,6 +279,12 @@ export default function SupplyRequests() {
     if (focusId) navigate(`${location.pathname}${location.search}`, { replace: true, state: null });
   };
 
+  /** The branch's full view. The request is kept in the history, so Back opens it again. */
+  const openBranch = (request) => {
+    navigate(`${location.pathname}${location.search}`, { replace: true, state: { focusSupplyRequestId: request.id } });
+    navigate('/branches', { state: { focusBranch: { id: Number(request.location?.id ?? request.location_id), full: true } } });
+  };
+
   const refresh = () => { setReloadKey((k) => k + 1); window.dispatchEvent(new Event('herald:nav-counts')); };
   const say = (text, type = 'success') => setNotice({ type, text });
   const setFilter = (key, value) => { setFilters((f) => ({ ...f, [key]: value })); update({ [key]: value }); };
@@ -337,9 +345,11 @@ export default function SupplyRequests() {
   );
 
   const isAdmin = role === 'admin';
+  const mineTab = tab === 'needs_action' && !overdue && !stage;
   const filtersOn = Object.entries(filters).some(([k, v]) => k !== 'sort' && v !== EMPTY_FILTERS[k]) || Boolean(locationId); // a sort hides nothing
   return (
-    <div className="page-container w-full m-[0_auto] p-[clamp(10px,_1.2vw,_16px)] max-[861px]:p-[22px_14px_30px]">
+    <div className="page-container w-full m-[0_auto] px-[14px] min-[861px]:pl-[34px] min-[861px]:pr-[20px] pt-[18px] pb-[24px]">
+      <PageTitle className="mb-[14px]">Supply requests</PageTitle>
       <Notice type={notice.type || 'info'}>{notice.text}</Notice>
       {remote.error && (
         <div className="flex flex-wrap items-start gap-[10px] [&>div]:flex-1">
@@ -422,16 +432,16 @@ export default function SupplyRequests() {
           <TableShape {...(waiting ? { label: 'Loading supply requests' } : {})}>
           <div key={waiting ? 'waiting' : `page-${allPage}-${tab}-${page}`} className={waiting ? '' : `supply-page-slide ${pageDir < 0 ? 'animate-cal-slide-from-left' : 'animate-cal-slide-from-right'}`}>
             <div className="overflow-x-auto max-[760px]:hidden">
-              <table className="w-full min-w-[1040px] [border-collapse:collapse] [&_th]:p-[11px_14px] [&_th]:text-left [&_th]:text-muted [&_th]:text-[10.5px] [&_th]:font-[800] [&_th]:tracking-[.12em] [&_th]:uppercase [&_th]:[background:var(--surface-subtle)] [&_td]:p-[13px_14px] [&_td]:border-t [&_td]:border-line [&_td]:align-middle">
+              <table className="w-full min-w-[1080px] [border-collapse:collapse] [&_th]:p-[11px_14px] [&_th]:text-left [&_th]:text-muted [&_th]:text-[10.5px] [&_th]:font-[800] [&_th]:tracking-[.12em] [&_th]:uppercase [&_th]:[background:var(--surface-subtle)] [&_td]:p-[13px_14px] [&_td]:border-t [&_td]:border-line [&_td]:align-middle">
                 {/* Column widths, so the branch column cannot push Items and the dates out of place. */}
                 <colgroup>
-                  <col className="w-[26%]" />
+                  <col className="w-[25%]" />
                   <col className="w-[8%]" />
                   <col className="w-[9%]" />
                   <col className="w-[12%]" />
                   <col className="w-[12%]" />
                   <col />
-                  <col className="w-[13%]" />
+                  <col className="w-[206px]" />
                 </colgroup>
                 <thead><tr><th>Branch / request</th><th className="whitespace-nowrap">Items</th><th className="whitespace-nowrap">Urgency</th><th className="whitespace-nowrap">Requested</th><th className="whitespace-nowrap">Target</th><th>Progress</th><th className="!text-right">Next step</th></tr></thead>
                 <tbody>
@@ -448,9 +458,9 @@ export default function SupplyRequests() {
                         <td className="whitespace-nowrap"><UrgencyText urgency={r.urgency} /></td>
                         <td><RequestedCell request={r} /></td>
                         <td><TargetCell request={r} /></td>
-                        <td><ProgressCell request={r} /></td>
+                        <td><ProgressCell request={r} mine={mineTab} /></td>
                         <td className="text-right" onClick={(e) => e.stopPropagation()}>
-                          {label ? <button type="button" className={`supply-action-btn ${BTN_PRIMARY} ${BTN_SMALL}`} onClick={() => setDrawerId(r.id)}>{actionIcon(label)}{label}</button> : <button type="button" className={`${BTN_GHOST} ${BTN_SMALL}`} onClick={() => setDrawerId(r.id)}>View</button>}
+                          <button type="button" className={`${label ? BTN_PRIMARY : BTN_GHOST} ${BTN_STEP}`} onClick={() => setDrawerId(r.id)}>{actionIcon(label)}{label || 'View'}</button>
                         </td>
                       </tr>
                     );
@@ -469,10 +479,10 @@ export default function SupplyRequests() {
                         <div className="min-w-0"><div className="text-text text-[14px] font-[720]"><NewsDot news={newsOf(r)} />{branchLabel(r.location)}</div><div className="text-muted text-[11px] [font-family:ui-monospace,monospace]">{r.request_number}</div></div>
                         <UrgencyText urgency={r.urgency} />
                       </div>
-                      <div className="mt-[8px]"><ProgressCell request={r} /></div>
+                      <div className="mt-[8px]"><ProgressCell request={r} mine={mineTab} /></div>
                       <div className="mt-[6px] flex justify-between gap-2 text-[12px]"><span className="text-muted">{items.count} item{items.count === 1 ? '' : 's'} · {items.first}</span><span className="text-right"><TargetCell request={r} /></span></div>
                     </button>
-                    {label && <button type="button" className={`supply-action-btn ${BTN_PRIMARY} ${BTN_SMALL} mt-[9px] w-full`} onClick={() => setDrawerId(r.id)}>{actionIcon(label)}{label}</button>}
+                    {label && <button type="button" className={`${BTN_PRIMARY} ${BTN_STEP} mt-[9px] !w-full`} onClick={() => setDrawerId(r.id)}>{actionIcon(label)}{label}</button>}
                   </li>
                 );
               })}
@@ -486,7 +496,7 @@ export default function SupplyRequests() {
       </section>
 
       {openId && (
-        <SupplyDrawer requestId={openId} role={role} reloadKey={reloadKey} onClose={closeDrawer} onAction={onAction} onOpenRequest={(id) => setDrawerId(id)} busyKey={busyAction} preview={readyRows.find((x) => Number(x.id) === Number(openId)) ?? null} />
+        <SupplyDrawer requestId={openId} role={role} reloadKey={reloadKey} onClose={closeDrawer} onAction={onAction} onOpenRequest={(id) => setDrawerId(id)} onOpenBranch={openBranch} busyKey={busyAction} preview={readyRows.find((x) => Number(x.id) === Number(openId)) ?? null} />
       )}
 
       {confirming && (

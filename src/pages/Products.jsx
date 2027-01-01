@@ -7,7 +7,8 @@ import useRemote from '../lib/useRemote';
 import { formatNumber } from '../lib/format';
 import { SkeletonShape } from '../components/SkeletonView';
 import { PAGE_META, PRODUCTS } from '../lib/skeletonSamples';
-import { EmptyState, Field, Modal, Notice, StatusBadge } from '../components/ApiUi';
+import { EmptyState, Field, Modal, Notice } from '../components/ApiUi';
+import { PageTitle, ROW_BUTTON, StatusPill } from '../components/redesign/ui';
 import ProductImage from '../components/ProductImage';
 import SlidingPagination from '../components/SlidingPagination';
 import { PRODUCT_IMAGE_ACCEPT, productImageError } from '../lib/productImage';
@@ -93,7 +94,8 @@ export default function Products() {
   const brandName = (id) => brands.find((brand) => Number(brand.id) === Number(id))?.name || '—';
 
   return (
-    <div className="page-container w-full m-[0_auto] p-[clamp(10px,_1.2vw,_16px)] max-[861px]:later:p-[22px_17px_30px] [--sr-accent:var(--accent,_#2f7de1)] [--sr-accent-soft:rgba(47,_125,_225,_0.18)] [--sr-text:var(--text,_#f4f4f5)] [--sr-muted:var(--text-muted,_#a1a1aa)] [--sr-border:var(--border,_#2e2e33)] [--sr-border-strong:var(--border-strong,_#3f3f46)] [--sr-surface-hover:var(--surface-hover,_rgba(255,_255,_255,_0.04))] [--sr-danger:var(--danger-text,_#f87171)] [--sr-success:var(--success-text,_#4ade80)] [--sr-todo:#3a3a40] products-page [&_td_small]:block [&_td_small]:mt-[2px] [&_td_small]:text-muted [&_.ghost-button_svg]:w-[11px] [&_.ghost-button_svg]:h-[11px] later-2:[&_td_small]:text-[13px]">
+    <div className="page-container w-full m-[0_auto] px-[14px] min-[861px]:pl-[34px] min-[861px]:pr-[20px] pt-[18px] pb-[24px] [--sr-accent:var(--accent,_#2f7de1)] [--sr-accent-soft:rgba(47,_125,_225,_0.18)] [--sr-text:var(--text,_#f4f4f5)] [--sr-muted:var(--text-muted,_#a1a1aa)] [--sr-border:var(--border,_#2e2e33)] [--sr-border-strong:var(--border-strong,_#3f3f46)] [--sr-surface-hover:var(--surface-hover,_rgba(255,_255,_255,_0.04))] [--sr-danger:var(--danger-text,_#f87171)] [--sr-success:var(--success-text,_#4ade80)] [--sr-todo:#3a3a40] products-page [&_td_small]:block [&_td_small]:mt-[2px] [&_td_small]:text-muted [&_.ghost-button_svg]:w-[11px] [&_.ghost-button_svg]:h-[11px] later-2:[&_td_small]:text-[13px]">
+      <PageTitle className="mb-[14px]">Products</PageTitle>
       <Notice type="success">{notice}</Notice>
       <Notice type="error">{remote.error || actionError}</Notice>
 
@@ -115,7 +117,7 @@ export default function Products() {
               aria-label="Search products"
             />
           </Clearable>
-          <button type="button" className="primary-button [-webkit-tap-highlight-color:transparent] min-h-[40px] inline-flex items-center justify-center gap-2 p-[0_16px] border border-transparent rounded-[12px] text-[#fff] [background:linear-gradient(135deg,_var(--accent),_var(--accent-2))] [box-shadow:0_12px_28px_color-mix(in_srgb,_var(--accent)_20%,_transparent)] text-[12px] font-[760] tracking-[.01em] whitespace-nowrap [transition:transform_.18s_ease,_box-shadow_.18s_ease,_filter_.18s_ease] [&:hover:not(:disabled)]:[transform:translateY(-2px)] [&:hover:not(:disabled)]:[box-shadow:0_17px_34px_color-mix(in_srgb,_var(--accent)_27%,_transparent)] [&:hover:not(:disabled)]:[filter:saturate(1.08)]" onClick={() => { setEditing(null); setActionError(''); setNotice(''); setFormOpen(true); }}>
+          <button type="button" className="ui-btn ui-btn-primary" onClick={() => { setEditing(null); setActionError(''); setNotice(''); setFormOpen(true); }}>
             <FaUtensils aria-hidden="true" /> Add product
           </button>
         </div>
@@ -158,13 +160,13 @@ export default function Products() {
                       {!product.recipe_complete && <small className="text-[color:var(--warning-text)]! font-[700]">Recipe incomplete</small>}
                     </td>
                     <td>
-                      <StatusBadge value={product.is_active ? 'active' : 'inactive'} />
+                      <StatusPill tone={product.is_active ? 'active' : 'inactive'}>{product.is_active ? 'Active' : 'Inactive'}</StatusPill>
                       {product.is_active && !product.recipe_complete && <small className="text-[color:var(--warning-text)]! font-[700]">Blocked: no ingredients</small>}
                     </td>
                     <td>
                       <button
                         type="button"
-                        className="ghost-button later:min-h-[38px] inline-flex items-center justify-center later:gap-[7px] later:p-[0_14px] border later:border-line-strong later:rounded-[10px] later:text-text-secondary later:[background:transparent] later:text-[13px] later:font-[650] later:[transition:color_.16s_ease,_background_.16s_ease,_border-color_.16s_ease] later:[&:hover:not(:disabled)]:text-text later:[&:hover:not(:disabled)]:border-accent later:[&:hover:not(:disabled)]:[background:var(--hover)] focus-visible:[outline:2px_solid_var(--accent)] focus-visible:[outline-offset:2px] [.branch-production-line_&]:min-h-[40px] small [&.ghost-button]:min-h-[32px] [&.ghost-button]:p-[0_10px] [&.ghost-button]:text-[12px]"
+                        className={ROW_BUTTON}
                         onClick={() => { setEditing(product); setActionError(''); setNotice(''); setFormOpen(true); }}
                       >
                         Edit
@@ -400,7 +402,7 @@ function ProductFormModal({ product, brands, defaultBrandId, onClose, onSaved })
       footer={(
         <>
           <button type="button" onClick={onClose}>Cancel</button>
-          <button className="primary-button [-webkit-tap-highlight-color:transparent] min-h-[42px] inline-flex items-center justify-center gap-2 p-[0_16px] border border-transparent rounded-[12px] text-[#fff] [background:linear-gradient(135deg,_var(--accent),_var(--accent-2))] [box-shadow:0_12px_28px_color-mix(in_srgb,_var(--accent)_20%,_transparent)] text-[12px] font-[760] tracking-[.01em] [transition:transform_.18s_ease,_box-shadow_.18s_ease,_filter_.18s_ease] [&:hover:not(:disabled)]:[transform:translateY(-2px)] [&:hover:not(:disabled)]:[box-shadow:0_17px_34px_color-mix(in_srgb,_var(--accent)_27%,_transparent)] [&:hover:not(:disabled)]:[filter:saturate(1.08)] later:[&:active:not(:disabled)]:[transform:translateY(0)]" form="brand-product-form" disabled={saving}>
+          <button className="primary-button [-webkit-tap-highlight-color:transparent] min-h-[42px] inline-flex items-center justify-center gap-2 p-[0_16px] border border-transparent rounded-[10px] text-[#fff] [background:var(--primary)] [&:hover:not(:disabled)]:[background:var(--primary-hover)] text-[12px] font-[760] tracking-[.01em] transition-colors" form="brand-product-form" disabled={saving}>
             {saving ? 'Saving…' : isEdit ? 'Save product' : 'Add product'}
           </button>
         </>

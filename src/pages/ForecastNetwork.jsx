@@ -9,7 +9,8 @@ import { api } from '../lib/api';
 import useRemote from '../lib/useRemote';
 import useForecastLiveRefresh from '../lib/useForecastLiveRefresh';
 import { formatNumber } from '../lib/format';
-import { EmptyState, Field, Notice, PageHeader, Pagination } from '../components/ApiUi';
+import { EmptyState, Field, Notice, Pagination } from '../components/ApiUi';
+import { PageTitle } from '../components/redesign/ui';
 import { SkeletonShape } from '../components/SkeletonView';
 import { NETWORK } from '../lib/skeletonSamples';
 import Clearable from '../components/Clearable';
@@ -73,11 +74,8 @@ export default function ForecastNetwork() {
     : [...current, id]));
 
   return (
-    <div className="page-container w-full m-[0_auto] p-[clamp(10px,_1.2vw,_16px)] max-[861px]:later:p-[22px_17px_30px] [--sr-accent:var(--accent,_#2f7de1)] [--sr-accent-soft:rgba(47,_125,_225,_0.18)] [--sr-text:var(--text,_#f4f4f5)] [--sr-muted:var(--text-muted,_#a1a1aa)] [--sr-border:var(--border,_#2e2e33)] [--sr-border-strong:var(--border-strong,_#3f3f46)] [--sr-surface-hover:var(--surface-hover,_rgba(255,_255,_255,_0.04))] [--sr-danger:var(--danger-text,_#f87171)] [--sr-success:var(--success-text,_#4ade80)] [--sr-todo:#3a3a40]">
-      <PageHeader
-        title="Network requirement"
-        subtitle="Every branch's estimated need next to the warehouse stock that has to cover it."
-      />
+    <div className="page-container w-full m-[0_auto] px-[14px] min-[861px]:pl-[34px] min-[861px]:pr-[20px] pt-[18px] pb-[24px] [--sr-accent:var(--accent,_#2f7de1)] [--sr-accent-soft:rgba(47,_125,_225,_0.18)] [--sr-text:var(--text,_#f4f4f5)] [--sr-muted:var(--text-muted,_#a1a1aa)] [--sr-border:var(--border,_#2e2e33)] [--sr-border-strong:var(--border-strong,_#3f3f46)] [--sr-surface-hover:var(--surface-hover,_rgba(255,_255,_255,_0.04))] [--sr-danger:var(--danger-text,_#f87171)] [--sr-success:var(--success-text,_#4ade80)] [--sr-todo:#3a3a40]">
+      <PageTitle className="mb-[14px]">Network requirement</PageTitle>
 
       <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
       <p className="flex items-center gap-2 m-0 text-muted text-[12.5px] [&_svg]:text-accent-text [&_svg]:flex-none"><FaCircleInfo aria-hidden="true" /> {payload?.note || NOTE}</p>

@@ -22,6 +22,24 @@ export function Button({ variant = 'outline', className = '', busy = false, chil
   );
 }
 
+/** The one page title style: big capitals above the page's content. */
+export const PageTitle = ({ children, className = '' }) => <h1 className={`m-0 text-[26px] leading-tight font-extrabold text-text uppercase tracking-[.02em] ${className}`}>{children}</h1>;
+
+/** The left and right room of a page, so every title and table starts on the same line. */
+export const PAGE_ROOM = 'px-[14px] min-[861px]:pl-[34px] min-[861px]:pr-[20px] pt-[18px] pb-[24px]';
+
+/** The one button of a table row (Edit, Update, Adjust): outlined, and it only lights up on hover. */
+export const ROW_BUTTON = 'ui-focus inline-flex items-center justify-center gap-[7px] min-h-[32px]! px-[12px]! py-0! border border-solid! border-line-strong! rounded-[10px]! bg-transparent! text-text-secondary! text-[12px]! font-[650]! whitespace-nowrap cursor-pointer transition-colors duration-150 hover:enabled:border-accent! hover:enabled:bg-hover! hover:enabled:text-text! disabled:opacity-50 disabled:cursor-default';
+/** The same button for an action that removes something. */
+export const ROW_BUTTON_DANGER = ROW_BUTTON.replace('border-line-strong!', 'border-[color:color-mix(in_srgb,var(--danger)_40%,transparent)]!').replace('text-text-secondary!', 'text-danger-text!').replace('hover:enabled:border-accent!', 'hover:enabled:border-[color:var(--danger)]!').replace(' hover:enabled:text-text!', '');
+
+/** The status of a table row: a dot and plain text in a soft pill. `style` is for a state with its own colours. */
+export const StatusPill = ({ tone = '', children, style, blank = false }) => (
+  <span className={`status-pill inline-flex items-center gap-[7px] min-h-[24px] px-[10px] border border-line rounded-full text-[12px] font-normal text-text-secondary whitespace-nowrap ${tone ? `status-${tone}` : ''}`} style={style}>
+    <span aria-hidden="true" className={`w-[6px] h-[6px] rounded-full ${blank ? 'bg-transparent' : 'bg-current'}`} />{children}
+  </span>
+);
+
 /** Role colours, the same as each role's profile icon (lib/roleTheme.js), as text only:
  * Sales green, Admin purple, Marketing red; the applicant is not a system role (plain text). */
 export const WHO_STYLE = {

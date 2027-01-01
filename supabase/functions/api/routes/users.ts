@@ -212,6 +212,11 @@ userRoutes.on(['PUT', 'PATCH'], '/users/:user', async (c) => {
     fail('account_status', 'This is the last active Admin. Make another Admin active first.');
   }
 
+  // The address the person confirmed is theirs: it is their sign-in and where their reset links go.
+  if (v.email && String(v.email).toLowerCase() !== String(target.email).toLowerCase() && (target.email_verified_at || target.invite_accepted_at)) {
+    fail('email', 'This email is confirmed by its owner and can no longer be changed.');
+  }
+
   const { role: newRole, ...changes } = v;
   if (newRole) changes.role_id = requireFound((await db.query(`select id from roles where name = $1`, [newRole]))[0]).id;
   if (changes.email) changes.email = String(changes.email).toLowerCase();

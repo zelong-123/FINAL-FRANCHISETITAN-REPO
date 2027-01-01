@@ -39,6 +39,7 @@ import { RECORD_FOLDERS } from '../lib/recordFolders';
 import { loiHalves, qualificationFill } from '../lib/stepperProgress';
 import { brandColor } from '../lib/brandColors';
 import SectionTabs from '../components/redesign/SectionTabs';
+import { PageTitle } from '../components/redesign/ui';
 import Clearable, { ClearButton } from '../components/Clearable';
 import { lockScroll } from '../lib/scrollLock';
 
@@ -3979,7 +3980,7 @@ export default function Applicants() {
       <PageHeader title="Applicant pipeline" />
       {/* Same place and spacing as Applicant monitoring, so nothing moves when the tab changes. */}
       <div className="flex flex-col gap-[6px]">
-        <h1 className="m-0 text-[26px] leading-tight font-extrabold text-text uppercase tracking-[.02em]">{{ franchisees: 'Franchisees', archived: 'Archive', detail: 'Application Detail' }[tab] ?? 'Applicant record'}</h1>
+        <PageTitle>{{ franchisees: 'Franchisees', archived: 'Archive', detail: 'Application Detail' }[tab] ?? 'Applicant record'}</PageTitle>
         <SectionTabs set="applicants" />
       </div>
       <Notice type="success">{success}</Notice>

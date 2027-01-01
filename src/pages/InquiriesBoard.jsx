@@ -11,7 +11,7 @@ import useRemote from '../lib/useRemote';
 import useLiveRefresh from '../lib/useLiveRefresh';
 import { useAuth } from '../context/AuthContext';
 import useRecordNews, { markNewsSeen, newsPages } from '../lib/useRecordNews';
-import { NewsDot, useDebounced, fmtDate, fmtDateTime, PageTurn, Pager, useAutoPosition, usePaged, useSlideOut } from '../components/redesign/ui';
+import { NewsDot, PageTitle, useDebounced, fmtDate, fmtDateTime, PageTurn, Pager, useAutoPosition, usePaged, useSlideOut } from '../components/redesign/ui';
 import { CopyButton, Toast } from '../components/redesign/controls';
 import MetricStrip from '../components/redesign/MetricStrip';
 import ChartDates from '../components/dashboard/ChartDates';
@@ -190,7 +190,7 @@ export default function InquiriesBoard() {
     // The left padding keeps the title clear of the sidebar's round collapse button.
     <div className="page-container @container/page w-full max-w-[1700px] mx-auto box-border px-[14px] min-[861px]:pl-[34px] min-[861px]:pr-[20px] pt-[18px] pb-[24px] flex flex-col gap-[18px]">
       <Toast toast={toast} onClose={() => setToast(null)} />
-      <h1 className="m-0 text-[26px] leading-tight font-extrabold text-text uppercase tracking-[.02em]">Inquiries</h1>
+      <PageTitle>Inquiries</PageTitle>
 
       <MetricStrip label="Inquiry summary" items={metrics} value={view} onPick={pickNumber}>
         {/* Only Marketing adds inquiries and shares the form. */}

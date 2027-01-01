@@ -536,7 +536,7 @@ export default function MarkDeliveredModal({ requestId, onClose, onDelivered }) 
               onClick={confirm}
               disabled={!saveEnabled}
               aria-busy={saving}
-              className={`inline-flex items-center justify-center gap-[7px] min-h-[42px] px-[15px] border rounded-[9px] text-[13px] font-[700] whitespace-nowrap [transition:background_.2s_ease,_color_.2s_ease,_transform_.2s_ease,_box-shadow_.2s_ease,_opacity_.2s_ease] focus-visible:[outline:2px_solid_var(--accent)] focus-visible:[outline-offset:2px] max-[560px]:flex-1 ${saveEnabled ? 'border-transparent text-[#fff] cursor-pointer [background:linear-gradient(135deg,_var(--accent),_var(--accent-2))] [box-shadow:0_10px_22px_color-mix(in_srgb,_var(--accent)_20%,_transparent)] hover:-translate-y-px hover:[box-shadow:0_14px_28px_color-mix(in_srgb,_var(--accent)_26%,_transparent)] active:scale-[0.98]' : 'border-line text-muted cursor-not-allowed [background:var(--surface-subtle)]'}`}
+              className={`inline-flex items-center justify-center gap-[7px] min-h-[42px] px-[15px] border rounded-[9px] text-[13px] font-[700] whitespace-nowrap [transition:background_.2s_ease,_color_.2s_ease,_transform_.2s_ease,_box-shadow_.2s_ease,_opacity_.2s_ease] focus-visible:[outline:2px_solid_var(--accent)] focus-visible:[outline-offset:2px] max-[560px]:flex-1 ${saveEnabled ? 'border-transparent text-[#fff] cursor-pointer [background:var(--primary)] [&:hover:not(:disabled)]:[background:var(--primary-hover)] active:scale-[0.98]' : 'border-line text-muted cursor-not-allowed [background:var(--surface-subtle)]'}`}
             >
               {saved ? (
                 <>

@@ -13,7 +13,7 @@ import {
   FaTriangleExclamation,
   FaXmark,
 } from 'react-icons/fa6';
-import { Pager } from '../components/redesign/ui';
+import { PageTitle, Pager } from '../components/redesign/ui';
 import { api, firstValidationMessage } from '../lib/api';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
@@ -439,7 +439,7 @@ function BranchSections({ ops, loading, error, role, onOpenRequests, onEditLevel
           </ul>
         )}
         <div className="flex justify-end p-[12px_18px] border-t border-t-line">
-          <button type="button" className="primary-button min-h-[36px] inline-flex items-center justify-center gap-[7px] p-[0_14px] border border-transparent rounded-[10px] text-[#fff] [background:linear-gradient(135deg,_var(--accent),_var(--accent-2))] [box-shadow:0_8px_22px_color-mix(in_srgb,_var(--accent)_20%,_transparent)] text-[12.5px] font-[720] cursor-pointer [transition:transform_.18s_ease,_box-shadow_.18s_ease,_filter_.18s_ease] [&:hover:not(:disabled)]:[transform:translateY(-1px)] [&:hover:not(:disabled)]:[box-shadow:0_12px_28px_color-mix(in_srgb,_var(--accent)_28%,_transparent)]" onClick={onOpenRequests}>
+          <button type="button" className="primary-button min-h-[36px] inline-flex items-center justify-center gap-[7px] p-[0_14px] border border-transparent rounded-[10px] text-[#fff] [background:var(--primary)] [&:hover:not(:disabled)]:[background:var(--primary-hover)] text-[12.5px] font-[720] cursor-pointer transition-colors" onClick={onOpenRequests}>
             Open in Supply Requests
           </button>
         </div>
@@ -843,7 +843,7 @@ function BranchActionModal({ action, onClose, onDone }) {
       footer={(
         <>
           <button type="button" onClick={onClose}>Cancel</button>
-          <button className={config.danger ? 'danger-button [-webkit-tap-highlight-color:transparent] min-h-[42px] inline-flex items-center justify-center gap-2 p-[0_16px] border border-transparent rounded-[12px] text-[#fff] text-[12px] font-[760] tracking-[.01em] [transition:transform_.18s_ease,_box-shadow_.18s_ease,_filter_.18s_ease] later:[background:linear-gradient(135deg,_#ef596b,_#c9374a)] later:[box-shadow:0_12px_28px_color-mix(in_srgb,_var(--danger)_21%,_transparent)]' : 'primary-button [-webkit-tap-highlight-color:transparent] min-h-[42px] inline-flex items-center justify-center gap-2 p-[0_16px] border border-transparent rounded-[12px] text-[#fff] [background:linear-gradient(135deg,_var(--accent),_var(--accent-2))] [box-shadow:0_12px_28px_color-mix(in_srgb,_var(--accent)_20%,_transparent)] text-[12px] font-[760] tracking-[.01em] [transition:transform_.18s_ease,_box-shadow_.18s_ease,_filter_.18s_ease] [&:hover:not(:disabled)]:[transform:translateY(-2px)] [&:hover:not(:disabled)]:[box-shadow:0_17px_34px_color-mix(in_srgb,_var(--accent)_27%,_transparent)] [&:hover:not(:disabled)]:[filter:saturate(1.08)] later:[&:active:not(:disabled)]:[transform:translateY(0)]'} form="branch-action-form" disabled={saving}>
+          <button className={config.danger ? 'danger-button [-webkit-tap-highlight-color:transparent] min-h-[42px] inline-flex items-center justify-center gap-2 p-[0_16px] border border-transparent rounded-[12px] text-[#fff] text-[12px] font-[760] tracking-[.01em] [transition:transform_.18s_ease,_box-shadow_.18s_ease,_filter_.18s_ease] later:[background:linear-gradient(135deg,_#ef596b,_#c9374a)] later:[box-shadow:0_12px_28px_color-mix(in_srgb,_var(--danger)_21%,_transparent)]' : 'primary-button [-webkit-tap-highlight-color:transparent] min-h-[42px] inline-flex items-center justify-center gap-2 p-[0_16px] border border-transparent rounded-[10px] text-[#fff] [background:var(--primary)] [&:hover:not(:disabled)]:[background:var(--primary-hover)] text-[12px] font-[760] tracking-[.01em] transition-colors'} form="branch-action-form" disabled={saving}>
             {saving ? 'Saving…' : config.button}
           </button>
         </>
@@ -1040,7 +1040,7 @@ function MaterialLevelsModal({ branchId, material, onClose, onSaved }) {
             Reset to default
           </button>
           <button
-            className="primary-button min-h-[36px]! inline-flex items-center justify-center gap-2 p-[0_16px]! max-[451px]:p-[0_12px]! border border-transparent rounded-[10px] text-[#fff] [background:linear-gradient(135deg,_var(--accent),_var(--accent-2))] [box-shadow:0_10px_22px_color-mix(in_srgb,_var(--accent)_16%,_transparent)] text-[13px]! max-[451px]:text-[12.5px]! font-[720]! whitespace-nowrap tracking-[.01em] [transition:transform_.18s_ease,_box-shadow_.18s_ease,_filter_.18s_ease] [&:hover:not(:disabled)]:[transform:translateY(-2px)] [&:hover:not(:disabled)]:[box-shadow:0_17px_34px_color-mix(in_srgb,_var(--accent)_27%,_transparent)] [&:disabled]:text-muted [&:disabled]:[background:var(--surface-subtle)] [&:disabled]:cursor-not-allowed [&:disabled]:[box-shadow:none] [&:disabled]:opacity-100"
+            className="primary-button min-h-[36px]! inline-flex items-center justify-center gap-2 p-[0_16px]! max-[451px]:p-[0_12px]! border border-transparent rounded-[10px] text-[#fff] [background:var(--primary)] [&:hover:not(:disabled)]:[background:var(--primary-hover)] text-[13px]! max-[451px]:text-[12.5px]! font-[720]! whitespace-nowrap tracking-[.01em] transition-colors [&:disabled]:text-muted [&:disabled]:[background:var(--surface-subtle)] [&:disabled]:cursor-not-allowed [&:disabled]:[box-shadow:none] [&:disabled]:opacity-100"
             form="material-levels-form"
             disabled={saving || invalid || !dirty}
           >
@@ -1711,14 +1711,14 @@ export default function Branches() {
     window.requestAnimationFrame(attempt);
   };
 
-  // From the bell: the branch it is about opens by itself.
+  // From the bell: the branch it is about opens by itself. From a supply request (`full`): its full view.
   const location = useLocation();
   const askedBranch = location.state?.focusBranch ?? null;
   useEffect(() => {
     if (!askedBranch || first) return;
     const branch = branches.find((b) => (askedBranch.id ? Number(b.id) === Number(askedBranch.id) : b.branch_code === askedBranch.code));
     navigate(`${location.pathname}${location.search}`, { replace: true, state: null });
-    if (branch) scrollToBranchCard(branch.id); else setNotice('That branch is no longer in the list.');
+    if (branch && askedBranch.full) { openBranch(branch); setView('full'); window.scrollTo({ top: 0 }); } else if (branch) scrollToBranchCard(branch.id); else setNotice('That branch is no longer in the list.');
   }, [askedBranch, first]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useLiveRefresh(() => void syncNow());
@@ -1772,7 +1772,8 @@ export default function Branches() {
   );
 
   return (
-    <div className="page-container w-full m-[0_auto] p-[clamp(10px,_1.2vw,_16px)] max-[861px]:later:p-[22px_17px_30px] [--sr-accent:var(--accent,_#2f7de1)] [--sr-accent-soft:rgba(47,_125,_225,_0.18)] [--sr-text:var(--text,_#f4f4f5)] [--sr-muted:var(--text-muted,_#a1a1aa)] [--sr-border:var(--border,_#2e2e33)] [--sr-border-strong:var(--border-strong,_#3f3f46)] [--sr-surface-hover:var(--surface-hover,_rgba(255,_255,_255,_0.04))] [--sr-danger:var(--danger-text,_#f87171)] [--sr-success:var(--success-text,_#4ade80)] [--sr-todo:#3a3a40] branches-page [--bp-surface:color-mix(in_srgb,_var(--panel)_92%,_transparent)] [--bp-surface-soft:color-mix(in_srgb,_var(--panel-2)_70%,_transparent)] [--bp-border:color-mix(in_srgb,_var(--border)_78%,_transparent)] [--bp-brand:var(--accent)] [--bp-radius:18px] [--bp-ease:cubic-bezier(.22,_.8,_.24,_1)] min-w-0 [overflow-x:clip]">
+    <div className="page-container w-full m-[0_auto] px-[14px] min-[861px]:pl-[34px] min-[861px]:pr-[20px] pt-[18px] pb-[24px] [--sr-accent:var(--accent,_#2f7de1)] [--sr-accent-soft:rgba(47,_125,_225,_0.18)] [--sr-text:var(--text,_#f4f4f5)] [--sr-muted:var(--text-muted,_#a1a1aa)] [--sr-border:var(--border,_#2e2e33)] [--sr-border-strong:var(--border-strong,_#3f3f46)] [--sr-surface-hover:var(--surface-hover,_rgba(255,_255,_255,_0.04))] [--sr-danger:var(--danger-text,_#f87171)] [--sr-success:var(--success-text,_#4ade80)] [--sr-todo:#3a3a40] branches-page [--bp-surface:color-mix(in_srgb,_var(--panel)_92%,_transparent)] [--bp-surface-soft:color-mix(in_srgb,_var(--panel-2)_70%,_transparent)] [--bp-border:color-mix(in_srgb,_var(--border)_78%,_transparent)] [--bp-brand:var(--accent)] [--bp-radius:18px] [--bp-ease:cubic-bezier(.22,_.8,_.24,_1)] min-w-0 [overflow-x:clip]">
+      {view !== 'full' && <PageTitle className="mb-[14px]">Branches</PageTitle>}
       <Notice type="error">{overview.error || actionError}</Notice>
       <Notice type="success">{notice}</Notice>
 
@@ -1848,7 +1849,7 @@ export default function Branches() {
               <section aria-labelledby="bp-list-title" className="@container/branches flex-1 min-w-0 w-full rounded-[16px] border border-line bg-panel">
                 <div className="flex flex-col gap-[10px] p-[16px_18px] border-b border-line">
                   <div className="flex flex-wrap items-center gap-[12px]">
-                    <span className="flex flex-col mr-auto"><h2 id="bp-list-title" className="m-0 text-[18px] font-bold text-text">Branches</h2><span className="text-[12.5px] text-muted">{filtered.length} of {branches.length} branches</span></span>
+                    <span className="flex flex-col mr-auto"><h2 id="bp-list-title" className="m-0 text-[18px] font-bold text-text">All branches</h2><span className="text-[12.5px] text-muted">{filtered.length} of {branches.length} branches</span></span>
                     <Clearable on={brandFilter} onClear={() => setBrandFilter('')} what="brand">
                       <select aria-label="Filter by brand" value={brandFilter} onChange={(event) => setBrandFilter(event.target.value)} className="ui-field w-auto px-3 font-semibold cursor-pointer">
                         <option value="">All brands</option>

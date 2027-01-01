@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   FaArrowDownWideShort,
   FaArrowTrendUp,
@@ -22,12 +22,12 @@ import useRemote from '../lib/useRemote';
 import useForecastLiveRefresh from '../lib/useForecastLiveRefresh';
 import { formatNumber } from '../lib/format';
 import { useAuth } from '../context/AuthContext';
-import { EmptyState, Field, Modal, Notice, PageHeader } from '../components/ApiUi';
+import { EmptyState, Field, Modal, Notice } from '../components/ApiUi';
 import UsageChart from '../components/forecast/UsageChart';
 import LeftOutDays from '../components/forecast/LeftOutDays';
 import { mondayOf, plainNumber, quantity, shortDate } from '../components/forecast/format';
 import MetricStrip from '../components/redesign/MetricStrip';
-import { Button, Pager, PageTurn, usePaged } from '../components/redesign/ui';
+import { Button, PageTitle, Pager, PageTurn, usePaged } from '../components/redesign/ui';
 import { SkeletonShape } from '../components/SkeletonView';
 import { ESTIMATE, ESTIMATE_DETAIL, FORECAST_SETTINGS } from '../lib/skeletonSamples';
 import BranchCombobox from '../components/BranchCombobox';
@@ -156,7 +156,7 @@ const PATTERN_TEXT = { smooth: 'smooth', erratic: 'erratic', intermittent: 'inte
  * The selected item's detail, directly under the table (no modal). Another item slides in from the side it
  * was asked from, once its data is here; a new horizon or dips mode and the page's live refresh change it in place.
  */
-function ItemDetailPanel({ locationId, materialId, horizon, dips, view, canExclude, liveTick, panelRef, side, onClose, onChanged, nav = null }) {
+function ItemDetailPanel({ locationId, materialId, horizon, dips, view, canExclude, liveTick, panelRef, side, onClose, onChanged, onView, nav = null }) {
   const remote = useRemote(
     () => api.get('/estimated-requirement/detail', { location_id: locationId || undefined, material_id: materialId, horizon, dips }),
     [locationId, materialId, horizon, dips],
@@ -226,7 +226,7 @@ function ItemDetailPanel({ locationId, materialId, horizon, dips, view, canExclu
           <Figures items={figures} />
           {item?.on_order_note && <div className="mt-[12px]"><Notice type="info" inline>{item.on_order_note}.{item?.warehouse_product?.note ? ` ${item.warehouse_product.note}` : ''}</Notice></div>}
 
-          <UsageChart key={view} detail={detail} predictive={predictive} />
+          <UsageChart key={view} detail={detail} predictive={predictive} onView={onView} />
           {predictive && item?.pending_pattern && (
             <p className="m-[10px_0_0] p-[10px_14px] border border-line rounded-[10px] [background:var(--surface-subtle)] text-[14px] text-text-secondary" role="note">
               Pattern looks {PATTERN_TEXT[item.pending_pattern.pattern]} for {item.pending_pattern.days} of {item.pending_pattern.needed} days; method stays {item.method_label} for now.
@@ -456,6 +456,7 @@ export default function EstimatedRequirement({ embedded = false }) {
   const [selectedId, setSelectedId] = useState(null);
   const [liveTick, setLiveTick] = useState(0);
   const panelRef = useRef(null);
+  const [follow, setFollow] = useState(0);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [openingDraft, setOpeningDraft] = useState('');
   const [openingBusy, setOpeningBusy] = useState(false);
@@ -528,6 +529,8 @@ export default function EstimatedRequirement({ embedded = false }) {
     // Descriptive: by name; Predictive: worst status first (Low cover, Normal, Overstocked, No estimate).
     setSort(next === 'predictive' ? { key: 'status', dir: 'asc' } : { key: 'name', dir: 'asc' });
   };
+  // From the chart: the other view of the same item, which stays open (also when it is on another page of the table).
+  const viewItem = useCallback((next) => { switchView(next); setFollow((n) => n + 1); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const toggleSort = (key) => {
     setLead('');
     setSort((current) => (current.key === key
@@ -565,6 +568,14 @@ export default function EstimatedRequirement({ embedded = false }) {
     setSide(selected === null || id === null ? 0 : Math.sign(at(id) - at(selected)));
     setSelectedId(id);
   };
+  useEffect(() => {
+    if (!follow) return;
+    const index = sortedItems.findIndex((entry) => entry.material_id === selected);
+    if (index < 0) return;
+    paged.setPage(Math.floor(index / TABLE_PAGE_SIZE) + 1);
+    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+    panelRef.current?.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' });
+  }, [follow]); // eslint-disable-line react-hooks/exhaustive-deps
   const toggleRow = (item) => open(selected === item.material_id ? null : item.material_id);
   useEffect(() => {
     if (selected === null || !panelRef.current) return;
@@ -607,8 +618,8 @@ export default function EstimatedRequirement({ embedded = false }) {
 
   const body = (
     <>
-      {!embedded && <PageHeader title="Analytics and Forecasting" subtitle="Usage-based demand and supply estimates" />}
-
+      <div className="flex flex-col gap-[6px]">
+      {!embedded && <PageTitle>Analytics and Forecasting</PageTitle>}
       <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-[8px] border-b border-line">
         <div role="tablist" aria-label="View" className="flex gap-1">
           {[['descriptive', 'Descriptive'], ['predictive', 'Predictive']].map(([key, label]) => (
@@ -623,6 +634,7 @@ export default function EstimatedRequirement({ embedded = false }) {
             <Button className={TOOL} onClick={() => setSettingsOpen(true)}><FaGear aria-hidden="true" />Settings</Button>
           </div>
         )}
+      </div>
       </div>
 
       {remote.error && <Notice type="error">{remote.error}</Notice>}
@@ -782,6 +794,7 @@ export default function EstimatedRequirement({ embedded = false }) {
               panelRef={panelRef}
               side={side}
               onClose={() => open(null)}
+              onView={viewItem}
               onChanged={() => { void remote.reload({ silent: true }); }}
               nav={(() => {
                 const index = sortedItems.findIndex((entry) => entry.material_id === selected);
@@ -823,5 +836,5 @@ export default function EstimatedRequirement({ embedded = false }) {
   );
 
   return embedded ? <div className="flex flex-col gap-[16px]">{body}</div>
-    : <div className="page-container w-full max-w-[1680px] mx-auto box-border px-[14px] min-[861px]:pl-[34px] min-[861px]:pr-[20px] pt-[12px] pb-[24px] flex flex-col gap-[16px]">{body}</div>;
+    : <div className="page-container w-full max-w-[1680px] mx-auto box-border px-[14px] min-[861px]:pl-[34px] min-[861px]:pr-[20px] pt-[18px] pb-[24px] flex flex-col gap-[16px]">{body}</div>;
 }

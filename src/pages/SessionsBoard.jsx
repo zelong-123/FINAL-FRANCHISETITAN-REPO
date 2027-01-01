@@ -25,7 +25,7 @@ import { Notice } from '../components/ApiUi';
 import { SkeletonShape } from '../components/SkeletonView';
 import { SESSIONS } from '../lib/skeletonSamples';
 import MetricStrip from '../components/redesign/MetricStrip';
-import { Button, Pager, PageTurn, useAutoPosition, usePaged, useSlideOut } from '../components/redesign/ui';
+import { Button, PageTitle, Pager, PageTurn, useAutoPosition, usePaged, useSlideOut } from '../components/redesign/ui';
 import { FaCalendarCheck, FaCalendarDay, FaChevronRight, FaHourglassHalf, FaPenToSquare, FaRightLeft, FaRotateLeft, FaTriangleExclamation, FaUserShield } from 'react-icons/fa6';
 import EmptyArt from '../components/EmptyArt';
 import { ClearButton } from '../components/Clearable';
@@ -162,11 +162,14 @@ export default function SessionsBoard() {
   const after = (m) => { setToast(m); reload({ silent: true }); if (showDone) done.reload?.({ silent: true }); };
 
   return (
-    <div className="page-container w-full max-w-[1680px] mx-auto box-border px-[14px] min-[861px]:pl-[34px] min-[861px]:pr-[20px] pt-[12px] pb-[24px] flex flex-col gap-[18px]">
+    <div className="page-container w-full max-w-[1680px] mx-auto box-border px-[14px] min-[861px]:pl-[34px] min-[861px]:pr-[20px] pt-[18px] pb-[24px] flex flex-col gap-[18px]">
       {toast && <div role="status" className="fixed bottom-5 right-5 z-50 px-4 py-3 rounded-[8px] bg-[#16a34a] text-white text-[14px] font-semibold shadow-xl">{toast}</div>}
+      <div className="flex flex-col gap-[6px]">
+      <PageTitle>Activities</PageTitle>
       <SectionTabs set="activities">
         <Button variant="primary" className="flex-none min-h-[34px]! px-[14px]! text-[12.5px]! font-semibold!" onClick={() => navigate('/activities/older?view=master-schedule&book=1')}>Schedule activity</Button>
       </SectionTabs>
+      </div>
 
       <SkeletonShape when={first} label="Loading activities" className="flex flex-col gap-[18px]">
       <MetricStrip label="Session summary" items={queues.map((x) => ({ ...x, on: !showDone && queue === x.key, onClick: () => { setShowDone(false); setQueue(queue === x.key ? '' : x.key); } }))} />

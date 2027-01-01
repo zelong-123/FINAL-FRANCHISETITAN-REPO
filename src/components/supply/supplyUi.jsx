@@ -3,7 +3,7 @@
 import React from 'react';
 import {
   FaArrowRotateLeft, FaBan, FaBoxOpen, FaBoxesPacking, FaCalendarCheck, FaCircleCheck, FaCircleXmark, FaClock,
-  FaHourglassHalf, FaMagnifyingGlass, FaPaperPlane, FaPause, FaTriangleExclamation, FaTruckFast,
+  FaHourglassHalf, FaMagnifyingGlass, FaPaperPlane, FaPause, FaThumbtack, FaTriangleExclamation, FaTruckFast,
 } from 'react-icons/fa6';
 import { supplyStatusLabel } from '../../lib/supplyStatus';
 import { isFinished, STAGES, stageIndex, URGENCY_TONE, urgencyLabel } from './supplyStyles';
@@ -102,13 +102,12 @@ export function KV({ items }) {
   );
 }
 
+/** A note on the request: a pin and plain text, both in the colour of its kind. */
 export function Callout({ tone = 'warning', children }) {
-  const style = tone === 'danger'
-    ? 'text-danger-text [border-color:color-mix(in_srgb,_var(--danger)_40%,_transparent)] [background:color-mix(in_srgb,_var(--danger)_9%,_transparent)]'
-    : tone === 'info'
-      ? 'text-text-secondary border-line [background:var(--surface-subtle)]'
-      : 'text-[color:var(--warning-text)] [border-color:color-mix(in_srgb,_var(--warning)_40%,_transparent)] [background:color-mix(in_srgb,_var(--warning)_9%,_transparent)]';
-  return <div className={`mt-[12px] p-[10px_12px] border rounded-[11px] text-[12.5px] leading-[1.5] [&_b]:font-[750] ${style}`}>{children}</div>;
+  return (
+    <div className={`mt-[10px] flex items-start gap-[9px] text-[13px] leading-[1.5] [&_b]:font-[600] ${TONE_TEXT[tone === 'info' ? 'accent' : tone] || TONE_TEXT.warning}`}>
+      <FaThumbtack aria-hidden="true" className="flex-none mt-[4px] text-[11.5px]" />
+      <div className="min-w-0 flex-1">{children}</div>
+    </div>
+  );
 }
-
-

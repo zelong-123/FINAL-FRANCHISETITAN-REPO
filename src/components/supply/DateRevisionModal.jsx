@@ -4,6 +4,7 @@ import { formatDate } from '../../lib/format';
 import { supplyStatusLabel } from '../../lib/supplyStatus';
 import useRemote from '../../lib/useRemote';
 import { EmptyState, Modal, Notice } from '../ApiUi';
+import { BTN_DANGER, BTN_GHOST, BTN_PRIMARY } from './supplyStyles';
 import { SkeletonShape } from '../SkeletonView';
 import { SUPPLY_REQUEST } from '../../lib/skeletonSamples';
 
@@ -48,9 +49,9 @@ export default function DateRevisionModal({ requestId, onClose, onConfirmed }) {
 
   const footer = remote.data ? (
     <>
-      <button type="button" className="inline-flex items-center justify-center min-h-[42px] p-[0_16px] border border-[#2b344c] rounded-[12px] bg-transparent text-[#c7cfe2] text-[13px] font-[700] cursor-pointer hover:[background:rgba(255,_255,_255,_.05)] disabled:opacity-40 disabled:cursor-not-allowed" onClick={onClose} disabled={saving}>Close</button>
-      <button type="button" className="inline-flex items-center justify-center min-h-[42px] p-[0_16px] border border-[rgba(248,_113,_113,_.45)] rounded-[12px] [background:rgba(248,_113,_113,_.08)] text-[#fca5a5] text-[13px] font-[700] cursor-pointer hover:[background:rgba(248,_113,_113,_.16)] disabled:opacity-40 disabled:cursor-not-allowed" onClick={() => decide(false)} disabled={saving || !waiting || reason.trim().length < REASON_MIN} title={reason.trim().length < REASON_MIN ? 'Write the reason for rejecting first.' : ''}>Reject new date</button>
-      <button type="button" className="primary-button [-webkit-tap-highlight-color:transparent] min-h-[42px] inline-flex items-center justify-center gap-2 p-[0_16px] border border-transparent rounded-[12px] text-[#fff] [background:linear-gradient(135deg,_var(--accent),_var(--accent-2))] [box-shadow:0_12px_28px_color-mix(in_srgb,_var(--accent)_20%,_transparent)] text-[12px] font-[760] tracking-[.01em] [transition:transform_.18s_ease,_box-shadow_.18s_ease,_filter_.18s_ease] [&:hover:not(:disabled)]:[transform:translateY(-2px)] [&:hover:not(:disabled)]:[box-shadow:0_17px_34px_color-mix(in_srgb,_var(--accent)_27%,_transparent)] [&:hover:not(:disabled)]:[filter:saturate(1.08)] later:[&:active:not(:disabled)]:[transform:translateY(0)]" onClick={() => decide(true)} disabled={saving || !waiting}>
+      <button type="button" className={BTN_GHOST} onClick={onClose} disabled={saving}>Close</button>
+      <button type="button" className={BTN_DANGER} onClick={() => decide(false)} disabled={saving || !waiting || reason.trim().length < REASON_MIN} title={reason.trim().length < REASON_MIN ? 'Write the reason for rejecting first.' : ''}>Reject new date</button>
+      <button type="button" className={BTN_PRIMARY} onClick={() => decide(true)} disabled={saving || !waiting}>
         {saving ? 'Saving…' : 'Approve new date'}
       </button>
     </>

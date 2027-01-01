@@ -7,6 +7,7 @@ import { formatNumber } from '../../lib/format';
 import { useSkeleton } from '../../lib/skeletonContext';
 import { EmptyState } from '../ApiUi';
 import ChartShape from '../dashboard/ChartShapes';
+import { FaArrowRight } from 'react-icons/fa6';
 import { addDays, longDay, plainNumber, quantity, shortDate, stillMotion, weekdayName } from './format';
 
 const LEFT_OUT = { closed: 'Closed', excluded: 'Week excluded', no_records: 'No records' };
@@ -259,10 +260,12 @@ function Mark({ kind }) {
 const LegendItem = ({ mark, children }) => <span className="inline-flex items-center gap-[8px]"><Mark kind={mark} />{children}</span>;
 
 /** The dark card around the chart, the same as the chart cards of the dashboards. */
-function ChartCard({ title, legend, children }) {
+function ChartCard({ title, legend, action, children }) {
   return (
     <figure className="fc m-[16px_0_4px] border border-line rounded-[10px] overflow-hidden bg-[color:var(--fc-card)] shadow-sm">
-      <figcaption className="p-[14px_18px] border-b border-line text-[15.5px] font-[700] uppercase text-text">{title}</figcaption>
+      <figcaption className="flex items-center justify-between gap-[12px] min-h-[52px] p-[8px_10px_8px_18px] border-b border-line text-[15.5px] font-[700] uppercase text-text">
+        {title}{action}
+      </figcaption>
       <div className="p-[14px_18px_16px] max-[640px]:px-[10px]!">
         {legend && <div className="flex flex-wrap gap-x-[22px] gap-y-[8px] mb-[12px] text-[14px] font-[550] text-text">{legend}</div>}
         {children}
@@ -272,7 +275,7 @@ function ChartCard({ title, legend, children }) {
 }
 
 // memo: the page re-reads quietly in the background; that must not start the motion again.
-const UsageChart = memo(function UsageChart({ detail, predictive }) {
+const UsageChart = memo(function UsageChart({ detail, predictive, onView }) {
   const skeleton = useSkeleton();
   const key = useId().replace(/[^a-zA-Z0-9]/g, '');
   const ids = useMemo(() => ({ bar: `fc-bar-${key}`, range: `fc-range-${key}`, hatch: `fc-hatch-${key}` }), [key]);
@@ -284,6 +287,12 @@ const UsageChart = memo(function UsageChart({ detail, predictive }) {
     const highest = ticks[ticks.length - 1];
     return { rows: made.map((r) => ({ ...r, gap: r.left ? highest : null })), values: ticks, top: highest };
   }, [detail, predictive]);
+  // The same item in the other view, without looking for it again.
+  const swap = onView && (
+    <button type="button" className="ui-btn ui-btn-sm ui-btn-tertiary flex-none normal-case" onClick={() => onView(predictive ? 'descriptive' : 'predictive')}>
+      {predictive ? 'Usage history' : 'Forecast'}<FaArrowRight aria-hidden="true" className="text-[11px]" />
+    </button>
+  );
   const title = `${predictive ? 'Daily usage and forecast' : 'Daily usage'}, in ${item.unit}`;
   if (skeleton) return <ChartCard title={title}><div className="relative h-[394px]"><ChartShape kind="columns" /></div></ChartCard>;
   if (!rows.some((r) => r.status === 'open')) return <EmptyState art="products" label="No *usage* to show yet" detail="The chart starts with the first day this branch uses the item." />;
@@ -302,7 +311,7 @@ const UsageChart = memo(function UsageChart({ detail, predictive }) {
   // "monotone" passes through every point and never goes above or below its neighbours: smooth, and still exact.
   const line = { type: 'monotone', strokeLinecap: 'round', isAnimationActive: moving, animationEasing: 'ease-out' };
   return (
-    <ChartCard title={title} legend={(
+    <ChartCard title={title} action={swap} legend={(
       <>
         <LegendItem mark="bar">Actual usage</LegendItem>
         {!predictive && <LegendItem mark="average">7-day average</LegendItem>}

@@ -1,7 +1,7 @@
 // Marketing · Lead History: what this user entered, endorsed and archived. Three lists, one search and one concept filter.
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { FaMagnifyingGlass } from 'react-icons/fa6';
-import { Pager, useDebounced } from '../components/redesign/ui';
+import { PageTitle, Pager, useDebounced } from '../components/redesign/ui';
 import { api } from '../lib/api';
 import useRemote from '../lib/useRemote';
 import { titleCase } from '../lib/format';
@@ -89,7 +89,7 @@ export default function InquiryHistory() {
   return (
     <div className="page-container w-full max-w-[1680px] mx-auto box-border px-[14px] min-[861px]:pl-[34px] min-[861px]:pr-[20px] pt-[24px] pb-[24px] flex flex-col gap-[22px]">
       <header className="grid gap-[7px]">
-        <h1 className="m-0 text-text text-[26px] font-[700] leading-tight tracking-[-.01em]">Lead History</h1>
+        <PageTitle>Lead history</PageTitle>
         <p className="m-0 text-text-secondary text-[14px]">Audit trail of entered, endorsed, and archived franchise leads.</p>
       </header>
 

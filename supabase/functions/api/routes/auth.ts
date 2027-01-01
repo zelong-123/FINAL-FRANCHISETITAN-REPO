@@ -140,7 +140,11 @@ authRoutes.get('/invite', async (c) => {
 authRoutes.post('/invite/accept', async (c) => {
   const { db } = c.get('deps');
   const user = await inviteHolder(c);
-  if (user.account_status === 'active') return ok(c, { status: 'active' }, 'Password set.');
+  if (user.account_status === 'active') {
+    // They opened the reset link in that mailbox, so the address is theirs (older accounts had no invitation).
+    await db.query(`update users set email_verified_at = now() where id = $1 and email_verified_at is null`, [user.id]);
+    return ok(c, { status: 'active' }, 'Password set.');
+  }
   if (user.account_status !== 'invited') {
     fail('link', user.account_status === 'declined'
       ? 'This invitation was declined. Ask your Admin to send a new one.'
