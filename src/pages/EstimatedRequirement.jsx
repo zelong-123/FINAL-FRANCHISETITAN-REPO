@@ -52,7 +52,6 @@ const FILTER = 'filter-box flex-none flex items-center gap-2 min-h-[40px] pl-[12
 const SELECT = 'flex-1 min-w-0 border-0 bg-transparent text-text text-[14px] font-medium outline-none cursor-pointer [&>option]:bg-panel [&>option]:text-text';
 const GHOST = 'ghost-button later:min-h-[38px] inline-flex items-center justify-center later:gap-[7px] later:p-[0_14px] border later:border-line-strong later:rounded-[10px] later:text-text-secondary later:[background:transparent] later:text-[13px] later:font-[650] later:[transition:color_.16s_ease,_background_.16s_ease,_border-color_.16s_ease] later:[&:hover:not(:disabled)]:text-text later:[&:hover:not(:disabled)]:border-accent later:[&:hover:not(:disabled)]:[background:var(--hover)] focus-visible:[outline:2px_solid_var(--accent)] focus-visible:[outline-offset:2px]';
 const PRIMARY = 'primary-button [-webkit-tap-highlight-color:transparent] min-h-[42px] inline-flex items-center justify-center gap-2 p-[0_16px] border border-transparent rounded-[12px] text-[#fff] [background:linear-gradient(135deg,_var(--accent),_var(--accent-2))] [box-shadow:0_12px_28px_color-mix(in_srgb,_var(--accent)_20%,_transparent)] text-[12px] font-[760] tracking-[.01em] [transition:transform_.18s_ease,_box-shadow_.18s_ease,_filter_.18s_ease] [&:hover:not(:disabled)]:[transform:translateY(-2px)] disabled:opacity-60';
-const SECTION = 'mt-[24px] [&_h3]:m-[0_0_10px] [&_h3]:text-[16px] [&_h3]:font-[700] [&_h3]:text-text';
 
 function SortHeader({ label, sortKey, sort, onSort, align = 'left', sub }) {
   const active = sort.key === sortKey;
@@ -78,6 +77,22 @@ function TrendText({ trend }) {
   if (trend.direction === 'flat') return <span>Flat</span>;
   const pct = formatNumber(Math.abs(trend.change_percent ?? 0), 0);
   return <span className={trend.direction === 'up' ? 'er-trend-rising font-[600]' : 'er-trend-falling font-[600]'}>{trend.direction === 'up' ? `Up ${pct}%` : `Down ${pct}%`}</span>;
+}
+
+/** One of the lists under the chart, closed until asked for. `count`: what is inside, so it need not be opened to know. */
+function Fold({ title, count, start = false, children }) {
+  const [open, setOpen] = useState(start);
+  return (
+    <section className="border-t border-line first:border-t-0">
+      <h3 className="m-0">
+        <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="ui-focus w-full flex items-center gap-[10px] min-h-[44px] px-[16px] border-0 bg-transparent text-left text-[13.5px] font-medium text-text cursor-pointer transition-colors hover:bg-hover">
+          {title}{count !== undefined && <span className="text-[13px] font-normal text-muted tabular-nums">{count}</span>}
+          <FaChevronDown aria-hidden="true" className={`ml-auto text-[11px] text-muted transition-transform duration-300 ${open ? 'rotate-180' : ''}`} />
+        </button>
+      </h3>
+      <div className={`fc-step ${open ? 'is-open' : ''}`}><div aria-hidden={!open}><div className="p-[2px_16px_16px]">{children}</div></div></div>
+    </section>
+  );
 }
 
 function MethodCell({ item }) {
@@ -234,25 +249,22 @@ function ItemDetailPanel({ locationId, materialId, horizon, dips, view, canExclu
             </p>
           )}
 
+          <div className="mt-[14px] border border-line rounded-[10px] overflow-hidden">
           {!predictive ? (
-            <section className={SECTION}>
-              <h3>How usage was summarized</h3>
+            <Fold key="usage" title="How usage was summarized">
               <p className="m-0 text-text-secondary text-[14px] leading-[1.65]">{detail?.explanation?.descriptive}</p>
-            </section>
+            </Fold>
           ) : (
-            <section className={SECTION}>
-              <h3>How this was worked out</h3>
+            <Fold key="worked" title="How this was worked out" start={!item?.ready}>
               {!item?.ready ? (
                 <p className="m-0 text-text-secondary text-[14px]">{item?.not_ready_reason}. No numbers are estimated until then; nothing is guessed.</p>
               ) : (
                 <WorkedOutTable steps={detail?.explanation?.steps || []} />
               )}
               {item?.ready && <p className="m-[10px_0_0] text-text-secondary text-[13.5px]">Forecast error (one-step-ahead RMSE over {formatNumber(item.error_points)} days): {plainNumber(item.forecast_error, item)} {item.unit}.</p>}
-            </section>
+            </Fold>
           )}
-
-          <section className={SECTION}>
-            <h3>Dips and spikes</h3>
+          <Fold title="Dips and spikes" count={(detail?.dips_and_spikes || []).length || 'None'}>
             {item?.outliers?.status === 'insufficient_history' && <p className="text-text-secondary text-[14px] m-0">Checked once there are {formatNumber(detail?.settings?.minimum_open_days ?? 14)} open days.</p>}
             {item?.outliers?.status === 'skipped_sparse' && <p className="text-text-secondary text-[14px] m-0">Not checked: more than half of the open days had no usage of this item.</p>}
             {(detail?.dips_and_spikes || []).length === 0 ? (item?.outliers?.status === 'ok' && <p className="text-text-secondary text-[14px] m-0">No day was flagged in this window.</p>) : (
@@ -275,10 +287,8 @@ function ItemDetailPanel({ locationId, materialId, horizon, dips, view, canExclu
                 </table>
               </div>
             )}
-          </section>
-
-          <section className={SECTION}>
-            <h3>Days left out of the estimate</h3>
+          </Fold>
+          <Fold title="Days left out of the estimate" count={(detail?.left_out || []).reduce((sum, range) => sum + range.days, 0) || 'None'}>
             {(detail?.left_out || []).length === 0 ? <p className="text-text-secondary text-[14px] m-0">Every day in this window is counted.</p> : (
               <div className={TABLE_WRAP}>
                 <table className={TABLE}>
@@ -295,8 +305,8 @@ function ItemDetailPanel({ locationId, materialId, horizon, dips, view, canExclu
                 </table>
               </div>
             )}
-          </section>
-          <p className="text-muted text-[13px] m-[18px_0_0]">Statistical, rule-based estimate from recorded usage (no AI). {NOTE}</p>
+          </Fold>
+          </div>
         </SkeletonShape>
         </div>
         </div>
@@ -404,7 +414,7 @@ function WorkedOutTable({ steps }) {
     if (next.has(title)) next.delete(title); else next.add(title);
     return next;
   });
-  const ROW = 'w-full grid grid-cols-[minmax(120px,.5fr)_minmax(0,1fr)_24px] items-center gap-x-[18px] min-h-[48px] p-[10px_18px] border-0 bg-transparent text-left';
+  const ROW = 'w-full grid grid-cols-[minmax(120px,.5fr)_minmax(0,1fr)_24px] items-center gap-x-[18px] min-h-[42px] p-[8px_14px] border-0 bg-transparent text-left';
   return (
     <div className="rounded-[10px] border border-line overflow-hidden">
       {steps.map((step) => {
@@ -412,8 +422,8 @@ function WorkedOutTable({ steps }) {
         const isOpen = open.has(step.title);
         const line = (
           <>
-            <span className="text-text-secondary text-[14px] font-[600]">{step.title}</span>
-            <span className="text-text text-[15px] font-[650] leading-[1.45] [overflow-wrap:anywhere]">{result.charAt(0).toUpperCase() + result.slice(1)}</span>
+            <span className="text-text-secondary text-[13.5px]">{step.title}</span>
+            <span className="text-text text-[13.5px] font-medium leading-[1.45] [overflow-wrap:anywhere]">{result.charAt(0).toUpperCase() + result.slice(1)}</span>
             {detail ? <FaChevronDown aria-hidden="true" className={`justify-self-end text-[13px] transition-transform duration-300 ${isOpen ? 'rotate-180 text-accent-text' : 'text-muted'}`} /> : <span />}
           </>
         );
