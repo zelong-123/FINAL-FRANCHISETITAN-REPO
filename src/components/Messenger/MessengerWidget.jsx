@@ -74,7 +74,7 @@ function MinimizedBubble({ unread, onRestore, onClose }) {
         <FaComments />
       </button>
       {unread > 0 && (
-        <span className="absolute right-[-2px] top-[-2px] min-w-[20px] h-[20px] grid place-items-center p-[0_5px] rounded-[999px] text-[#fff] text-[10px] font-[800] [background:var(--danger)] border-2 border-bg pointer-events-none">{unread > 99 ? '99+' : unread}</span>
+        <span className="absolute right-[-2px] top-[-2px] min-w-[20px] h-[20px] grid place-items-center p-[0_5px] rounded-[999px] text-[#fff] text-[10px] font-[800] [background:#3b82f6] border-2 border-bg pointer-events-none">{unread > 99 ? '99+' : unread}</span>
       )}
       <button
         type="button"

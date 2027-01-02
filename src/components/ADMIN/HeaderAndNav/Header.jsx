@@ -29,8 +29,8 @@ function initials(name = 'User') {
   return initialsOf(name);
 }
 
-/** The red number beside a title. */
-const CountMark = ({ label, children }) => <span aria-label={`${children} ${label}`} className="min-w-[18px] h-[18px] px-[5px] inline-grid place-items-center rounded-full bg-danger text-white text-[11px] font-bold leading-none tabular-nums">{children > 99 ? '99+' : children}</span>;
+/** The blue number beside a title. */
+const CountMark = ({ label, children }) => <span aria-label={`${children} ${label}`} className="min-w-[18px] h-[18px] px-[5px] inline-grid place-items-center rounded-full bg-[#3b82f6] text-white text-[11px] font-bold leading-none tabular-nums">{children > 99 ? '99+' : children}</span>;
 
 export default function Header({ onMenu, mobileOpen }) {
   const { user, role } = useAuth();
@@ -163,7 +163,7 @@ export default function Header({ onMenu, mobileOpen }) {
 
   // The popover list loads when it is opened (toggleNotifications). On mount only the
   // badge count is fetched, so a page load costs one notification request, not two.
-  // Live badge: new activity anywhere in the system shows the red count within 30s.
+  // Live badge: new activity anywhere in the system shows the count within 30s.
   useEffect(() => {
     const refresh = () => { void refreshUnreadCount(); void refreshFollowUps(); };
     void refreshUnreadCount();
@@ -239,7 +239,7 @@ export default function Header({ onMenu, mobileOpen }) {
       await api.patch(hasFollowUps ? '/notifications/read-all?scope=general' : '/notifications/read-all', {});
       setNotifications((items) => items.map((item) => ({ ...item, read_at: item.read_at || new Date().toISOString() })));
       setUnreadCount(0);
-      // Clear the on-tab red dots in the same beat as the bell badge.
+      // Clear the on-tab dots in the same beat as the bell badge.
       window.dispatchEvent(new Event('herald:notifications-updated'));
       setError('');
     } catch (requestError) {
@@ -255,7 +255,7 @@ export default function Header({ onMenu, mobileOpen }) {
         row.id === item.id ? { ...row, read_at: new Date().toISOString() } : row
       )));
       setUnreadCount((count) => Math.max(0, count - 1));
-      // Sidebar red dots read the same unread set — refresh them without the 30s poll.
+      // Sidebar dots read the same unread set — refresh them without the 30s poll.
       window.dispatchEvent(new Event('herald:notifications-updated'));
     } catch (requestError) {
       setError(firstValidationMessage(requestError));
@@ -329,7 +329,7 @@ export default function Header({ onMenu, mobileOpen }) {
           title="Messages"
         >
           <FaCommentDots />
-          {unreadTotal > 0 && <span className="absolute right-[2px] top-[1px] min-w-[17px] h-[17px] grid place-items-center p-[0_4px] border-[2px] border-bg rounded-[999px] text-[#fff] [background:var(--danger)] [box-shadow:0_4px_10px_color-mix(in_srgb,_var(--danger)_30%,_transparent)] text-[8px] font-[850]">{unreadTotal > 99 ? '99+' : unreadTotal}</span>}
+          {unreadTotal > 0 && <span className="absolute right-[2px] top-[1px] min-w-[17px] h-[17px] grid place-items-center p-[0_4px] border-[2px] border-bg rounded-[999px] text-[#fff] [background:#3b82f6] [box-shadow:0_4px_10px_rgba(59,_130,_246,_.3)] text-[8px] font-[850]">{unreadTotal > 99 ? '99+' : unreadTotal}</span>}
         </button>
 
         <div className="relative" ref={notificationRef}>
@@ -341,7 +341,7 @@ export default function Header({ onMenu, mobileOpen }) {
             aria-expanded={open}
           >
             <span ref={bellIconRef} className="inline-grid place-items-center [transform-origin:50%_15%]"><FaBell /></span>
-            {badge > 0 && <span className="absolute right-[2px] top-[1px] min-w-[17px] h-[17px] grid place-items-center p-[0_4px] border-[2px] border-bg rounded-[999px] text-[#fff] [background:var(--danger)] [box-shadow:0_4px_10px_color-mix(in_srgb,_var(--danger)_30%,_transparent)] text-[8px] font-[850]">{badge > 99 ? '99+' : badge}</span>}
+            {badge > 0 && <span className="absolute right-[2px] top-[1px] min-w-[17px] h-[17px] grid place-items-center p-[0_4px] border-[2px] border-bg rounded-[999px] text-[#fff] [background:#3b82f6] [box-shadow:0_4px_10px_rgba(59,_130,_246,_.3)] text-[8px] font-[850]">{badge > 99 ? '99+' : badge}</span>}
           </button>
 
           {open && (
