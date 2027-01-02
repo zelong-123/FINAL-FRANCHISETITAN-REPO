@@ -13,7 +13,7 @@ import useConfirm from '../ConfirmAction';
 const MAX_FILES = 3;
 const input = 'min-h-[38px] px-3 rounded-[6px] border border-input-line bg-input-bg text-text text-[13.5px] w-full';
 const label = 'flex flex-col gap-[6px] text-[12px] text-muted';
-const TONE = { none: 'text-muted', uploaded: 'text-[#fbbf24] light:text-[#b45309]', submitted: 'text-[#8b8cff]', returned: 'text-[#f87171] light:text-[#c9374a]', confirmed: 'text-[#4ade80]' };
+const TONE = { none: 'text-muted', uploaded: 'text-[#fbbf24]', submitted: 'text-[#8b8cff]', returned: 'text-[#f87171]', confirmed: 'text-[#4ade80]' };
 const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila' }).format(new Date());
 
 async function openProof(applicantId, file) {
@@ -65,7 +65,7 @@ export default function PaymentClearance({ data, role, readOnly = false, onDone,
         <span className="flex flex-wrap gap-2">{pay.files.map((f) => (
           <button key={f.id} type="button" onClick={() => open(f)} className="inline-flex items-center gap-2 min-h-[38px] px-3 rounded-[6px] border border-line bg-surface-subtle text-[13px] font-medium text-text cursor-pointer hover:border-line-strong max-w-full">
             <FaFileLines aria-hidden="true" className="flex-none text-[#8b8cff]" /><span className="truncate">{f.original_name}</span>
-            {canDecide && <span className={`flex-none text-[11.5px] ${f.opened_by_me ? 'text-[#4ade80]' : 'text-[#fbbf24] light:text-[#b45309]'}`}>{f.opened_by_me ? 'Opened' : 'Not opened yet'}</span>}
+            {canDecide && <span className={`flex-none text-[11.5px] ${f.opened_by_me ? 'text-[#4ade80]' : 'text-[#fbbf24]'}`}>{f.opened_by_me ? 'Opened' : 'Not opened yet'}</span>}
           </button>
         ))}</span>
       )}
@@ -122,7 +122,7 @@ function ClearanceForm({ data, pay, onOpen, onDone }) {
   const drop = (onClick, name) => <button type="button" aria-label={`Remove ${name}`} onClick={onClick} className="flex-none w-7 h-7 grid place-items-center rounded-[5px] border-0 bg-transparent text-muted cursor-pointer hover:text-text hover:bg-hover"><FaXmark aria-hidden="true" /></button>;
   return (
     <div className="flex flex-col gap-3">
-      {pay.state === 'uploaded' && <span className="text-[13px] text-[#fbbf24] light:text-[#b45309]">The applicant sent these. Open the proof, check the details, then submit.</span>}
+      {pay.state === 'uploaded' && <span className="text-[13px] text-[#fbbf24]">The applicant sent these. Open the proof, check the details, then submit.</span>}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <label className={label}>Date fully paid<input type="date" max={today()} value={form.paid_on} onChange={set('paid_on')} className={input} />{err('paid_on')}</label>
         <label className={label}>OR/AR number of the final payment<input value={form.or_number} onChange={set('or_number')} maxLength={60} placeholder="As printed on the receipt" className={input} />{err('or_number')}</label>

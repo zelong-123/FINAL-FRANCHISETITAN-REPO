@@ -38,8 +38,8 @@ export function FollowUpBySalesTable() {
           {rows.map((row) => (
             <tr key={row.sales_user_id ?? 'unassigned'}>
               <td>{row.full_name}</td>
-              {cell(row.overdue, 'text-[#fb923c] light:text-[#c2410c]')}
-              {cell(row.stalled, 'text-[#f87171] light:text-[#b91c1c]')}
+              {cell(row.overdue, 'text-[#fb923c]')}
+              {cell(row.stalled, 'text-[#f87171]')}
               {cell(row.on_hold, 'text-text-secondary')}
             </tr>
           ))}

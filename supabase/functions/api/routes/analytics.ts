@@ -10,6 +10,7 @@ import { PERMISSIONS } from '../config/roles.ts';
 import { STAGE_ORDER } from '../services/pipeline.ts';
 import { progress } from '../services/applicantModel.ts';
 import { followUpSettings } from '../services/followUp.ts';
+import { stockStatus } from '../services/inventory.ts';
 import { BEFORE_DELIVERY, sqlList, STATUSES as SUPPLY_STATUSES } from '../services/supplyStatus.ts';
 
 const WAREHOUSE_ITEMS = `from inventories i join franchise_locations l on l.id = i.location_id and l.type = 'warehouse' and l.is_active = true join products p on p.id = i.product_id and p.is_active = true and p.archived_at is null where true`;
@@ -164,6 +165,18 @@ analyticsRoutes.get('/analytics/overview', role('admin', 'marketing', 'sales', '
     ...(roleName(c) === 'marketing' ? {} : { applicant_funnel: { ...funnel, inquiry: inquiries.length } }),
     supply_statuses: Object.fromEntries(SUPPLY_STATUSES.map((s) => [s, requests.filter((r) => r.status === s).length])),
   });
+});
+
+/** Inventory health: the items of the warehouse (the ones its page lists) with their status and last movement. */
+analyticsRoutes.get('/analytics/warehouse-health', role('admin', 'logistics'), async (c) => {
+  const rows = await c.get('deps').db.query(
+    `select i.id, i.current_stock, i.reorder_level, i.critical_level, p.name, p.sku, p.unit, p.brand_id, (select b.name from brands b where b.id = p.brand_id) as brand,
+       (select max(t.transaction_date) from inventory_transactions t where t.inventory_id = i.id) as last_moved_at
+     ${WAREHOUSE_ITEMS} order by p.name, i.id`);
+  return ok(c, rows.map((i) => ({
+    id: i.id, name: i.name, sku: i.sku, unit: i.unit, brand: i.brand ?? 'No brand', brand_id: i.brand_id, stock: Number(i.current_stock), low: Number(i.reorder_level),
+    status: stockStatus(i), last_moved_at: i.last_moved_at,
+  })));
 });
 
 const staffAnalytics = role('admin', 'sales', 'logistics');

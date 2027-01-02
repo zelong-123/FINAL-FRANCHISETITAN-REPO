@@ -1133,7 +1133,7 @@ export default function Activities() {
           all live inside one bordered box (same structure as Applicant pipeline). */}
       {/* Master schedule: its two buttons sit on the calendar's own filter row (below), not in a box. */}
       {view !== 'master' && (
-      <div className="unified-toolbar-container flex items-center flex-nowrap gap-[10px] w-full [box-sizing:border-box] m-0 p-[10px_14px] border border-[#252b3b] rounded-[14px] [background:#101421] light:border-line light:[background:var(--panel)] max-[721px]:later:flex-wrap max-[721px]:later:gap-2 max-[721px]:later:p-[8px_10px] max-[721px]:later:rounded-[12px] [.activities-page_&]:m-0">
+      <div className="unified-toolbar-container flex items-center flex-nowrap gap-[10px] w-full [box-sizing:border-box] m-0 p-[10px_14px] border border-[#252b3b] rounded-[14px] [background:#101421] max-[721px]:later:flex-wrap max-[721px]:later:gap-2 max-[721px]:later:p-[8px_10px] max-[721px]:later:rounded-[12px] [.activities-page_&]:m-0">
         {/* Table / Master Schedule are the page tabs above now (SectionTabs). */}
 
         {view === 'table' && (

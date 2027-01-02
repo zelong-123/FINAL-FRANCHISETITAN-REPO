@@ -22,7 +22,6 @@ import { can, panelsFor } from '../lib/roleAccess';
 import {
   CountUp,
   FulfillmentTrend,
-  InventoryDonut,
   ProductionTrendCombo,
   StageBarChart,
   StageChevronChart,
@@ -32,6 +31,7 @@ import {
 import { RANGE_PRESETS, presetRange } from '../lib/dateRanges';
 import ChartDates from '../components/dashboard/ChartDates';
 import SkeletonView from '../components/SkeletonView';
+import InventoryHealth from '../components/dashboard/InventoryHealth';
 import { ApplicantProgress, FollowUpBySales, FollowUpMine, InquiriesOverTime, LeadBreakdown, RecentApplicants, StagesNow } from '../components/dashboard/InquiryCharts';
 
 /* ------------------------------------------------------------------ */
@@ -49,7 +49,7 @@ function Metric({ label, value, suffix = '', Icon = FaChartPie, tone = '', capti
 
 function PanelShell({ title, subtitle, actions, children, chart = false, large = false }) {
   return (
-    <section data-large={large || undefined} className={`data-panel overflow-hidden mb-[18px] ${chart ? 'rounded-[10px] [background:#080b13] light:[background:color-mix(in_srgb,_var(--panel)_96%,_transparent)]' : large ? 'rounded-[10px] [background:#080b13] light:[background:color-mix(in_srgb,_var(--panel)_96%,_transparent)]' : 'rounded-[19px] [background:color-mix(in_srgb,_var(--panel)_96%,_transparent)]'} [&[data-large]_h2]:uppercase [&[data-large]_h2]:text-[16px] [&[data-large]_h2]:font-[800] [&[data-large]_th]:text-[13px] [&[data-large]_th]:font-[800] [&[data-large]_th]:py-[12px] [&[data-large]_td]:text-[14px] [&[data-large]_td]:font-[600] [&[data-large]_td]:py-[14px] [&[data-large]_td]:text-text [&[data-large]_span]:text-[12px] [&[data-large]_small]:text-[11px] border border-line [box-shadow:var(--shadow-sm)] [transition:border-color_.2s_ease,_box-shadow_.2s_ease] hover:border-line-strong hover:[box-shadow:var(--shadow-md)] [.branch-detail-grid_&]:m-0 [.branch-portal-financial>&]:p-[18px] [.branch-portal-financial>section&]:p-[18px] [.branch-portal-financial_&>h2]:m-[0_0_8px] [.branch-portal-financial_&>h2]:text-text [.branch-portal-financial_&>h2]:text-[14px] [.branch-portal-financial_&>h2]:tracking-[-.02em] [.branch-portal-financial_&>p]:m-[0_0_14px] [.branch-portal-financial_&>p]:text-muted [.branch-portal-financial_&>p]:text-[10px] [.branch-portal-financial_&>p]:leading-[1.65]`}>
+    <section data-large={large || undefined} className={`data-panel overflow-hidden mb-[18px] ${chart ? 'rounded-[10px] [background:#080b13]' : large ? 'rounded-[10px] [background:#080b13]' : 'rounded-[19px] [background:color-mix(in_srgb,_var(--panel)_96%,_transparent)]'} [&[data-large]_h2]:uppercase [&[data-large]_h2]:text-[16px] [&[data-large]_h2]:font-[800] [&[data-large]_th]:text-[13px] [&[data-large]_th]:font-[800] [&[data-large]_th]:py-[12px] [&[data-large]_td]:text-[14px] [&[data-large]_td]:font-[600] [&[data-large]_td]:py-[14px] [&[data-large]_td]:text-text [&[data-large]_span]:text-[12px] [&[data-large]_small]:text-[11px] border border-line [box-shadow:var(--shadow-sm)] [transition:border-color_.2s_ease,_box-shadow_.2s_ease] hover:border-line-strong hover:[box-shadow:var(--shadow-md)] [.branch-detail-grid_&]:m-0 [.branch-portal-financial>&]:p-[18px] [.branch-portal-financial>section&]:p-[18px] [.branch-portal-financial_&>h2]:m-[0_0_8px] [.branch-portal-financial_&>h2]:text-text [.branch-portal-financial_&>h2]:text-[14px] [.branch-portal-financial_&>h2]:tracking-[-.02em] [.branch-portal-financial_&>p]:m-[0_0_14px] [.branch-portal-financial_&>p]:text-muted [.branch-portal-financial_&>p]:text-[10px] [.branch-portal-financial_&>p]:leading-[1.65]`}>
       <div className={`panel-title min-h-[58px] flex items-center justify-between gap-3 p-[14px_18px] border-b border-b-line [&_h2]:m-0 [&_h2]:text-text [&_h2]:tracking-[-.01em] [&_span]:text-muted later:[&_span]:text-[12px] [&_small]:text-muted [&_small]:text-[8px] ${chart ? '[&_h2]:text-[15px] [&_h2]:font-[700] [&_h2]:uppercase' : '[&_h2]:text-[11px] [&_h2]:font-[780]'}`}>
         <div className="panel-heading-copy flex flex-col later:gap-1 [&_span]:text-muted later:[&_span]:text-[12px]">
           <h2>{title}</h2>
@@ -74,7 +74,7 @@ const SAMPLE = {
     recent: repeat(6, (i) => ({ id: i, name: 'Applicant name', code: 'APL-2026-00000', brand: 'Brand', applied: '2026-01-01', stage_label: 'Orientation & Tasting', waiting_on: 'Sales' })),
     follow_up: { thresholds: { overdue_days: 7, stalled_days: 14 }, total: 3, by_sales: repeat(2, (i) => ({ sales_user_id: i, full_name: 'Sales user name', applicants: 10, overdue: 10, stalled: 10 })), list: repeat(3, (i) => ({ id: i, name: 'Applicant name', flag: 'Overdue', idle_days: 10, stage_label: 'Orientation & Tasting' })) },
   },
-  inventory: { normal: 100, low: 10, critical: 10 },
+  inventory: repeat(20, (i) => ({ id: i, name: 'Sample item', brand: 'Brand', stock: 10, low: 5, unit: 'kg', status: i < 15 ? 'normal' : i < 18 ? 'low' : 'critical', last_moved_at: null })),
   branches: repeat(8, (i) => ({ location_id: i, name: 'Brand Branch City Name', quantity: 80 - i * 8, sales: 80 - i * 8 })),
   transactions: repeat(7, (i) => ({ id: i, transaction_date: '2026-01-01T09:00:00+08:00', type: 'replenishment', quantity: -10, balance_after: 1000, inventory: { product: { name: 'Fresh Milk' }, location: { name: 'Franchise Titan Central Warehouse' } }, recorded_by: { full_name: 'Sample name' } })),
   meta: { current_page: 1, last_page: 9, per_page: 7, total: 63 },
@@ -102,111 +102,34 @@ function PanelBody({ loading, error, empty, children }) {
 /* Global / chart date filter                                          */
 /* ------------------------------------------------------------------ */
 
-function DateRangeFilter({ value, onChange, compact = false, variant = 'chips', plain = false }) {
-  // Dropdown variant only: an invalid custom range (start after end) is held here
-  // and reported inline, so the last valid range keeps driving the data.
+const TOOL_FIELD = 'min-h-[34px] px-[10px] border border-input-line rounded-[8px] bg-input-bg text-text text-[13px] font-medium outline-none cursor-pointer transition-colors focus:border-accent';
+
+/** The dates of the page. A start after the end is kept here and reported, so the last valid dates keep driving the data. */
+function DateRangeFilter({ value, onChange }) {
   const [pending, setPending] = useState(null);
-  const customFrom = pending?.from ?? value.from;
-  const customTo = pending?.to ?? value.to;
-  const rangeInvalid = variant === 'dropdown' && Boolean(pending) && customFrom > customTo;
-
-  const applyPreset = (key) => {
+  const from = pending?.from ?? value.from;
+  const to = pending?.to ?? value.to;
+  const pick = (key) => { setPending(null); onChange(presetRange(key) || { ...value, preset: 'custom' }); };
+  const custom = (next) => {
+    if (next.from > next.to) { setPending(next); return; }
     setPending(null);
-    const next = presetRange(key);
-    onChange(next || { ...value, preset: 'custom' });
+    onChange({ ...value, preset: 'custom', ...next });
   };
-
-  const changeCustom = (from, to) => {
-    if (variant !== 'dropdown') {
-      onChange({ ...value, preset: 'custom', from, to });
-      return;
-    }
-    if (from > to) {
-      setPending({ from, to });
-      return;
-    }
-    setPending(null);
-    onChange({ ...value, preset: 'custom', from, to });
-  };
-
-  if (variant === 'dropdown') {
-    return (
-      <div className={`date-filter-bar [.dashboard-page_&]:flex [.dashboard-page_&]:items-center [.dashboard-page_&]:flex-wrap [.dashboard-page_&]:gap-[10px] [.dashboard-page_&]:mb-[18px] [.dashboard-page_&]:p-[10px_14px] [.dashboard-page_&]:border [.dashboard-page_&]:border-line [.dashboard-page_&]:rounded-[14px] [.dashboard-page_&]:[background:color-mix(in_srgb,_var(--panel)_94%,_transparent)] [.dashboard-page_&]:[box-shadow:var(--shadow-sm)] [.dashboard-page_&.is-compact]:mb-0 [.dashboard-page_&.is-compact]:p-0 [.dashboard-page_&.is-compact]:border-0 [.dashboard-page_&.is-compact]:[background:transparent] [.dashboard-page_&.is-compact]:[box-shadow:none] max-[681px]:later:[.dashboard-page_&]:items-start max-[681px]:[.dashboard-page_&]:flex-col ${compact ? ' is-compact' : ''}${plain ? ' is-plain' : ''}`}>
-        <span className="[.dashboard-page_&]:text-accent-text [.dashboard-page_&]:text-[8px] [.dashboard-page_&]:font-[850] [.dashboard-page_&]:tracking-[0.13em] [.dashboard-page_&]:uppercase [.dashboard-page_&]:whitespace-nowrap">Date filter</span>
-        <select
-          className="[.dashboard-page_&]:min-h-[30px] [.dashboard-page_&]:p-[0_28px_0_12px] [.dashboard-page_&]:border [.dashboard-page_&]:border-input-line [.dashboard-page_&]:rounded-[999px] [.dashboard-page_&]:[background:var(--input-bg)] [.dashboard-page_&]:text-accent-text [.dashboard-page_&]:text-[9px] [.dashboard-page_&]:font-[700] [.dashboard-page_&]:tracking-[0.08em] [.dashboard-page_&]:uppercase [.dashboard-page_&]:cursor-pointer"
-          aria-label="Date range"
-          value={value.preset}
-          onChange={(event) => applyPreset(event.target.value)}
-        >
-          {RANGE_PRESETS.map((preset) => (
-            <option key={preset.key} value={preset.key}>{preset.label}</option>
-          ))}
+  return (
+    <div className="flex flex-wrap items-center gap-[8px]">
+      <label className="flex items-center gap-[8px] text-[12.5px] text-muted">{value.preset !== 'custom' && 'Dates'}
+        <select aria-label="Date range" className={TOOL_FIELD} value={value.preset} onChange={(event) => pick(event.target.value)}>
+          {RANGE_PRESETS.map((preset) => <option key={preset.key} value={preset.key}>{preset.label}</option>)}
           <option value="custom">Custom</option>
         </select>
-        {value.preset === 'custom' && (
-          <>
-            <div className="[.dashboard-page_&]:flex [.dashboard-page_&]:items-center [.dashboard-page_&]:gap-[7px] [.dashboard-page_&_input]:min-h-[30px] [.dashboard-page_&_input]:p-[4px_9px] [.dashboard-page_&_input]:border later-2:[.dashboard-page_&_input]:border-input-line [.dashboard-page_&_input]:rounded-[9px] [.dashboard-page_&_input]:text-text later:[.dashboard-page_&_input]:[background:var(--input-bg)] [.dashboard-page_&_input]:text-[9px] [.dashboard-page_&_span]:text-muted later-3:[.dashboard-page_&_span]:text-[10px]">
-              <input
-                type="date"
-                value={customFrom}
-                max={customTo}
-                onChange={(event) => changeCustom(event.target.value, customTo)}
-              />
-              <span>→</span>
-              <input
-                type="date"
-                value={customTo}
-                min={customFrom}
-                onChange={(event) => changeCustom(customFrom, event.target.value)}
-              />
-            </div>
-            {rangeInvalid && <span className="[.dashboard-page_&]:text-danger-text [.dashboard-page_&]:text-[8.5px] [.dashboard-page_&]:font-[700]" role="alert">Start date must be before end date</span>}
-          </>
-        )}
-      </div>
-    );
-  }
-
-  return (
-    <div className={`date-filter-bar [.dashboard-page_&]:flex [.dashboard-page_&]:items-center [.dashboard-page_&]:flex-wrap [.dashboard-page_&]:gap-[10px] [.dashboard-page_&]:mb-[18px] [.dashboard-page_&]:p-[10px_14px] [.dashboard-page_&]:border [.dashboard-page_&]:border-line [.dashboard-page_&]:rounded-[14px] [.dashboard-page_&]:[background:color-mix(in_srgb,_var(--panel)_94%,_transparent)] [.dashboard-page_&]:[box-shadow:var(--shadow-sm)] [.dashboard-page_&.is-compact]:mb-0 [.dashboard-page_&.is-compact]:p-0 [.dashboard-page_&.is-compact]:border-0 [.dashboard-page_&.is-compact]:[background:transparent] [.dashboard-page_&.is-compact]:[box-shadow:none] max-[681px]:later:[.dashboard-page_&]:items-start max-[681px]:[.dashboard-page_&]:flex-col ${compact ? ' is-compact' : ''}`}>
-      <span className="[.dashboard-page_&]:text-accent-text [.dashboard-page_&]:text-[8px] [.dashboard-page_&]:font-[850] [.dashboard-page_&]:tracking-[0.13em] [.dashboard-page_&]:uppercase [.dashboard-page_&]:whitespace-nowrap">Date filter</span>
-      <div className="[.dashboard-page_&]:flex [.dashboard-page_&]:flex-wrap [.dashboard-page_&]:gap-[6px]">
-        {RANGE_PRESETS.map((preset) => (
-          <button
-            type="button"
-            key={preset.key}
-            className={`[.dashboard-page_&]:min-h-[28px] [.dashboard-page_&]:p-[0_11px] [.dashboard-page_&]:border [.dashboard-page_&]:border-line [.dashboard-page_&]:rounded-[999px] [.dashboard-page_&]:text-muted [.dashboard-page_&]:[background:var(--surface-subtle)] [.dashboard-page_&]:text-[9px] [.dashboard-page_&]:font-[720] [.dashboard-page_&]:[transition:color_0.16s_ease,_border-color_0.16s_ease,_background_0.16s_ease,_box-shadow_0.16s_ease] [.dashboard-page_&:hover]:text-text [.dashboard-page_&:hover]:border-line-strong [.dashboard-page_&:hover]:[background:var(--hover)] later:[.dashboard-page_&.active]:text-[#fff] later:[.dashboard-page_&.active]:border-transparent later:[.dashboard-page_&.active]:[background:linear-gradient(135deg,_var(--accent),_var(--accent-2))] [.dashboard-page_&.active]:[box-shadow:0_8px_18px_color-mix(in_srgb,_var(--accent)_26%,_transparent)] ${value.preset === preset.key ? ' active [&.branch-selector-card]:border-[color:color-mix(in_srgb,_var(--accent)_46%,_var(--border))] [&.branch-selector-card]:[background:linear-gradient(145deg,_color-mix(in_srgb,_var(--accent)_7%,_var(--panel)),_var(--panel))] [&.branch-selector-card]:[box-shadow:0_0_0_3px_color-mix(in_srgb,_var(--accent)_8%,_transparent),_var(--shadow-md)] [&.duration-preset]:text-accent-text [&.duration-preset]:border-[color:color-mix(in_srgb,_var(--accent)_42%,_transparent)] [&.duration-preset]:[background:var(--active)] [&.inventory-chip]:text-[#fff] [&.inventory-chip]:border-transparent [&.inventory-chip]:[background:linear-gradient(135deg,_var(--accent),_var(--accent-2))] [&.inventory-chip]:[box-shadow:0_8px_18px_color-mix(in_srgb,_var(--accent)_26%,_transparent)] [.ap-tabs_&.ap-tab]:[background:rgba(123,_136,_255,_.18)] [.ap-tabs_&.ap-tab]:text-[#aeb6ff] [.ap-tabs_&.ap-tab]:border-transparent [.ap-tabs_&.ap-tab]:[box-shadow:none]' : ''}`}
-            onClick={() => applyPreset(preset.key)}
-          >
-            {preset.label}
-          </button>
-        ))}  <button
-        type="button"
-        className={`[.dashboard-page_&]:min-h-[28px] [.dashboard-page_&]:p-[0_11px] [.dashboard-page_&]:border [.dashboard-page_&]:border-line [.dashboard-page_&]:rounded-[999px] [.dashboard-page_&]:text-muted [.dashboard-page_&]:[background:var(--surface-subtle)] [.dashboard-page_&]:text-[9px] [.dashboard-page_&]:font-[720] [.dashboard-page_&]:[transition:color_0.16s_ease,_border-color_0.16s_ease,_background_0.16s_ease,_box-shadow_0.16s_ease] [.dashboard-page_&:hover]:text-text [.dashboard-page_&:hover]:border-line-strong [.dashboard-page_&:hover]:[background:var(--hover)] later:[.dashboard-page_&.active]:text-[#fff] later:[.dashboard-page_&.active]:border-transparent later:[.dashboard-page_&.active]:[background:linear-gradient(135deg,_var(--accent),_var(--accent-2))] [.dashboard-page_&.active]:[box-shadow:0_8px_18px_color-mix(in_srgb,_var(--accent)_26%,_transparent)] ${value.preset === 'custom' ? ' active [&.branch-selector-card]:border-[color:color-mix(in_srgb,_var(--accent)_46%,_var(--border))] [&.branch-selector-card]:[background:linear-gradient(145deg,_color-mix(in_srgb,_var(--accent)_7%,_var(--panel)),_var(--panel))] [&.branch-selector-card]:[box-shadow:0_0_0_3px_color-mix(in_srgb,_var(--accent)_8%,_transparent),_var(--shadow-md)] [&.duration-preset]:text-accent-text [&.duration-preset]:border-[color:color-mix(in_srgb,_var(--accent)_42%,_transparent)] [&.duration-preset]:[background:var(--active)] [&.inventory-chip]:text-[#fff] [&.inventory-chip]:border-transparent [&.inventory-chip]:[background:linear-gradient(135deg,_var(--accent),_var(--accent-2))] [&.inventory-chip]:[box-shadow:0_8px_18px_color-mix(in_srgb,_var(--accent)_26%,_transparent)] [.ap-tabs_&.ap-tab]:[background:rgba(123,_136,_255,_.18)] [.ap-tabs_&.ap-tab]:text-[#aeb6ff] [.ap-tabs_&.ap-tab]:border-transparent [.ap-tabs_&.ap-tab]:[box-shadow:none]' : ''}`}
-        onClick={() => applyPreset('custom')}
-      >
-        Custom
-      </button>
-      </div>
+      </label>
       {value.preset === 'custom' && (
-        <div className="[.dashboard-page_&]:flex [.dashboard-page_&]:items-center [.dashboard-page_&]:gap-[7px] [.dashboard-page_&_input]:min-h-[30px] [.dashboard-page_&_input]:p-[4px_9px] [.dashboard-page_&_input]:border later-2:[.dashboard-page_&_input]:border-input-line [.dashboard-page_&_input]:rounded-[9px] [.dashboard-page_&_input]:text-text later:[.dashboard-page_&_input]:[background:var(--input-bg)] [.dashboard-page_&_input]:text-[9px] [.dashboard-page_&_span]:text-muted later-3:[.dashboard-page_&_span]:text-[10px]">
-          <input
-            type="date"
-            value={value.from}
-            max={value.to}
-            onChange={(event) => onChange({ ...value, preset: 'custom', from: event.target.value })}
-          />
-          <span>→</span>
-          <input
-            type="date"
-            value={value.to}
-            min={value.from}
-            onChange={(event) => onChange({ ...value, preset: 'custom', to: event.target.value })}
-          />
-        </div>
+        <span className="flex items-center gap-[6px] text-[12.5px] text-muted">
+          <input type="date" aria-label="From" className={TOOL_FIELD} value={from} max={to} onChange={(event) => custom({ from: event.target.value, to })} />to
+          <input type="date" aria-label="To" className={TOOL_FIELD} value={to} min={from} onChange={(event) => custom({ from, to: event.target.value })} />
+        </span>
       )}
-      <span className="[.dashboard-page_&]:ml-auto [.dashboard-page_&]:text-muted [.dashboard-page_&]:text-[8.5px] [.dashboard-page_&]:whitespace-nowrap [.dashboard-page_.date-filter-bar.is-compact_&]:ml-[6px] max-[681px]:later:[.dashboard-page_&]:ml-0">{formatDate(value.from)} — {formatDate(value.to)}</span>
+      {pending && <span role="alert" className="text-[12.5px] text-danger-text">The start must be before the end.</span>}
     </div>
   );
 }
@@ -219,27 +142,12 @@ function DateRangeFilter({ value, onChange, compact = false, variant = 'chips', 
  */
 function ArchiveToggle({ value, onChange }) {
   return (
-    <div className={`[.dashboard-page_.dashboard-control-row_&]:flex-[0_1_auto] [.dashboard-page_.dashboard-control-row_&]:min-h-[46px] [.dashboard-page_.dashboard-control-row_&]:[box-sizing:border-box] [.dashboard-page_.dashboard-control-row_&]:mb-0 [.dashboard-page_.dashboard-control-row_&]:pt-0 [.dashboard-page_.dashboard-control-row_&]:pb-0 [.dashboard-page_.dashboard-control-row_&]:items-center [.dashboard-page_&]:flex [.dashboard-page_&]:items-center [.dashboard-page_&]:gap-[10px] [.dashboard-page_&]:p-[10px_14px] [.dashboard-page_&]:border [.dashboard-page_&]:border-line [.dashboard-page_&]:rounded-[14px] [.dashboard-page_&]:[background:color-mix(in_srgb,_var(--panel)_94%,_transparent)] [.dashboard-page_&]:[box-shadow:var(--shadow-sm)] [.dashboard-page_&.is-all]:border-[color:color-mix(in_srgb,_var(--accent)_34%,_var(--border))] ${value ? ' is-all' : ''}`} role="group" aria-label="Archived records">
-      <span className="[.dashboard-page_&]:text-accent-text [.dashboard-page_&]:text-[8px] [.dashboard-page_&]:font-[850] [.dashboard-page_&]:tracking-[0.13em] [.dashboard-page_&]:uppercase [.dashboard-page_&]:whitespace-nowrap">Records</span>
-      <div className="[.dashboard-page_&]:inline-flex [.dashboard-page_&]:gap-1 [.dashboard-page_&]:p-[3px] [.dashboard-page_&]:border [.dashboard-page_&]:border-line [.dashboard-page_&]:rounded-[999px] [.dashboard-page_&]:[background:color-mix(in_srgb,_var(--bg)_62%,_transparent)]">
-        <button
-          type="button"
-          className={`[.dashboard-page_&]:border-0 [.dashboard-page_&]:rounded-[999px] [.dashboard-page_&]:p-[5px_14px] [.dashboard-page_&]:[background:transparent] [.dashboard-page_&]:text-muted [.dashboard-page_&]:text-[9.5px] [.dashboard-page_&]:font-[750] [.dashboard-page_&]:cursor-pointer [.dashboard-page_&]:[transition:color_0.15s_ease,_background_0.15s_ease,_box-shadow_0.15s_ease] [.dashboard-page_&:hover:not(.active)]:text-[color:var(--text,_#e7ecf7)] [.dashboard-page_&.active]:[background:color-mix(in_srgb,_var(--accent)_80%,_#10121c)] [.dashboard-page_&.active]:text-[#fff] [.dashboard-page_&.active]:[box-shadow:0_0_12px_color-mix(in_srgb,_var(--accent)_42%,_transparent)] ${!value ? ' active [&.branch-selector-card]:border-[color:color-mix(in_srgb,_var(--accent)_46%,_var(--border))] [&.branch-selector-card]:[background:linear-gradient(145deg,_color-mix(in_srgb,_var(--accent)_7%,_var(--panel)),_var(--panel))] [&.branch-selector-card]:[box-shadow:0_0_0_3px_color-mix(in_srgb,_var(--accent)_8%,_transparent),_var(--shadow-md)] [&.duration-preset]:text-accent-text [&.duration-preset]:border-[color:color-mix(in_srgb,_var(--accent)_42%,_transparent)] [&.duration-preset]:[background:var(--active)] [&.inventory-chip]:text-[#fff] [&.inventory-chip]:border-transparent [&.inventory-chip]:[background:linear-gradient(135deg,_var(--accent),_var(--accent-2))] [&.inventory-chip]:[box-shadow:0_8px_18px_color-mix(in_srgb,_var(--accent)_26%,_transparent)] [.ap-tabs_&.ap-tab]:[background:rgba(123,_136,_255,_.18)] [.ap-tabs_&.ap-tab]:text-[#aeb6ff] [.ap-tabs_&.ap-tab]:border-transparent [.ap-tabs_&.ap-tab]:[box-shadow:none]' : ''}`}
-          aria-pressed={!value}
-          onClick={() => onChange(false)}
-        >
-          Active
-        </button>
-        <button
-          type="button"
-          className={`[.dashboard-page_&]:border-0 [.dashboard-page_&]:rounded-[999px] [.dashboard-page_&]:p-[5px_14px] [.dashboard-page_&]:[background:transparent] [.dashboard-page_&]:text-muted [.dashboard-page_&]:text-[9.5px] [.dashboard-page_&]:font-[750] [.dashboard-page_&]:cursor-pointer [.dashboard-page_&]:[transition:color_0.15s_ease,_background_0.15s_ease,_box-shadow_0.15s_ease] [.dashboard-page_&:hover:not(.active)]:text-[color:var(--text,_#e7ecf7)] [.dashboard-page_&.active]:[background:color-mix(in_srgb,_var(--accent)_80%,_#10121c)] [.dashboard-page_&.active]:text-[#fff] [.dashboard-page_&.active]:[box-shadow:0_0_12px_color-mix(in_srgb,_var(--accent)_42%,_transparent)] ${value ? ' active [&.branch-selector-card]:border-[color:color-mix(in_srgb,_var(--accent)_46%,_var(--border))] [&.branch-selector-card]:[background:linear-gradient(145deg,_color-mix(in_srgb,_var(--accent)_7%,_var(--panel)),_var(--panel))] [&.branch-selector-card]:[box-shadow:0_0_0_3px_color-mix(in_srgb,_var(--accent)_8%,_transparent),_var(--shadow-md)] [&.duration-preset]:text-accent-text [&.duration-preset]:border-[color:color-mix(in_srgb,_var(--accent)_42%,_transparent)] [&.duration-preset]:[background:var(--active)] [&.inventory-chip]:text-[#fff] [&.inventory-chip]:border-transparent [&.inventory-chip]:[background:linear-gradient(135deg,_var(--accent),_var(--accent-2))] [&.inventory-chip]:[box-shadow:0_8px_18px_color-mix(in_srgb,_var(--accent)_26%,_transparent)] [.ap-tabs_&.ap-tab]:[background:rgba(123,_136,_255,_.18)] [.ap-tabs_&.ap-tab]:text-[#aeb6ff] [.ap-tabs_&.ap-tab]:border-transparent [.ap-tabs_&.ap-tab]:[box-shadow:none]' : ''}`}
-          aria-pressed={value}
-          onClick={() => onChange(true)}
-        >
-          All
-        </button>
-      </div>
-      {value && <span className="[.dashboard-page_&]:p-[4px_9px] [.dashboard-page_&]:border [.dashboard-page_&]:border-dashed [.dashboard-page_&]:border-[color:color-mix(in_srgb,_var(--accent)_45%,_transparent)] [.dashboard-page_&]:rounded-[999px] [.dashboard-page_&]:[background:color-mix(in_srgb,_var(--accent)_8%,_transparent)] [.dashboard-page_&]:text-accent-text [.dashboard-page_&]:text-[8.5px] [.dashboard-page_&]:font-[750] [.dashboard-page_&]:whitespace-nowrap">Including archived</span>}
+    <div role="group" aria-label="Records" title={value ? 'Archived inquiries and applicants are counted too' : 'Archived inquiries and applicants are left out'} className="flex items-center gap-[8px] text-[12.5px] text-muted">Records
+      <span className="inline-flex border border-input-line rounded-[8px] overflow-hidden bg-input-bg">
+        {[[false, 'Active'], [true, 'All']].map(([key, label]) => (
+          <button key={label} type="button" aria-pressed={value === key} onClick={() => onChange(key)} className={`ui-focus min-h-[32px] px-[13px] border-0 text-[13px] font-medium cursor-pointer transition-colors ${value === key ? 'bg-surface-strong text-text' : 'bg-transparent text-muted hover:text-text'}`}>{label}</button>
+        ))}
+      </span>
     </div>
   );
 }
@@ -313,11 +221,11 @@ function KpiGrid({ role, kpi, loading, error }) {
 /* Panels                                                               */
 /* ------------------------------------------------------------------ */
 
-function InventoryHealthPanel({ status, loading, error, title, subtitle }) {
+function InventoryHealthPanel({ items, loading, error }) {
   return (
-    <PanelShell chart title={title} subtitle={subtitle}>
-      <PanelBody loading={loading} error={error}>
-        <InventoryDonut status={loading && !Object.values(status ?? {}).some(Number) ? SAMPLE.inventory : status} />
+    <PanelShell chart title="Inventory health">
+      <PanelBody loading={loading} error={error} empty={!loading && !items?.length ? <EmptyState small art="products" label="No *items* in the warehouse yet" detail="Add products in Warehouse inventory first." /> : null}>
+        <InventoryHealth items={items ?? SAMPLE.inventory} />
       </PanelBody>
     </PanelShell>
   );
@@ -535,7 +443,7 @@ function TransactionsPanel({ from, to }) {
 function FranchisingInsights({ data, loading, error }) {
   const { insights = [], alerts = [] } = data ?? (loading ? SAMPLE.insights : {});
   return (
-    <PanelShell large title="Insights" subtitle="What the network is telling you right now">
+    <PanelShell large title="Network insights" subtitle="What the network is telling you right now">
       <PanelBody loading={loading} error={error}>
         <div className="grid gap-[9px] p-[15px_18px]">
           {!insights.length ? (
@@ -592,7 +500,7 @@ function SupplyPerformancePanel({ data, isAdmin, loading, error }) {
   return (
     <PanelShell chart title="Supply performance" subtitle="On-time deliveries and requests returned to the branch">
       <PanelBody loading={loading} error={error}>
-        <div className={`grid gap-x-[40px] gap-y-[18px] p-[18px] ${isAdmin ? 'grid-cols-2 max-[760px]:grid-cols-1' : ''}`}>
+        <div className="grid gap-y-[34px] p-[26px_18px]">
           {rows.map((r) => (
             <div key={r.label} className="min-w-0 flex flex-col gap-[8px]">
               <span className="flex items-baseline justify-between gap-3"><span className="text-text text-[13.5px] font-[600]">{r.label}</span><b className={`text-[22px] font-[700] leading-none tabular-nums ${!r.of ? 'text-muted' : r.good ? 'text-success-text' : 'text-warning-text'}`}>{r.of ? `${formatNumber(r.rate, 1)}%` : '—'}</b></span>
@@ -625,7 +533,7 @@ const PIPELINE_PANELS = ['kpi', 'inquiryTrend', 'leadSources', 'applicantProgres
 const FRANCHISE_PANELS = ['salesTrend', 'topBranches', 'insights'];
 
 /** Panels shown side by side when the second follows the first. */
-const PAIRS = { inquiryTrend: ['leadSources'], stagesNow: ['followUpBySales', 'leadSources'] };
+const PAIRS = { supplyPerformance: ['inventoryHealth'], inquiryTrend: ['leadSources'], stagesNow: ['followUpBySales', 'leadSources'] };
 
 /** Renders the panels in their order. */
 function renderPanelList(panels, renderPanel) {
@@ -738,27 +646,16 @@ function DashboardBody({ role, panels }) {
     [needsPipeline, rangeQuery.from, rangeQuery.to],
   );
 
-  const needsWarehouse = panels.includes('inventoryHealth') && role === 'logistics';
-  const warehouse = useRemote(
-    async () => (needsWarehouse
-      ? (await api.get('/inventories', { per_page: 200, location_type: 'warehouse' })).data
-      : null),
-    [needsWarehouse],
-  );
-
-  const warehouseStatus = needsWarehouse
-    ? (warehouse.data || []).reduce(
-      (acc, item) => ({ ...acc, [item.stock_status]: (acc[item.stock_status] || 0) + 1 }),
-      { normal: 0, low: 0, critical: 0 },
-    )
-    : null;
+  const needsWarehouse = panels.includes('inventoryHealth');
+  const warehouse = useRemote(async () => (needsWarehouse ? (await api.get('/analytics/warehouse-health')).data : null), [needsWarehouse]);
 
   const renderPanel = (panel) => {
     switch (panel) {
       case 'dateFilter':
         return (
-          <div key="dateFilter" className="[.dashboard-page_.dashboard-control-row>&]:mb-[14px] [.dashboard-page_.dashboard-control-row>&]:flex-[0_1_auto] [.dashboard-page_.dashboard-control-row>&]:justify-end [.dashboard-page_.dashboard-control-row>&]:min-w-0 [.dashboard-page_.dashboard-control-row>&]:max-w-full [.dashboard-page_.dashboard-control-row_&_.date-filter-bar]:flex-[0_1_auto] [.dashboard-page_.dashboard-control-row_&_.date-filter-bar]:min-h-[46px] [.dashboard-page_.dashboard-control-row_&_.date-filter-bar]:[box-sizing:border-box] [.dashboard-page_.dashboard-control-row_&_.date-filter-bar]:mb-0 [.dashboard-page_.dashboard-control-row_&_.date-filter-bar]:pt-0 [.dashboard-page_.dashboard-control-row_&_.date-filter-bar]:pb-0 [.dashboard-page_.dashboard-control-row_&_.date-filter-bar]:items-center max-[681px]:later:[.dashboard-page_.dashboard-control-row>&]:mt-[10px] [.dashboard-page_&]:flex [.dashboard-page_&]:items-stretch [.dashboard-page_&]:flex-wrap [.dashboard-page_&]:gap-[10px] [.dashboard-page_&]:mb-[18px] [.dashboard-page_&_.date-filter-bar]:flex-[1_1_auto] [.dashboard-page_&_.date-filter-bar]:min-w-0 [.dashboard-page_&_.date-filter-bar]:max-w-full [.dashboard-page_&_.date-filter-bar]:mb-0">
-            <DateRangeFilter value={range} onChange={setRange} variant="dropdown" plain={role === 'logistics'} />
+          // Admin: joined to the top of the charts, like a tab. Other roles: a plain row above their cards.
+          <div key="dateFilter" role="group" aria-label="Dashboard filters" className={`flex flex-wrap items-center gap-x-[14px] gap-y-[8px] ${role === 'admin' ? 'relative z-2 -mb-px min-h-[46px] px-[14px] py-[5px] border border-b-0 border-[color:var(--border-strong,var(--border))] rounded-[12px_12px_0_0] bg-panel' : 'mb-[14px]'}`}>
+            <DateRangeFilter value={range} onChange={setRange} />
             {/* Sales has no archive: the Active/All switch is hidden and the API
                 ignores include_archived for roles outside the permission. */}
             {can(role, 'analytics.include_archived') && (
@@ -769,40 +666,19 @@ function DashboardBody({ role, panels }) {
       case 'kpi':
         return <KpiGrid key="kpi" role={role} kpi={leads.data && (!needsOverview || overview.data) ? { ...overview.data?.kpis, ...leads.data.kpis } : null} loading={leads.loading || overview.loading} error={leads.error || overview.error} />;
       case 'inquiryTrend':
-        return <LeadPanel key={panel} {...leadPanel(panel)} title="Inquiries over time">{(data) => <InquiriesOverTime rows={data.trend} unit={data.trend_unit} />}</LeadPanel>;
+        return <LeadPanel key={panel} {...leadPanel(panel)} title="Inquiry volume trend">{(data) => <InquiriesOverTime rows={data.trend} unit={data.trend_unit} />}</LeadPanel>;
       case 'leadSources':
-        return <LeadPanel key={panel} {...leadPanel(panel)} title={mine ? 'Where my applicants came from' : 'Where inquiries come from'}>{(data) => <LeadBreakdown bySource={data.by_source} byBrand={data.by_brand} mine={mine} view={leadView} onView={setLeadView} />}</LeadPanel>;
+        return <LeadPanel key={panel} {...leadPanel(panel)} title={mine ? 'Applicant source analysis' : 'Inquiry source analysis'}>{(data) => <LeadBreakdown bySource={data.by_source} byBrand={data.by_brand} mine={mine} view={leadView} onView={setLeadView} />}</LeadPanel>;
       case 'applicantProgress':
-        return <LeadPanel key={panel} {...leadPanel(panel)} title={mine ? 'Progress of my applicants' : 'From inquiry to franchisee'}>{(data) => <ApplicantProgress steps={data.progress} mine={mine} withoutInquiry={data.without_inquiry} />}</LeadPanel>;
+        return <LeadPanel key={panel} {...leadPanel(panel)} title={mine ? 'Applicant progression' : 'Inquiry-to-franchise conversion'}>{(data) => <ApplicantProgress steps={data.progress} mine={mine} withoutInquiry={data.without_inquiry} />}</LeadPanel>;
       case 'stagesNow':
-        return <LeadPanel key={panel} {...leadPanel(panel)} now title={mine ? 'My applicants by stage' : 'Applicants by stage'}>{(data, dated) => <StagesNow stages={data.stages_now} dated={dated} />}</LeadPanel>;
+        return <LeadPanel key={panel} {...leadPanel(panel)} now title={mine ? 'My pipeline by stage' : 'Applicant pipeline by stage'}>{(data, dated) => <StagesNow stages={data.stages_now} dated={dated} />}</LeadPanel>;
       case 'followUpBySales':
-        return <LeadPanel key={panel} {...leadPanel(panel)} now title="Follow-up by Sales">{(data, dated) => <FollowUpBySales data={data.follow_up} dated={dated} />}</LeadPanel>;
+        return <LeadPanel key={panel} {...leadPanel(panel)} now title="Sales follow-up status">{(data, dated) => <FollowUpBySales data={data.follow_up} dated={dated} />}</LeadPanel>;
       case 'followUpMine':
-        return <LeadPanel key={panel} {...leadPanel(panel)} now title="Need a follow-up">{(data, dated) => <FollowUpMine data={data.follow_up} dated={dated} />}</LeadPanel>;
+        return <LeadPanel key={panel} {...leadPanel(panel)} now title="Follow-up queue">{(data, dated) => <FollowUpMine data={data.follow_up} dated={dated} />}</LeadPanel>;
       case 'inventoryHealth':
-        if (role === 'logistics') {
-          return (
-            <InventoryHealthPanel
-              key="inventory"
-              title="Warehouse inventory health"
-              subtitle="Threshold distribution for central stock"
-              status={warehouseStatus}
-              loading={warehouse.loading}
-              error={warehouse.error}
-            />
-          );
-        }
-        return (
-          <InventoryHealthPanel
-            key="inventory"
-            title="Inventory health"
-            subtitle="Current threshold distribution — center shows total SKUs"
-            status={overview.data?.inventory_status}
-            loading={overview.loading}
-            error={overview.error}
-          />
-        );
+        return <InventoryHealthPanel key="inventory" items={warehouse.data} loading={warehouse.loading} error={warehouse.error} />;
       case 'salesTrend':
         return (
           <ProductionTrendPanel
@@ -868,7 +744,7 @@ function DashboardBody({ role, panels }) {
       {role === 'admin' ? (
         <>
           {renderPanelList(panels.filter((panel) => !Object.values(ADMIN_PANEL_GROUPS).flat().includes(panel) && panel !== 'dateFilter'), renderPanel)}
-          <div className="dashboard-control-row [.dashboard-page_&]:flex [.dashboard-page_&]:items-end [.dashboard-page_&]:justify-between [.dashboard-page_&]:flex-wrap [.dashboard-page_&]:gap-3 [.dashboard-page_&]:mt-[14px] [.dashboard-page_&]:mb-0">
+          <div className="dashboard-control-row [.dashboard-page_&]:flex [.dashboard-page_&]:[align-items:end] [.dashboard-page_&]:justify-between [.dashboard-page_&]:flex-wrap-reverse [.dashboard-page_&]:gap-3 [.dashboard-page_&]:mt-[14px] [.dashboard-page_&]:mb-0">
           <div className="dashboard-tabs [.dashboard-page_&]:relative [.dashboard-page_&]:z-2 [.dashboard-page_&]:flex [.dashboard-page_&]:items-end [.dashboard-page_&]:flex-nowrap [.dashboard-page_&]:gap-3 [.dashboard-page_&]:p-0 [.dashboard-page_&]:min-w-0 [.dashboard-page_&]:max-w-full [.dashboard-page_&]:[clip-path:inset(-24px_-24px_-2px_0)] max-[681px]:later:[.dashboard-page_&]:gap-[10px]" role="tablist" aria-label="Executive sections">
             {ADMIN_TABS.map((tab) => (
               <button
@@ -890,7 +766,7 @@ function DashboardBody({ role, panels }) {
           </div>
           {panels.includes('dateFilter') && renderPanel('dateFilter')}
           </div>
-          <div className="dashboard-tabpanel [.dashboard-page_&]:relative [.dashboard-page_&]:z-1 [.dashboard-page_&]:-mt-[1px] [.dashboard-page_&]:p-[18px] [.dashboard-page_&]:border [.dashboard-page_&]:border-[color:var(--border-strong,_var(--border))] [.dashboard-page_&]:rounded-[0_14px_14px_14px] [.dashboard-page_&]:[background:var(--panel)] [.dashboard-page_&]:min-w-0" role="tabpanel" id="dash-tabpanel" aria-labelledby={`dash-tab-${activeTab}`}>
+          <div className="dashboard-tabpanel [.dashboard-page_&]:relative [.dashboard-page_&]:z-1 [.dashboard-page_&]:-mt-[1px] [.dashboard-page_&]:p-[18px] [.dashboard-page_&]:border [.dashboard-page_&]:border-[color:var(--border-strong,_var(--border))] [.dashboard-page_&]:rounded-[0_0_14px_14px] [.dashboard-page_&]:[background:var(--panel)] [.dashboard-page_&]:min-w-0" role="tabpanel" id="dash-tabpanel" aria-labelledby={`dash-tab-${activeTab}`}>
             <div key={activeTab} className={`dashboard-tab-content ${slideClass}`}>
               {renderPanelList(ADMIN_PANEL_GROUPS[activeTab].filter((panel) => panels.includes(panel)), renderPanel)}
             </div>

@@ -34,7 +34,7 @@ const PANEL_HEAD = 'flex flex-wrap items-start justify-between gap-3 m-[0_16px] 
 // Form look for the New request card: taller fields, light labels, one card per request line.
 const FIELD = 'min-h-[44px] w-full p-[9px_12px] border border-input-line rounded-[8px] [outline:none] text-text [background:var(--input-bg)] text-[13.5px] [transition:border-color_.16s_ease] focus:border-[color:var(--branch-accent,_var(--accent))]';
 const FORM_LABEL = 'block mb-[6px] text-text-secondary text-[12px] font-[600]';
-const LINE_CARD = 'p-[16px] border border-line rounded-[8px] [background:color-mix(in_srgb,_var(--bg)_76%,_#000_24%)] light:[background:var(--panel-3)]';
+const LINE_CARD = 'p-[16px] border border-line rounded-[8px] [background:color-mix(in_srgb,_var(--bg)_76%,_#000_24%)]';
 const BTN_ADD = 'min-h-[44px] inline-flex items-center justify-center gap-[7px] p-[0_14px] border border-input-line rounded-[8px] [background:transparent] text-text text-[13.5px] font-[600] cursor-pointer [transition:background_.16s_ease,_border-color_.16s_ease] hover:[background:var(--hover)] hover:border-[color:var(--branch-accent,_var(--accent))] focus-visible:[outline:2px_solid_var(--accent)] focus-visible:[outline-offset:2px] disabled:opacity-[.5] disabled:cursor-not-allowed';
 const REQUESTS_PANEL = 'flex flex-col min-w-0';
 const REQUESTS_HEAD = 'flex flex-wrap items-center justify-between gap-x-3 gap-y-[10px] pb-[14px]';

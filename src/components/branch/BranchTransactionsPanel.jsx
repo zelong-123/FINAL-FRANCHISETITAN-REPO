@@ -13,7 +13,7 @@ const manilaDay = (value) => {
   return Number.isNaN(date.getTime()) ? '' : new Date(date.getTime() + 8 * 3600000).toISOString().slice(0, 10);
 };
 
-const DATE_INPUT = 'h-[36px] rounded-[9px] border border-line-strong [background:var(--input-bg)] px-[10px] text-[12px] text-text [color-scheme:dark] light:[color-scheme:light] focus-visible:[outline:2px_solid_var(--accent)] focus-visible:[outline-offset:1px]';
+const DATE_INPUT = 'h-[36px] rounded-[9px] border border-line-strong [background:var(--input-bg)] px-[10px] text-[12px] text-text [color-scheme:dark] focus-visible:[outline:2px_solid_var(--accent)] focus-visible:[outline-offset:1px]';
 
 /** Every production transaction of this branch, newest first, and the physical counts below it. */
 export default function BranchTransactionsPanel({ branchQuery = {} }) {

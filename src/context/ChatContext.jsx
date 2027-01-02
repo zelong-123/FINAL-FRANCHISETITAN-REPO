@@ -36,14 +36,14 @@ export function ChatProvider({ children }) {
   const [directory, setDirectory] = useState([]);
   const [isOpen, setIsOpen] = useState(false);
   const [isMinimized, setIsMinimized] = useState(false);
+  const [onPage, setOnPage] = useState(false); // the full page (/chat) is open
   const [loadingMessages, setLoadingMessages] = useState(false);
   const [sendingMessage, setSendingMessage] = useState(false);
 
-  const isOpenRef = useRef(isOpen);
-  isOpenRef.current = isOpen;
-
-  const isMinimizedRef = useRef(isMinimized);
-  isMinimizedRef.current = isMinimized;
+  // The user is really looking at the messages: the window is open and not minimized, or the page is open.
+  const looking = onPage || (isOpen && !isMinimized);
+  const lookingRef = useRef(looking);
+  lookingRef.current = looking;
 
   const activeChannelRef = useRef(activeChannelId);
   activeChannelRef.current = activeChannelId;
@@ -83,11 +83,10 @@ export function ChatProvider({ children }) {
   }, [isAuthenticated]);
 
   // Load messages for a channel.
-  // `markRead` is only true when the user is genuinely looking at the thread
-  // (widget open, not minimized); otherwise the backend leaves unread counts alone.
+  // `markRead`: the thread is on screen, so its messages count as read.
   const loadMessages = useCallback(async (channelId, isInitial = false, markRead = false) => {
     if (!channelId || !isAuthenticated) return;
-    if (!markRead && (!isOpenRef.current || isMinimizedRef.current)) {
+    if (!lookingRef.current) {
       // Do not fetch while the messenger is closed or minimized: reading in the
       // background would silently mark conversations as seen.
       return;
@@ -95,6 +94,7 @@ export function ChatProvider({ children }) {
     if (isInitial) setLoadingMessages(true);
     try {
       const response = await api.get(`/chat/channels/${channelId}/messages`, markRead ? { mark_read: 1 } : { mark_read: 0 });
+      if (activeChannelRef.current !== channelId) return; // another conversation was opened meanwhile
       const msgList = response.data?.messages || [];
       setMessages(msgList);
       if (msgList.length > 0) {
@@ -106,13 +106,14 @@ export function ChatProvider({ children }) {
         setChannels((prev) =>
           prev.map((c) => (c.id === channelId ? { ...c, unread_count: 0 } : c))
         );
+        if (isInitial) void loadChannels(); // the unread number of the header
       }
     } catch {
       // Ignore
     } finally {
       if (isInitial) setLoadingMessages(false);
     }
-  }, [isAuthenticated]);
+  }, [isAuthenticated, loadChannels]);
 
   // Incremental real-time poll for active channel messages — runs only while
   // the messenger window is open and not minimized, so background polling can
@@ -120,9 +121,9 @@ export function ChatProvider({ children }) {
   const pollActiveMessages = useCallback(async () => {
     const chanId = activeChannelRef.current;
     if (!chanId || !isAuthenticated) return;
-    if (!isOpenRef.current || isMinimizedRef.current) return;
+    if (!lookingRef.current) return;
     const sinceId = lastMessageIdRef.current;
-    if (!sinceId) return;
+    if (!sinceId) { void loadMessages(chanId, false, true); return; } // nothing in it yet: look for the first message
 
     try {
       const response = await api.get(`/chat/channels/${chanId}/messages`, { since_id: sinceId, mark_read: 1 });
@@ -163,7 +164,7 @@ export function ChatProvider({ children }) {
     } catch {
       // Network interruption
     }
-  }, [isAuthenticated, user?.id]);
+  }, [isAuthenticated, user?.id, loadMessages]);
 
   // Send message
   const sendMessage = async (text) => {
@@ -229,10 +230,11 @@ export function ChatProvider({ children }) {
 
   // Switch active channel
   const selectChannel = (channelId) => {
+    if (activeChannelRef.current === channelId) return;
     setActiveChannelId(channelId);
     activeChannelRef.current = channelId;
     lastMessageIdRef.current = 0;
-    void loadMessages(channelId, true);
+    setMessages([]);
   };
 
   // Start or open direct message
@@ -242,7 +244,7 @@ export function ChatProvider({ children }) {
       const chanData = response.data;
       await loadChannels();
       selectChannel(chanData.id);
-      setIsOpen(true);
+      if (!onPage) setIsOpen(true);
       setIsMinimized(false);
       return chanData;
     } catch (err) {
@@ -288,12 +290,12 @@ export function ChatProvider({ children }) {
     };
   }, [isAuthenticated, loadChannels, loadDirectory, sendHeartbeat]);
 
-  // When active channel changes, load initial messages
+  // A conversation is opened, or the window comes back: load its messages and mark them as read
   useEffect(() => {
-    if (activeChannelId) {
-      void loadMessages(activeChannelId, true);
+    if (activeChannelId && looking) {
+      void loadMessages(activeChannelId, true, true);
     }
-  }, [activeChannelId, loadMessages]);
+  }, [activeChannelId, looking, loadMessages]);
 
   // Real-time incremental polling: every 1.8 seconds when user is on the page
   useEffect(() => {
@@ -332,6 +334,7 @@ export function ChatProvider({ children }) {
     startDirectChat,
     loadDirectory,
     loadChannels,
+    setOnPage,
     toggleMessenger: () => {
       setIsOpen((prev) => !prev);
       setIsMinimized(false);

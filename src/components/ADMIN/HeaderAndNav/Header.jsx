@@ -34,7 +34,7 @@ const CountMark = ({ label, children }) => <span aria-label={`${children} ${labe
 
 export default function Header({ onMenu, mobileOpen }) {
   const { user, role } = useAuth();
-  const { unreadTotal, toggleMessenger } = useChat();
+  const { unreadTotal, toggleMessenger, isOpen: chatOpen, isMinimized: chatSmall, closeMessenger } = useChat();
   const location = useLocation();
   const navigate = useNavigate();
   const notificationRef = useRef(null);
@@ -215,10 +215,15 @@ export default function Header({ onMenu, mobileOpen }) {
     };
   }, [open]);
 
+  // Notifications and messages are never open together: opening one closes the other.
+  const chatShown = chatOpen && !chatSmall;
+  useEffect(() => { if (chatShown) setOpen(false); }, [chatShown]);
+
   const toggleNotifications = async () => {
     const next = !open;
     setOpen(next);
     if (next) {
+      if (chatShown) closeMessenger();
       if (hasFollowUps) setTab(defaultTab({ followUps: followUpTotal, generalUnread: unreadCount }));
       void refreshFollowUps();
       void loadFollowUpNotes();
@@ -321,7 +326,7 @@ export default function Header({ onMenu, mobileOpen }) {
           className="relative w-[40px] h-[40px] inline-grid place-items-center flex-[0_0_auto] p-0 border border-transparent rounded-[12px] text-text-secondary [background:transparent] [transition:color_.18s_ease,_background_.18s_ease,_border-color_.18s_ease,_transform_.18s_ease] hover:text-text hover:[background:var(--hover)] hover:border-line hover:[transform:translateY(-1px)]"
           onClick={toggleMessenger}
           aria-label={`Live Messenger${unreadTotal ? `, ${unreadTotal} unread` : ''}`}
-          title="Live Department Messenger"
+          title="Messages"
         >
           <FaCommentDots />
           {unreadTotal > 0 && <span className="absolute right-[2px] top-[1px] min-w-[17px] h-[17px] grid place-items-center p-[0_4px] border-[2px] border-bg rounded-[999px] text-[#fff] [background:var(--danger)] [box-shadow:0_4px_10px_color-mix(in_srgb,_var(--danger)_30%,_transparent)] text-[8px] font-[850]">{unreadTotal > 99 ? '99+' : unreadTotal}</span>}

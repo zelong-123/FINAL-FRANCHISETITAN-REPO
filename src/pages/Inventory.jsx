@@ -1,10 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import { FaBoxesStacked, FaChevronDown, FaCircleExclamation, FaCubesStacked, FaFileCsv, FaPlus, FaTrashCan, FaTriangleExclamation } from 'react-icons/fa6';
 import { api, downloadFile, firstValidationMessage } from '../lib/api';
 import { can } from '../lib/roleAccess';
 import useRemote from '../lib/useRemote';
 import { formatDate, formatNumber, titleCase } from '../lib/format';
-import { brandColor } from '../lib/brandColors';
 import { SkeletonShape } from '../components/SkeletonView';
 import { PAGE_META, STOCK_ITEMS } from '../lib/skeletonSamples';
 import { EmptyState, Field, Modal, Notice, PageHeader, Pagination } from '../components/ApiUi';
@@ -13,6 +13,7 @@ import SlidingPagination from '../components/SlidingPagination';
 import StockStatus from '../components/StockStatus';
 import { useAuth } from '../context/AuthContext';
 import Clearable from '../components/Clearable';
+import { TOOL } from '../components/supply/supplyStyles';
 import useConfirm from '../components/ConfirmAction';
 
 const PAGE_SIZE = 10;
@@ -57,10 +58,12 @@ export default function Inventory() {
 }
 
 function WarehouseInventory({ role }) {
-  const [brandId, setBrandId] = useState('');
+  // From the dashboard's Inventory health: { brandId, search } of the item clicked there.
+  const asked = useLocation().state;
+  const [brandId, setBrandId] = useState(asked?.brandId ? String(asked.brandId) : '');
   const [status, setStatus] = useState('');
-  const [search, setSearch] = useState('');
-  const [query, setQuery] = useState('');
+  const [search, setSearch] = useState(asked?.search ?? '');
+  const [query, setQuery] = useState(asked?.search ?? '');
   const [page, setPage] = useState(1);
   const [success, setSuccess] = useState('');
   const [actionError, setActionError] = useState('');
@@ -157,8 +160,8 @@ function WarehouseInventory({ role }) {
 
   // The stats always describe the whole selected brand, whatever the filters show.
   const tiles = useMemo(() => (([
-    ['Total units', summary?.total_units, 'Units on hand', FaCubesStacked, 'var(--threshold-ok)'],
-    ['Total items:', summary?.total_items, 'Product lines in this brand', FaBoxesStacked, 'var(--accent)', 'all'],
+    ['Total units', summary?.total_units, 'Units on hand', FaCubesStacked],
+    ['Total items', summary?.total_items, 'Product lines in this brand', FaBoxesStacked, null, 'all'],
     ['Low stock', summary?.low, 'At or below the low level', FaTriangleExclamation, 'var(--threshold-low)', 'low'],
     ['Critical', summary?.critical, 'At or below the critical level', FaCircleExclamation, 'var(--threshold-critical)', 'critical'],
   ])), [summary]);
@@ -216,18 +219,21 @@ function WarehouseInventory({ role }) {
   };
 
   return (
-    <div className="page-container w-full m-[0_auto] px-[14px] min-[861px]:pl-[34px] min-[861px]:pr-[20px] pt-[18px] pb-[24px] [--sr-accent:var(--accent,_#2f7de1)] [--sr-accent-soft:rgba(47,_125,_225,_0.18)] [--sr-text:var(--text,_#f4f4f5)] [--sr-muted:var(--text-muted,_#a1a1aa)] [--sr-border:var(--border,_#2e2e33)] [--sr-border-strong:var(--border-strong,_#3f3f46)] [--sr-surface-hover:var(--surface-hover,_rgba(255,_255,_255,_0.04))] [--sr-danger:var(--danger-text,_#f87171)] [--sr-success:var(--success-text,_#4ade80)] [--sr-todo:#3a3a40] inventory-page [&_.filter-chips]:flex [&_.filter-chips]:flex-wrap [&_.filter-chips]:gap-2 [&_td_small]:block [&_td_small]:mt-[2px] [&_td_small]:text-muted later-2:[&_td_small]:text-[9px]">
+    <div className="page-container w-full m-[0_auto] px-[14px] min-[861px]:pl-[34px] min-[861px]:pr-[20px] pt-[18px] pb-[24px] [--sr-accent:var(--accent,_#2f7de1)] [--sr-accent-soft:rgba(47,_125,_225,_0.18)] [--sr-text:var(--text,_#f4f4f5)] [--sr-muted:var(--text-muted,_#a1a1aa)] [--sr-border:var(--border,_#2e2e33)] [--sr-border-strong:var(--border-strong,_#3f3f46)] [--sr-surface-hover:var(--surface-hover,_rgba(255,_255,_255,_0.04))] [--sr-danger:var(--danger-text,_#f87171)] [--sr-success:var(--success-text,_#4ade80)] [--sr-todo:#3a3a40] inventory-page [&_.filter-chips]:flex [&_.filter-chips]:flex-wrap [&_.filter-chips]:gap-2">
       <PageTitle className="mb-[14px]">Warehouse inventory</PageTitle>
       <SkeletonShape when={brandWait} label="Loading the summary">
       <div className="flex flex-wrap items-center gap-3 mb-3">
         <section className="flex flex-wrap gap-[10px]" aria-label="Warehouse summary">
-          {tiles.map(([label, value, caption, Icon, tone, filterValue]) => {
+          {tiles.map(([label, value, caption, Icon, alertTone, filterValue]) => {
+            // Low stock and Critical take their colour only when there is something to see; the rest stay plain.
+            const alerting = Boolean(alertTone) && Number(value) > 0;
+            const tone = alerting ? alertTone : 'var(--muted)';
             const body = (
               <>
                 <span aria-hidden="true" className="relative z-1 flex-none grid place-items-center w-[34px] h-[34px] rounded-[10px] text-[15px] [color:var(--tile-tone)]"><Icon /></span>
                 <div className="relative z-1 flex flex-col min-w-0 text-left">
-                  <span className="text-text-secondary text-[12px] font-[600] whitespace-nowrap">{label}</span>
-                  <strong className="text-text text-[20px] font-[800] leading-[1.1] tabular-nums">{formatNumber(value ?? 0)}</strong>
+                  <span className="text-muted text-[11px] font-[680] whitespace-nowrap">{label}</span>
+                  <strong className="text-[24px] font-[700] leading-[1.1] tracking-[-.045em]" style={{ color: alerting ? tone : 'var(--text)' }}>{formatNumber(value ?? 0)}</strong>
                 </div>
               </>
             );
@@ -244,7 +250,7 @@ function WarehouseInventory({ role }) {
                 title={`${caption} — click to ${active ? 'clear the filter' : `show ${titleCase(filterValue)} items`}`}
                 aria-pressed={active}
                 onClick={() => { setStatus(active || filterValue === 'all' ? '' : filterValue); setPage(1); }}
-                className={`${cardClass} cursor-pointer [transition:border-color_.16s_ease,_box-shadow_.16s_ease] hover:border-accent focus-visible:[outline:2px_solid_var(--accent)] focus-visible:[outline-offset:2px] ${active ? 'border-accent [box-shadow:0_0_0_3px_color-mix(in_srgb,_var(--accent)_18%,_transparent)]' : ''}`}
+                className={`${cardClass} cursor-pointer [transition:border-color_.16s_ease,_box-shadow_.16s_ease] hover:border-accent focus-visible:[outline:2px_solid_var(--accent)] focus-visible:[outline-offset:2px] ${active && filterValue !== 'all' ? 'border-accent' : ''}`}
                 style={{ '--tile-tone': tone }}
               >
                 {body}
@@ -261,7 +267,7 @@ function WarehouseInventory({ role }) {
           )}
           {canAdd && (
             <button type="button" className="ui-btn ui-btn-primary" onClick={() => { setActionError(''); setAddOpen(true); }}>
-              <FaPlus aria-hidden="true" /> Add Product
+              <FaPlus aria-hidden="true" /> Add product
             </button>
           )}
         </div>
@@ -271,13 +277,31 @@ function WarehouseInventory({ role }) {
       <Notice type="error">{actionError || remote.error}</Notice>
 
       <SkeletonShape when={waiting} label="Loading the filters">
-      <div className="flex flex-wrap items-center gap-2 mb-3 p-[6px] border border-line rounded-[8px] [background:color-mix(in_srgb,_var(--panel)_92%,_transparent)]" role="toolbar" aria-label="Warehouse filters">
-        <select className="min-h-[36px] p-[0_12px] border border-line rounded-[8px] [background:var(--input-bg,_var(--surface-subtle))] text-text text-[11px] font-[600] tracking-[.04em] uppercase [outline:none] cursor-pointer hover:border-line-strong focus:border-accent w-[120px]" value={brandId} onChange={(event) => changeBrand(event.target.value)} aria-label="Filter by brand">
+      <div className="flex flex-wrap items-center gap-[8px] mb-[12px]" role="search" aria-label="Warehouse filters">
+        <Clearable on={search} onClear={() => setSearch('')} what="search" className="flex flex-[1_1_220px] min-w-[180px]">
+          <input
+            type="search"
+            className={`${TOOL} w-full`}
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder="Search product name or SKU"
+            aria-label={`Search ${brand?.name || 'this brand'} products`}
+          />
+        </Clearable>
+        <select className={TOOL} value={brandId} onChange={(event) => changeBrand(event.target.value)} aria-label="Filter by brand">
           {brands.length === 0 && <option value="">Loading brands…</option>}
-          {brands.map((option) => <option key={option.id} value={option.id}>{option.name.toUpperCase()}</option>)}
+          {brands.map((option) => <option key={option.id} value={option.id}>{option.name}</option>)}
         </select>
-        <Clearable on={range !== 'all'} onClear={() => { setRange('all'); setPage(1); }} what="date range" className={range !== 'all' ? 'inline-flex [&>select]:min-w-[216px]' : 'inline-flex'}>
-          <select className="min-h-[36px] p-[0_12px] border border-line rounded-[8px] [background:var(--input-bg,_var(--surface-subtle))] text-text text-[11px] font-[600] tracking-[.04em] uppercase [outline:none] cursor-pointer hover:border-line-strong focus:border-accent w-[176px]" value={range} onChange={(event) => { setRange(event.target.value); setPage(1); }} aria-label="Date range">
+        <Clearable on={status} onClear={() => { setStatus(''); setPage(1); }} what="status">
+          <select className={TOOL} value={status} onChange={(event) => { setStatus(event.target.value); setPage(1); }} aria-label="Filter stock status">
+            <option value="">All statuses</option>
+            <option value="normal">Normal</option>
+            <option value="low">Low</option>
+            <option value="critical">Critical</option>
+          </select>
+        </Clearable>
+        <Clearable on={range !== 'all'} onClear={() => { setRange('all'); setPage(1); }} what="date range">
+          <select className={`${TOOL} max-w-[230px]`} value={range} onChange={(event) => { setRange(event.target.value); setPage(1); }} aria-label="Date range">
             <option value="all">All time</option>
             <optgroup label="Stock activity">
               {RANGE_PERIODS.map(([key]) => <option key={`activity-${key}`} value={`activity:${key}`}>{rangeLabel(`activity:${key}`)}</option>)}
@@ -287,23 +311,17 @@ function WarehouseInventory({ role }) {
             </optgroup>
           </select>
         </Clearable>
-        <Clearable on={sort !== 'item'} onClear={() => { setSort('item'); setPage(1); }} what="sort" className={sort !== 'item' ? 'inline-flex [&>select]:min-w-[216px]' : 'inline-flex'}>
-          <select className="min-h-[36px] p-[0_12px] border border-line rounded-[8px] [background:var(--input-bg,_var(--surface-subtle))] text-text text-[11px] font-[600] tracking-[.02em] [outline:none] cursor-pointer hover:border-line-strong focus:border-accent w-[158px]" value={sort} onChange={(event) => { setSort(event.target.value); setPage(1); }} aria-label="Sort by">
-            {SORT_OPTIONS.map(([key, label]) => <option key={key} value={key}>{`Sort By: (${label.toUpperCase()})`}</option>)}
+        <Clearable on={sort !== 'item'} onClear={() => { setSort('item'); setPage(1); }} what="sort">
+          <select className={TOOL} value={sort} onChange={(event) => { setSort(event.target.value); setPage(1); }} aria-label="Sort by">
+            {SORT_OPTIONS.map(([key, label]) => <option key={key} value={key}>{`Sort: ${label}`}</option>)}
           </select>
         </Clearable>
         <div className="relative" ref={columnsRef}>
-          <button
-            type="button"
-            className="min-h-[36px] p-[0_12px] border border-line rounded-[8px] [background:var(--input-bg,_var(--surface-subtle))] text-text text-[11px] font-[600] tracking-[.02em] [outline:none] cursor-pointer hover:border-line-strong focus:border-accent inline-flex items-center gap-[10px]"
-            onClick={() => setColumnsOpen((open) => !open)}
-            aria-expanded={columnsOpen}
-            aria-haspopup="true"
-          >
-            Customize Columns <FaChevronDown aria-hidden="true" className="text-[10px]" />
+          <button type="button" className={`${TOOL} inline-flex items-center gap-[10px] cursor-pointer`} onClick={() => setColumnsOpen((open) => !open)} aria-expanded={columnsOpen} aria-haspopup="true">
+            Columns <FaChevronDown aria-hidden="true" className="text-[10px]" />
           </button>
           {columnsOpen && (
-            <div className="absolute left-0 top-[calc(100%_+_6px)] z-[30] min-w-[200px] grid gap-[2px] p-[8px] border border-line-strong rounded-[10px] [background:var(--panel)] [box-shadow:var(--shadow-md)]" role="group" aria-label="Visible columns">
+            <div className="absolute right-0 top-[calc(100%_+_6px)] z-[30] min-w-[200px] grid gap-[2px] p-[8px] border border-line-strong rounded-[10px] [background:var(--panel)] [box-shadow:var(--shadow-md)]" role="group" aria-label="Visible columns">
               {COLUMN_OPTIONS.map(([key, label]) => (
                 <label key={key} className="flex items-center gap-[9px] p-[6px_8px] rounded-[6px] text-text text-[13px] cursor-pointer hover:[background:var(--hover)]">
                   <input type="checkbox" className="[accent-color:var(--accent)]" checked={Boolean(columns[key])} onChange={() => toggleColumn(key)} />
@@ -313,36 +331,17 @@ function WarehouseInventory({ role }) {
             </div>
           )}
         </div>
-        <Clearable on={search} onClear={() => setSearch('')} what="search" className="flex flex-[1_1_160px] min-w-[140px]">
-          <input
-            type="search"
-            className="flex-[1_1_160px] min-w-[140px] min-h-[36px] p-[0_18px] border border-line-strong rounded-[999px] [background:var(--input-bg,_var(--surface-subtle))] text-text text-[12px] [outline:none] placeholder:uppercase placeholder:tracking-[.06em] placeholder:text-[color:var(--placeholder,_var(--muted))] focus:border-accent"
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-            placeholder="Search"
-            aria-label={`Search ${brand?.name || 'this brand'} products`}
-          />
-        </Clearable>
-        <Clearable on={status} onClear={() => { setStatus(''); setPage(1); }} what="status">
-          <select className="min-h-[36px] p-[0_12px] border border-line rounded-[8px] [background:var(--input-bg,_var(--surface-subtle))] text-text text-[11px] font-[600] tracking-[.04em] uppercase [outline:none] cursor-pointer hover:border-line-strong focus:border-accent w-[150px]" value={status} onChange={(event) => { setStatus(event.target.value); setPage(1); }} aria-label="Filter stock status">
-            <option value="">All items/status</option>
-            <option value="normal">Normal</option>
-            <option value="low">Low</option>
-            <option value="critical">Critical</option>
-          </select>
-        </Clearable>
       </div>
       </SkeletonShape>
 
-      <section key={shownKey} className={`${tableWait ? '' : 'inv-table-slide'} data-panel overflow-hidden mb-[18px] border border-line rounded-[19px] [background:color-mix(in_srgb,_var(--panel)_96%,_transparent)] [box-shadow:var(--shadow-sm)] [transition:border-color_.2s_ease,_box-shadow_.2s_ease] hover:border-line-strong hover:[box-shadow:var(--shadow-md)] [.branch-detail-grid_&]:m-0 [.branch-portal-financial>&]:p-[18px] [.branch-portal-financial>section&]:p-[18px] [.branch-portal-financial_&>h2]:m-[0_0_8px] [.branch-portal-financial_&>h2]:text-text [.branch-portal-financial_&>h2]:text-[14px] [.branch-portal-financial_&>h2]:tracking-[-.02em] [.branch-portal-financial_&>p]:m-[0_0_14px] [.branch-portal-financial_&>p]:text-muted [.branch-portal-financial_&>p]:text-[10px] [.branch-portal-financial_&>p]:leading-[1.65]`}>
+      <section key={shownKey} className={`list-box mb-[18px] ${tableWait ? '' : 'rows-in-table'}`}>
         {!items.length ? (
           (filtered
             ? <EmptyState art={query ? 'search' : 'products'} label={query ? 'No *products* found' : 'No *products* match your filters'} detail={query ? 'Check the spelling or try another name.' : 'Try another status, date range or brand.'} />
             : <EmptyState art="products" label={`No *products* under ${brand?.name || 'this brand'}`} detail={canAdd ? 'Add a product, or choose another brand.' : 'Choose another brand.'} />)
         ) : (
           <SkeletonShape when={tableWait} label="Loading the warehouse inventory">
-            <p className="text-muted later:m-0 p-[12px_18px] border-b border-b-line later:text-[13px]">{meta?.total ?? items.length} on this page · <strong className="font-[800] uppercase" style={{ color: brandColor(brand?.name) }}>{brand?.name || 'Brand'}</strong></p>
-            <div className="table-wrap overflow-x-auto [.data-panel_&_table_tbody_tr[data-applicant-id]_td]:[vertical-align:middle]! later:[.data-panel_&_table_tbody_tr[data-applicant-id]_td]:pt-[14px]! later:[.data-panel_&_table_tbody_tr[data-applicant-id]_td]:pb-[14px]! later-2:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(3)]:text-[0.875rem]! later-2:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(3)]:font-[400]! [.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(3)]:leading-[1.35]! later-2:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(3)_small]:text-[0.8125rem]! [.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(3)_small]:font-[500]! later:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(3)_small]:mt-[3px]! later-2:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(4)]:text-[0.875rem]! later-2:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(4)]:font-[400]! later-3:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(5)]:text-[0.8125rem]! later-3:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(5)]:font-[450]! max-[721px]:later:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(1)_strong]:text-[1rem]! max-[721px]:later-4:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(2)]:text-[0.9375rem]! max-[721px]:later-4:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(3)]:text-[0.9375rem]! max-[721px]:later-4:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(4)]:text-[0.9375rem]! max-[721px]:later-2:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(1)_small]:text-[0.8125rem]! max-[721px]:later-2:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(2)_small]:text-[0.8125rem]! [.data-panel_&_table_tbody_tr.ap-row-readable]:cursor-pointer [.data-panel_&_table_tbody_tr.ap-row-readable]:[transition:background_.15s_ease] [.data-panel_&_table_tbody_tr.ap-row-readable:hover]:[background:rgba(123,_136,_255,_.06)] [.data-panel_&_table_tbody_tr.ap-row-readable.is-selected]:[background:rgba(123,_136,_255,_.12)] [.data-panel_&_table_tbody_tr.ap-row-readable_button]:cursor-pointer readable-list [&_table]:text-[14px] [&_th]:text-[12px] [&_th]:tracking-[.06em] [&_td_strong]:text-[15px] [&_td_strong]:font-[600] [&_td_small]:text-[13px] [&_td_button]:text-[13px]">
+            <div className="list-scroll">
               <table>
                 <thead>
                   <tr>

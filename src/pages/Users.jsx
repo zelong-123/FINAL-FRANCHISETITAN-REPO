@@ -441,7 +441,7 @@ export default function Users() {
                       {user.user_code && <span className="font-mono text-[11.5px] text-text-secondary">{user.user_code}</span>}
                     </span>
                   </span>
-                  <span role="cell"><span className={`${PILL} ${role === 'admin' ? 'border-[#433f94] bg-[#2b2768] text-[#e4e2ff] light:border-[#c3c0f5] light:bg-[#eceafe] light:text-[#3f37b8]' : 'border-line-strong bg-input-bg text-text'}`}>{titleCase(role)}</span></span>
+                  <span role="cell"><span className={`${PILL} ${role === 'admin' ? 'border-[#433f94] bg-[#2b2768] text-[#e4e2ff]' : 'border-line-strong bg-input-bg text-text'}`}>{titleCase(role)}</span></span>
                   {tab === 'branch' ? <span role="cell" className="col-span-2">{formatDate(user.created_at)}</span> : (
                     <>
                       <span role="cell" className="tabular-nums">{clock(presence.time_in)}</span>

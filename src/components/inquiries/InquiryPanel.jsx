@@ -129,7 +129,7 @@ function PanelBody({ row, role, onDone, onEndorsed, onClose }) {
       {role === 'marketing' && row.status === 'endorsed' && row.follow_up_count === 0 && !justLogged && !editing && <MarketingFooter row={row} contact="none" logOnly onLogged={(outcome) => { setJustLogged(outcome); setTab('log'); load(); onDone('Contact logged'); }} />}
       {lost && !editing && (
         <Footer>
-          <span className="flex items-center justify-between gap-[12px]"><span className="text-[12.5px] text-text-secondary">Not interested. Admin can restore it.</span><SmallButton className="flex-none text-[#f87171]! light:text-[#c9374a]!" onClick={() => setArchiving(true)}>Archive</SmallButton></span>
+          <span className="flex items-center justify-between gap-[12px]"><span className="text-[12.5px] text-text-secondary">Not interested. Admin can restore it.</span><SmallButton className="flex-none text-[#f87171]!" onClick={() => setArchiving(true)}>Archive</SmallButton></span>
         </Footer>
       )}
       {role === 'admin' && row.status === 'endorsed' && !editing && <CreateFooter row={row} onDone={onDone} onArchive={() => setArchiving(true)} />}
@@ -261,9 +261,9 @@ function CreateFooter({ row, onDone, onArchive }) {
       {error && <span role="alert" className="tone-rose tone-text text-[12.5px]">{error}</span>}
       {waiting && <span className="text-[12.5px] tone-amber tone-text">{waiting}</span>}
       <span className="grid grid-cols-[84px_minmax(0,1fr)] items-center gap-[14px] text-[13px] text-muted">Sales user
-        <PickList label="Sales user" placeholder="Choose" value={salesId} onChange={setSalesId} options={sales.map((x) => ({ value: String(x.id), label: `${x.full_name}, ${x.open_applicants} open` }))} /></span>
+        <PickList label="Sales user" placeholder="Choose" disabled={Boolean(waiting)} value={waiting ? '' : salesId} onChange={setSalesId} options={sales.map((x) => ({ value: String(x.id), label: `${x.full_name}, ${x.open_applicants} open` }))} /></span>
       <span className="flex justify-end gap-[8px]">
-        <SmallButton className="text-[#f87171]! light:text-[#c9374a]!" onClick={onArchive}>Archive</SmallButton>
+        <SmallButton className="text-[#f87171]!" onClick={onArchive}>Archive</SmallButton>
         <SmallButton variant="primary" disabled={!salesId || Boolean(waiting)} title={!salesId ? 'Choose a Sales user first' : undefined} onClick={() => setAsking(true)}>Create applicant</SmallButton>
       </span>
     </Footer>

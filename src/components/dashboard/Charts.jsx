@@ -9,8 +9,6 @@ import {
   LabelList,
   Line,
   LineChart,
-  Pie,
-  PieChart,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -21,7 +19,7 @@ import { EmptyState, Notice, StatusBadge } from '../ApiUi';
 import SkeletonView from '../SkeletonView';
 import { useSkeleton } from '../../lib/skeletonContext';
 import ChartShape from './ChartShapes';
-import { formatNumber, titleCase } from '../../lib/format';
+import { formatNumber } from '../../lib/format';
 
 /* Chart palette — mirrors the dark/neon theme tokens from index.css. */
 const PALETTE = ['#6687ff', '#8b6dff', '#32c997', '#f4b84a', '#54a8ff', '#f56d7d', '#9db2ff', '#4dd4ac'];
@@ -200,52 +198,6 @@ export function ProductionTrendCombo({ rows, gold = false, lineStroke = '#32c997
           ? 'No production submitted in this range — record production and the trend fills in.'
           : 'Units produced per period (bars, left axis) against the number of production transactions (line, right axis).'}
       </p>
-    </div>
-  );
-}
-
-/* ------------------------------------------------------------------ */
-/* Inventory health — donut, center = total SKUs                        */
-/* ------------------------------------------------------------------ */
-export function InventoryDonut({ status }) {
-  const colors = { normal: '#32c997', low: '#f4b84a', critical: '#f56d7d' };
-  const data = Object.entries(status || {})
-    .map(([key, value]) => ({ key, name: titleCase(key), value: Number(value || 0), color: colors[key] || '#6687ff' }))
-    .filter((entry) => entry.value > 0);
-  const total = data.reduce((sum, entry) => sum + entry.value, 0);
-  const empty = total <= 0;
-
-  return (
-    <div className="[.dashboard-page_&]:grid [.dashboard-page_&]:grid-cols-[minmax(0,_1fr)_minmax(170px,_0.85fr)] [.dashboard-page_&]:gap-3 [.dashboard-page_&]:items-center [.dashboard-page_&]:p-[12px_16px_16px] max-[1121px]:later:[.dashboard-page_&]:grid-cols-[1fr]">
-      <div className="[.dashboard-page_&]:relative [.dashboard-page_&]:min-w-0">
-        <ChartFrame height={224} empty={empty} shape={{ kind: 'ring' }}>
-          <ResponsiveContainer width="100%" height="100%">
-            <PieChart>
-              <Pie data={data} dataKey="value" nameKey="name" innerRadius="62%" outerRadius="90%" paddingAngle={3} stroke="none">
-                {data.map((entry) => (
-                  <Cell key={entry.key} fill={entry.color} />
-                ))}
-              </Pie>
-              <Tooltip content={<ChartTooltip />} />
-            </PieChart>
-          </ResponsiveContainer>
-        </ChartFrame>
-        <div className="[.dashboard-page_&]:absolute [.dashboard-page_&]:inset-0 [.dashboard-page_&]:flex [.dashboard-page_&]:flex-col [.dashboard-page_&]:items-center [.dashboard-page_&]:justify-center [.dashboard-page_&]:pointer-events-none [.dashboard-page_&_strong]:text-text later-3:[.dashboard-page_&_strong]:text-[clamp(22px,_2.4vw,_29px)] later:[.dashboard-page_&_strong]:tracking-[-0.045em] later:[.dashboard-page_&_strong]:leading-[1] [.dashboard-page_&_span]:mt-[5px] [.dashboard-page_&_span]:text-muted later-4:[.dashboard-page_&_span]:text-[8px] [.dashboard-page_&_span]:font-[800] [.dashboard-page_&_span]:tracking-[0.14em] [.dashboard-page_&_span]:uppercase">
-          <strong><CountUp value={total} /></strong>
-          <span>SKUs</span>
-        </div>
-      </div>
-      <ul className="donut-legend [.dashboard-page_&]:flex [.dashboard-page_&]:flex-col [.dashboard-page_&]:gap-[9px] [.dashboard-page_&]:m-0 [.dashboard-page_&]:p-0 [.dashboard-page_&]:[list-style:none] [.dashboard-page_&_li]:grid [.dashboard-page_&_li]:grid-cols-[10px_minmax(0,_1fr)_auto_auto] [.dashboard-page_&_li]:gap-[9px] [.dashboard-page_&_li]:items-center [.dashboard-page_&_li]:p-[8px_10px] [.dashboard-page_&_li]:border [.dashboard-page_&_li]:border-line [.dashboard-page_&_li]:rounded-[11px] [.dashboard-page_&_li]:[background:var(--surface-subtle)] [.dashboard-page_&_li]:text-text-secondary [.dashboard-page_&_li]:text-[11px] [.dashboard-page_&_li]:font-[700] [.dashboard-page_&_li]:uppercase [.dashboard-page_&_li]:tracking-[0.03em] [.dashboard-page_&_li_strong]:text-text [.dashboard-page_&_li_strong]:text-[13px] [.dashboard-page_&_li_strong]:font-[800] [.dashboard-page_&_li_small]:min-w-[32px] [.dashboard-page_&_li_small]:text-muted [.dashboard-page_&_li_small]:text-[10px] [.dashboard-page_&_li_small]:font-[700] [.dashboard-page_&_li_small]:text-right [.dashboard-page_&_li.legend-normal_strong]:text-success-text later:[.dashboard-page_&_li.legend-low_strong]:text-[color:var(--warning-text)] later-2:[.dashboard-page_&_li.legend-critical_strong]:text-danger-text">
-        {empty ? (
-          <li className="muted-note text-muted text-[8px] leading-[1.6]">No inventory records in this view.</li>
-        ) : data.map((entry) => (
-          <li key={entry.key} className={`legend-${entry.key}`}>
-            <span data-sk-block="" className="[.dashboard-page_&]:w-[9px] [.dashboard-page_&]:h-[9px] [.dashboard-page_&]:rounded-[50%]" style={{ background: entry.color }} />
-            <span className="[.dashboard-page_.donut-legend_&]:whitespace-nowrap [.dashboard-page_.donut-legend_&]:overflow-hidden [.dashboard-page_.donut-legend_&]:text-ellipsis">{entry.name}</span>
-            <strong><CountUp value={entry.value} /></strong>
-          </li>
-        ))}
-      </ul>
     </div>
   );
 }

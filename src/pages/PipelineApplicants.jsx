@@ -13,11 +13,11 @@ import { useAuth } from '../context/AuthContext';
 import { Notice } from '../components/ApiUi';
 import useRecordNews, { newsPages } from '../lib/useRecordNews';
 import MetricStrip from '../components/redesign/MetricStrip';
-import { NewsDot, PageTitle, Pager, StageBar, WaitingChip, WHO_STYLE, usePaged, PageTurn, useAutoPosition, useSlideOut } from '../components/redesign/ui';
+import { NewsDot, PageTitle, Pager, StageBar, WaitingChip, usePaged, PageTurn, useAutoPosition, useSlideOut } from '../components/redesign/ui';
 import ApplicantPanel from '../components/applicants/ApplicantPanel';
 import ProfileIcon from '../components/ProfileIcon';
 import { readLastList, saveLastList } from '../lib/lastList';
-import { FLAG, GOALS, stageDays } from '../components/applicants/stages';
+import { FLAG, stageDays } from '../components/applicants/stages';
 import { FaCalendarDay, FaChevronDown, FaClock, FaListCheck, FaTriangleExclamation } from 'react-icons/fa6';
 import EmptyArt from '../components/EmptyArt';
 import { ClearButton } from '../components/Clearable';
@@ -29,8 +29,7 @@ export default function PipelineApplicants() {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const location = useLocation();
-  const board = params.get('view') === 'board';
-  const stage = board ? 'all' : (params.get('stage') || 'all');
+  const stage = params.get('stage') || 'all';
   // Older links (bell, dashboards): ?tab=franchisees|archived|detail open those views; an applicant opens its record.
   useEffect(() => {
     const tab = params.get('tab');
@@ -74,7 +73,7 @@ export default function PipelineApplicants() {
   useEffect(() => { if (!loading) saveLastList(user?.id, { search: location.search, query, brand, waiting, flag, picked, page: paged.page }); }, [loading, user?.id, location.search, query, brand, waiting, flag, picked, paged.page]);
   const selected = rows.find((r) => r.id === picked) ?? null;
   const { shown: detail, closing } = useSlideOut(selected);
-  const { toolbar, board: listBox } = useAutoPosition(board ? null : selected?.id);
+  const { toolbar, board: listBox } = useAutoPosition(selected?.id);
   // A double click opens the record of the row first clicked, even if the page moved under the pointer meanwhile
   // (the second click then lands on another row, or between two).
   const firstClick = useRef(null);
@@ -100,7 +99,6 @@ export default function PipelineApplicants() {
   const open = Boolean(selected);
   const cols = open ? `gap-x-[10px]! px-[14px]! ${showSales ? 'grid-cols-[minmax(0,1fr)_minmax(0,1fr)_78px_80px] @min-[620px]/list:grid-cols-[minmax(0,1fr)_minmax(214px,1fr)_78px_80px]' : 'grid-cols-[minmax(0,1fr)_minmax(0,1fr)_84px] @min-[560px]/list:grid-cols-[minmax(0,1fr)_minmax(214px,1fr)_84px]'}` : showSales ? 'grid-cols-[minmax(0,2fr)_minmax(0,2fr)_minmax(0,.9fr)_minmax(0,1.1fr)]' : 'grid-cols-[minmax(0,2fr)_minmax(0,2fr)_minmax(0,1fr)]';
   const setStage = (s) => setParams(s === 'all' ? {} : { stage: s });
-  const setView = (v) => { setPicked(null); setParams(v === 'board' ? { view: 'board' } : {}); };
 
   const queues = q ? [
     { key: 'me', label: `Waiting on me (${q.me})`, count: q.waiting_on_me, icon: FaListCheck, caption: q.me === 'Admin' ? 'to review or create' : 'to fill in and submit', hint: q.me === 'Admin' ? 'Stages to review, branches to create' : 'Stages to fill in and submit', on: waiting === q.me, onClick: () => setWaiting(waiting === q.me ? '' : q.me) },
@@ -113,19 +111,12 @@ export default function PipelineApplicants() {
     <div className="page-container w-full max-w-[1680px] mx-auto box-border px-[14px] min-[861px]:pl-[34px] min-[861px]:pr-[20px] pt-[18px] pb-[24px] flex flex-col gap-[18px]">
       {toast && <div role="status" className="fixed bottom-5 right-5 z-50 px-4 py-3 rounded-[8px] bg-[#16a34a] text-white text-[14px] font-semibold shadow-xl">{toast}</div>}
       <div className="flex flex-col gap-[6px]">
-        <PageTitle>{board ? 'Stage board' : 'Applicant monitoring'}</PageTitle>
+        <PageTitle>Applicant monitoring</PageTitle>
         <SectionTabs set="applicants" />
       </div>
 
       <SkeletonShape when={loading} label="Loading applicants" className="flex flex-col gap-[18px]">
-      <MetricStrip label="Applicant summary" items={queues}>
-        <div className="flex-none inline-flex p-[2px] rounded-[6px] border border-line bg-panel" role="group" aria-label="Layout">
-          {[['list', 'List'], ['board', 'Board']].map(([k, l]) => {
-            const on = (k === 'board') === board;
-            return <button key={k} type="button" aria-pressed={on} onClick={() => setView(k)} className={`min-h-[28px] px-3 rounded-[5px] border-0 text-[12px] font-semibold cursor-pointer ${on ? 'bg-surface-strong text-text' : 'bg-transparent text-muted hover:text-text'}`}>{l}</button>;
-          })}
-        </div>
-      </MetricStrip>
+      <MetricStrip label="Applicant summary" items={queues} />
 
       <div className="flex flex-wrap gap-2">
         <label className="filter-box flex-[1_1_260px] flex items-center gap-2 min-h-[40px] px-3 border border-input-line rounded-[10px] bg-input-bg text-muted text-[13px]">Search
@@ -146,7 +137,7 @@ export default function PipelineApplicants() {
         </label>
       </div>
 
-      {!board && <div ref={toolbar} className="flex gap-[6px] flex-wrap border-b border-line pb-[10px]" role="tablist" aria-label="Stages">
+      <div ref={toolbar} className="flex gap-[6px] flex-wrap border-b border-line pb-[10px]" role="tablist" aria-label="Stages">
         {data && [{ key: 'all', short: 'All' }, ...data.stages].map((s) => {
           const on = stage === s.key;
           return (
@@ -156,10 +147,9 @@ export default function PipelineApplicants() {
             </button>
           );
         })}
-      </div>}
+      </div>
 
       {error && <Notice type="error">{error}</Notice>}
-      {board ? <StageBoard data={data} rows={rows} newsOf={newsOf} onOpen={(id) => navigate(`/applicants/${id}`)} /> : (
       <div ref={listBox} className="flex flex-wrap gap-4 items-start">
         <div onClickCapture={onTableClick} className={`@container/list min-w-0 border border-line rounded-[10px] bg-panel overflow-x-auto ${detail ? 'flex-[3_1_510px]' : 'flex-[999_1_640px]'}`}>
           <div className={open ? 'min-w-[440px]' : 'min-w-[620px]'}>
@@ -169,10 +159,10 @@ export default function PipelineApplicants() {
             {rows.length === 0 ? (query || brand || waiting || flag
                 ? <EmptyArt art={query ? 'search' : 'people'} title={query ? 'No *applicants* found' : 'No *applicants* match your filters'} text={query ? 'Check the spelling, or try a code, phone number or email.' : 'Try another brand, stage or follow-up.'} />
                 : <EmptyArt art="people" title={stage === 'all' ? 'No *applicants* yet' : 'No *applicants* in this stage'} text={stage === 'all' ? 'Admin creates applicants from endorsed inquiries. They will show up here.' : 'Choose another stage to see the rest.'} />
-            ) : <PageTurn paged={paged}>{paged.slice.map((r) => {
+            ) : <PageTurn paged={paged} enter={loading ? '' : `stage:${stage}`}>{paged.slice.map((r) => {
               const on = selected?.id === r.id;
               return (
-                <button key={r.id} data-sk-open="" type="button" aria-pressed={on} onClick={(e) => onRow(e, r)}
+                <button key={r.id} data-sk-open="" data-enter="" type="button" aria-pressed={on} onClick={(e) => onRow(e, r)}
                   className={`w-full text-left grid ${cols} gap-x-8 items-center px-5 py-[14px] border-0 border-b border-line cursor-pointer text-text ${on ? 'bg-surface-strong' : 'bg-transparent hover:bg-hover'}`}
                   style={{ borderLeft: `3px solid ${on ? '#6366f1' : 'transparent'}` }}>
                   <span className={`flex items-center min-w-0 ${open ? 'gap-[9px]' : 'gap-[13px]'}`}>
@@ -195,7 +185,6 @@ export default function PipelineApplicants() {
 
         {detail && <ApplicantPanel key={detail.id} row={detail} closing={closing} role={role} onClose={() => setPicked(null)} onChanged={(m) => { setToast(m); remote.reload({ silent: true }); }} />}
       </div>
-      )}
 
       </SkeletonShape>
 
@@ -209,48 +198,3 @@ export default function PipelineApplicants() {
     </div>
   );
 }
-
-// Stage board (canvas "Applicants — stage board"): one column per stage 2–7. Cards are read-only
-// and open the record; a card moves only when Admin verifies its stage.
-const WHO_CHIP = { Admin: WHO_STYLE.Admin, Sales: WHO_STYLE.Sales, Marketing: WHO_STYLE.Marketing, Applicant: WHO_STYLE.Applicant };
-
-function StageBoard({ data, rows, newsOf, onOpen }) {
-  const cols = (data?.stages ?? []).filter((s) => s.key !== 'active');
-  return (
-    <div className="overflow-x-auto pb-[6px]">
-      <div className="grid gap-3 min-w-[1340px]" style={{ gridTemplateColumns: `repeat(${cols.length || 6}, minmax(220px, 1fr))` }}>
-        {cols.map((col) => {
-          const cards = rows.filter((r) => r.stage === col.key);
-          return (
-            <section key={col.key} aria-label={col.label} className="flex flex-col gap-[10px] p-3 border border-line rounded-[8px] bg-surface-subtle min-h-[220px]">
-              <div className="flex justify-between items-center gap-2">
-                <span className="text-[13px] font-extrabold text-text">{col.number}. {col.label}</span>
-                <span className="px-2 py-[1px] rounded-[6px] bg-surface-strong text-text-secondary text-[11.5px] font-bold">{cards.length}</span>
-              </div>
-              <span className="text-[11.5px] text-muted">{GOALS[col.key]}</span>
-              {cards.length === 0 && <span className="text-[12px] text-muted italic py-2">No applicants in this stage.</span>}
-              {cards.map((c) => {
-                const edge = c.flag === 'Stalled' ? '#ef4444' : c.flag ? '#d97706' : c.waiting_on === 'Admin' ? '#6366f1' : 'var(--border)';
-                return (
-                  <button key={c.id} data-sk-open="" type="button" onClick={() => onOpen(c.id)}
-                    className="text-left flex flex-col gap-[6px] p-[11px_12px] rounded-[6px] border border-line bg-panel cursor-pointer hover:bg-hover text-text"
-                    style={{ borderLeft: `3px solid ${edge}` }}>
-                    <span className="flex justify-between gap-[6px]"><span className="text-[13.5px] font-bold"><NewsDot news={newsOf(c)} />{c.name}</span><span className="text-[11px] text-muted whitespace-nowrap" title={stageDays(c)}>{c.days_in_stage} d</span></span>
-                    <span className="text-[11.5px] text-muted">{c.brand ?? 'No brand yet'} · {c.sales ?? 'Unassigned'}</span>
-                    <span className="text-[12px] text-text">{c.next_action}</span>
-                    <span className="flex gap-[6px] flex-wrap">
-                      {c.waiting_on && <span className={`text-[11px] font-extrabold ${WHO_CHIP[c.waiting_on] ?? WHO_CHIP.Applicant}`}>{c.waiting_on}</span>}
-                      {c.submission?.state === 'returned' && <span className="px-2 py-[2px] rounded-[6px] text-[10.5px] font-extrabold bg-[rgba(251,191,36,.14)] text-[#d97706]">RETURNED</span>}
-                      {c.flag && <span className={`px-2 py-[2px] rounded-[6px] text-[10.5px] font-extrabold bg-[rgba(248,113,113,.14)] ${c.flag === 'Stalled' ? 'text-[#ef4444]' : 'text-[#d97706]'}`}>{c.flag.toUpperCase()}</span>}
-                    </span>
-                  </button>
-                );
-              })}
-            </section>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
-

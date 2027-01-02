@@ -212,9 +212,9 @@ export default function SessionsBoard() {
             </div>
             {groups.length === 0 ? (needle || type !== 'all' || queue || focusApplicant
               ? <EmptyArt art={needle ? 'search' : 'schedule'} title={needle ? 'No *sessions* found' : showDone ? 'No *completed sessions* of this kind' : 'No *sessions* of this kind'} text={needle ? 'Check the spelling, or try a code, handler or place.' : 'Choose All or another filter to see more.'} />
-              : <EmptyArt art="schedule" title={showDone ? 'No *completed sessions*' : 'No *upcoming sessions*'} text={showDone ? 'Nothing was completed in this period. Try another month or day.' : 'Booked orientations, tastings and trainings will show up here.'} />) : <PageTurn paged={paged}>{groups.map((g) => (
+              : <EmptyArt art="schedule" title={showDone ? 'No *completed sessions*' : 'No *upcoming sessions*'} text={showDone ? 'Nothing was completed in this period. Try another month or day.' : 'Booked orientations, tastings and trainings will show up here.'} />) : <PageTurn paged={paged} enter={listLoading ? '' : `${type}|${queue}|${showDone}`}>{groups.map((g) => (
               <div key={g.label}>
-                <div className="px-4 py-2 bg-surface-subtle text-[11.5px] font-extrabold text-text-secondary tracking-[.06em] uppercase border-b border-line">{g.label}</div>
+                <div data-enter="" className="px-4 py-2 bg-surface-subtle text-[11.5px] font-extrabold text-text-secondary tracking-[.06em] uppercase border-b border-line">{g.label}</div>
                 {g.items.map((s) => {
                   const on = selected?.key === s.key;
                   const mins = Math.round((new Date(s.ends_at) - new Date(s.starts_at)) / 60000);
@@ -224,7 +224,7 @@ export default function SessionsBoard() {
                   const shown = own.length ? own : recent.length ? recent : s.people;
                   const named = recent.length || 1;
                   return (
-                    <button key={s.key} data-sk-open="" type="button" aria-pressed={on} onClick={() => setPicked(on ? null : s.key)}
+                    <button key={s.key} data-sk-open="" data-enter="" type="button" aria-pressed={on} onClick={() => setPicked(on ? null : s.key)}
                       className={`w-full text-left grid grid-cols-[minmax(0,2fr)_minmax(0,1.8fr)_minmax(0,1.5fr)_minmax(0,1.4fr)] gap-x-5 items-center px-5 py-[14px] border-0 border-b border-line cursor-pointer text-text ${on ? 'bg-surface-strong' : 'bg-transparent hover:bg-hover'}`}
                       style={{ borderLeft: `3px solid ${on ? '#6366f1' : 'transparent'}` }}>
                       <span className="flex flex-col gap-[2px]"><span className="text-[14px] font-semibold">{((role === 'sales' && toComplete(s)) || hasNews(s)) && <span role="img" aria-label={hasNews(s) ? 'New' : 'To complete'} title={hasNews(s) ? 'New: click to view' : 'This session ended: complete it'} className="session-dot" />}{recent.length ? recent.map((p, i) => <React.Fragment key={p.id}>{i > 0 && ', '}<mark className="new-name">{p.full_name}</mark></React.Fragment>) : shown[0].full_name}{!focusApplicant && s.people.length > named ? <span className="font-normal text-muted">, +{s.people.length - named}</span> : ''}</span><span className="text-[11.5px] text-muted">{focusApplicant ? (shown[0].live_status) : `${s.people.length} applicant${s.people.length > 1 ? 's' : ''}`}</span></span>

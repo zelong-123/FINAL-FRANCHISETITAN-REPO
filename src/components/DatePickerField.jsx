@@ -43,14 +43,14 @@ const parseTyped = (text) => {
 const RESET = 'min-h-0! h-auto! p-0! rounded-none! shadow-none! appearance-none! [background:transparent]! [font-family:inherit]!';
 
 // Master Schedule "Custom" calendar nav: chevron in a bordered rounded square.
-const NAV_BUTTON = `grid place-items-center w-[30px] h-[30px] p-0! min-h-0! rounded-none! appearance-none! [font-family:inherit]! border! border-[#2A3650]! [background:transparent]! text-[#C9D1E0]! shadow-none! [transition:background_.15s_ease,_border-color_.15s_ease,_color_.15s_ease] hover:text-[#fff]! hover:border-[#5B7FC4]! hover:[background:#2B3F6B]! light:border-line! light:text-muted! light:hover:text-text! light:hover:[background:var(--hover)]!`;
+const NAV_BUTTON = `grid place-items-center w-[30px] h-[30px] p-0! min-h-0! rounded-none! appearance-none! [font-family:inherit]! border! border-[#2A3650]! [background:transparent]! text-[#C9D1E0]! shadow-none! [transition:background_.15s_ease,_border-color_.15s_ease,_color_.15s_ease] hover:text-[#fff]! hover:border-[#5B7FC4]! hover:[background:#2B3F6B]!`;
 
-const ICON_BUTTON = `absolute right-[3px] top-1/2 -translate-y-1/2 grid place-items-center w-[24px] h-[24px] p-0! min-h-0! appearance-none! border-0! rounded-none! [background:transparent]! text-[#8591A8]! shadow-none! [transition:color_.15s_ease] hover:text-[#eef2fb]! light:text-muted! light:hover:text-text!`;
+const ICON_BUTTON = `absolute right-[3px] top-1/2 -translate-y-1/2 grid place-items-center w-[24px] h-[24px] p-0! min-h-0! appearance-none! border-0! rounded-none! [background:transparent]! text-[#8591A8]! shadow-none! [transition:color_.15s_ease] hover:text-[#eef2fb]!`;
 
 // Sits just inside the calendar icon and empties the field without opening the popup.
-const CLEAR_BUTTON = `absolute right-[28px] top-1/2 -translate-y-1/2 grid place-items-center w-[20px] h-[20px] p-0! min-h-0! appearance-none! border border-transparent! rounded-[6px]! [background:transparent]! text-[#8591A8]! shadow-none! [transition:color_.15s_ease,_background_.15s_ease] hover:text-[#eef2fb]! hover:[background:rgba(255,_255,_255,_.08)]! light:text-muted! light:hover:text-text! light:hover:[background:var(--hover)]!`;
+const CLEAR_BUTTON = `absolute right-[28px] top-1/2 -translate-y-1/2 grid place-items-center w-[20px] h-[20px] p-0! min-h-0! appearance-none! border border-transparent! rounded-[6px]! [background:transparent]! text-[#8591A8]! shadow-none! [transition:color_.15s_ease,_background_.15s_ease] hover:text-[#eef2fb]! hover:[background:rgba(255,_255,_255,_.08)]!`;
 
-const DAY_CELL = 'w-full h-[40px] p-0! min-h-0! rounded-none! appearance-none! [font-family:inherit]! [background:transparent]! [border-top:0]! [border-left:0]! [border-right:0]! [border-bottom:1px_solid_#17203A]! text-[15px]! font-[700]! tabular-nums [transition:box-shadow_.15s_ease,_color_.15s_ease] light:[background:transparent]! light:[border-bottom-color:var(--border)]!';
+const DAY_CELL = 'w-full h-[40px] p-0! min-h-0! rounded-none! appearance-none! [font-family:inherit]! [background:transparent]! [border-top:0]! [border-left:0]! [border-right:0]! [border-bottom:1px_solid_#17203A]! text-[15px]! font-[700]! tabular-nums [transition:box-shadow_.15s_ease,_color_.15s_ease]';
 
 /**
  * Date field with a themed calendar popup (#0B0F19) because the native
@@ -209,13 +209,13 @@ export default function DatePickerField({
           role="dialog"
           aria-label="Choose date"
           style={{ left: anchor.left, top: anchor.top, bottom: anchor.bottom }}
-          className="fixed z-[1200] w-[252px] max-w-[calc(100vw_-_16px)] p-[10px] border border-[#1B2437] rounded-none [background:#070A13] [box-shadow:0_18px_44px_rgba(3,7,18,.55)] light:border-line light:[background:var(--panel)] light:[box-shadow:var(--shadow-md)]"
+          className="fixed z-[1200] w-[252px] max-w-[calc(100vw_-_16px)] p-[10px] border border-[#1B2437] rounded-none [background:#070A13] [box-shadow:0_18px_44px_rgba(3,7,18,.55)]"
         >
           <div className="flex items-center justify-between gap-2 mb-[8px]">
             <button type="button" aria-label="Previous month" onClick={() => shiftMonth(-1)} className={NAV_BUTTON}>
               <FaChevronLeft aria-hidden="true" className="text-[12px]" />
             </button>
-            <strong className="text-[13px]! font-[750]! tracking-[-.01em] text-[#F1F4FB]! light:text-text!">
+            <strong className="text-[13px]! font-[750]! tracking-[-.01em] text-[#F1F4FB]!">
               {MONTHS[viewMonth]} {viewDate.getFullYear()}
             </strong>
             <button type="button" aria-label="Next month" onClick={() => shiftMonth(1)} className={NAV_BUTTON}>
@@ -223,9 +223,9 @@ export default function DatePickerField({
             </button>
           </div>
 
-          <div className="grid grid-cols-7 [background:#131C2C] light:[background:var(--surface-subtle)]">
+          <div className="grid grid-cols-7 [background:#131C2C]">
             {WEEKDAYS.map((label) => (
-              <span key={label} className="grid place-items-center h-[26px] text-[9.5px] font-[800] tracking-[.04em] text-[#8B96AC] light:text-muted">
+              <span key={label} className="grid place-items-center h-[26px] text-[9.5px] font-[800] tracking-[.04em] text-[#8B96AC]">
                 {label.toUpperCase()}
               </span>
             ))}
@@ -237,12 +237,12 @@ export default function DatePickerField({
               const selected = key === value;
               const outside = date.getMonth() !== viewMonth;
               // Neighbouring months are blank, like the Master Schedule calendar (arrows change month).
-              if (outside) return <span key={key} aria-hidden="true" className="h-[40px] [border-bottom:1px_solid_#17203A] light:[border-bottom-color:var(--border)]" />;
+              if (outside) return <span key={key} aria-hidden="true" className="h-[40px] [border-bottom:1px_solid_#17203A]" />;
               const blocked = Boolean((min && key < min) || (max && key > max));
               // Selection/hover are painted with an inset shadow so the flat cell keeps no fill or border radius.
               const tone = selected
-                ? '[box-shadow:inset_0_0_0_999px_rgba(91,_124,_250,.18)]! text-[#fff]! light:[box-shadow:inset_0_0_0_999px_color-mix(in_srgb,_var(--accent)_16%,_transparent)]! light:text-text!'
-                : `text-[#F1F4FB]! light:text-text! hover:[box-shadow:inset_0_0_0_999px_rgba(255,_255,_255,.05)]! light:hover:[box-shadow:inset_0_0_0_999px_var(--hover)]! ${key === today ? 'text-[#9DB2FF]! light:text-accent-text!' : ''}`;
+                ? '[box-shadow:inset_0_0_0_999px_rgba(91,_124,_250,.18)]! text-[#fff]!'
+                : `text-[#F1F4FB]! hover:[box-shadow:inset_0_0_0_999px_rgba(255,_255,_255,.05)]! ${key === today ? 'text-[#9DB2FF]!' : ''}`;
               return (
                 <button
                   key={key}
@@ -267,7 +267,7 @@ export default function DatePickerField({
                 if (value) onChange?.('');
                 setOpen(false);
               }}
-              className={`${RESET} justify-self-start border-0! text-[11.5px]! font-[650]! text-[#7D89A0]! hover:text-[#eef2fb]! light:text-muted! light:hover:text-text!`}
+              className={`${RESET} justify-self-start border-0! text-[11.5px]! font-[650]! text-[#7D89A0]! hover:text-[#eef2fb]!`}
             >
               Clear
             </button>
@@ -275,7 +275,7 @@ export default function DatePickerField({
               type="button"
               onClick={() => pick(today)}
               disabled={Boolean((min && today < min) || (max && today > max))}
-              className={`${RESET} justify-self-center border-0! text-[12px]! font-[700]! text-[#8FA8FF]! hover:text-[#B4C6FF]! light:text-accent-text! disabled:opacity-[.4]`}
+              className={`${RESET} justify-self-center border-0! text-[12px]! font-[700]! text-[#8FA8FF]! hover:text-[#B4C6FF]! disabled:opacity-[.4]`}
             >
               Today
             </button>

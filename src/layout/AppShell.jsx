@@ -33,7 +33,7 @@ export default function AppShell() {
   // Blue numbers (Inquiries, Applicants, Activities, Supply requests): items waiting on this user.
   const [taskByPath, setTaskByPath] = useState({});
 
-  // Red dots on module tabs: unread notifications grouped by the page they open.
+  // Blue dots on module tabs: unread notifications grouped by the page they open.
   // The same effect also listens for the Header bell's instant
   // "herald:notifications-updated" broadcast, so dots clear without the 30s poll.
   useEffect(() => {

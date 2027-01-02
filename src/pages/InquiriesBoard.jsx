@@ -260,7 +260,7 @@ export default function InquiriesBoard() {
                       {filtered && <button type="button" className="ui-btn ui-btn-tertiary" onClick={clearFilters}>Clear filters</button>}
                     </EmptyArt>
                   )}
-                  <PageTurn paged={paged}>{parts.map((g) => (
+                  <PageTurn paged={paged} enter={loading && !data ? '' : `view:${view}`}>{parts.map((g) => (
                     <Group key={g.key} group={g} open={!isFolded(g)} rowProps={rowProps}
                       onToggle={(open) => { setByHand((f) => ({ ...f, [g.key]: !open })); if (open) paged.setPage(Math.floor(g.at / paged.perPage) + 1); }} />
                   ))}</PageTurn>
@@ -291,7 +291,7 @@ function Group({ group, open, onToggle, rowProps }) {
   const down = open && move !== 'out';
   return (
     <div role="rowgroup" aria-label={group.label}>
-      <button type="button" aria-expanded={down} onClick={toggle} className="ui-focus w-full min-h-[42px] px-[16px] flex items-center gap-[10px] border-0 border-b border-line bg-surface-subtle text-left text-text cursor-pointer transition-colors hover:bg-hover">
+      <button type="button" data-enter="" aria-expanded={down} onClick={toggle} className="ui-focus w-full min-h-[42px] px-[16px] flex items-center gap-[10px] border-0 border-b border-line bg-surface-subtle text-left text-text cursor-pointer transition-colors hover:bg-hover">
         <FaChevronDown aria-hidden="true" className={`flex-none text-[10px] text-muted transition-transform duration-200 ${down ? '' : '-rotate-90'}`} />
         <span className="flex-none text-[13px] font-semibold">{group.label}</span><span className="flex-none text-[12.5px] text-muted tabular-nums">{group.rows.length}</span>
         {!down && group.rows.some((r) => rowProps.newsOf(r)) && <NewsDot news="Something new in this group" />}
@@ -319,7 +319,7 @@ function LeadRow({ r, first, role, now, newsOf, leaving, picked, onOpen, onKey }
   const step = nextStep(r, role);
   const hint = r.status === 'new' ? NEW_HINT[r.contact_state] ?? NEW_HINT.none : r.status === 'endorsed' ? (missingFor(r) || (role === 'admin' ? 'Ready to create' : 'With Admin')) : r.applicant?.applicant_code;
   return (
-    <div data-row={r.id} role="row" aria-selected={on} tabIndex={on || (picked == null && first) ? 0 : -1} onClick={() => onOpen(r)} onKeyDown={(e) => { if (e.target === e.currentTarget) onKey(e, r); }}
+    <div data-row={r.id} data-enter="" role="row" aria-selected={on} tabIndex={on || (picked == null && first) ? 0 : -1} onClick={() => onOpen(r)} onKeyDown={(e) => { if (e.target === e.currentTarget) onKey(e, r); }}
       className={`group/row relative ${GRID} min-h-[62px] scroll-mt-[calc(var(--header-height,72px)+90px)] scroll-mb-[12px] py-[9px] border-b border-line cursor-pointer text-text transition-colors duration-150 outline-none focus-visible:shadow-[inset_0_0_0_2px_var(--primary-text)] ${leaving === r.id ? 'ui-row-out' : ''} ${on ? 'bg-[color-mix(in_srgb,var(--primary)_13%,transparent)]' : recent ? 'ui-row-new bg-[color-mix(in_srgb,var(--primary)_5%,transparent)] hover:bg-hover' : 'hover:bg-hover'}`}>
       <span role="gridcell" className="flex items-center gap-[12px] min-w-0">
         <ProfileIcon size={36} className="@max-[400px]/table:hidden" />

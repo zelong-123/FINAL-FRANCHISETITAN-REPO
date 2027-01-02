@@ -56,7 +56,7 @@ const humanTime = (value) => {
 };
 
 // Same input recipe the shared `Field` uses, so the POD form matches every other form in the app.
-const FIELD = 'w-full h-[42px] rounded-[9px] border border-input-line px-[11px] text-text text-[13.5px] [background:var(--input-bg)] [color-scheme:dark] light:[color-scheme:light] [transition:border-color_.12s_ease,_box-shadow_.12s_ease,_background_.12s_ease] placeholder:text-placeholder hover:border-line-strong focus:border-accent focus:outline-none focus:[box-shadow:0_0_0_3px_color-mix(in_srgb,_var(--accent)_11%,_transparent)] focus:[background:var(--input-focus-bg)] disabled:opacity-[.6] disabled:cursor-not-allowed';
+const FIELD = 'w-full h-[42px] rounded-[9px] border border-input-line px-[11px] text-text text-[13.5px] [background:var(--input-bg)] [color-scheme:dark] [transition:border-color_.12s_ease,_box-shadow_.12s_ease,_background_.12s_ease] placeholder:text-placeholder hover:border-line-strong focus:border-accent focus:outline-none focus:[box-shadow:0_0_0_3px_color-mix(in_srgb,_var(--accent)_11%,_transparent)] focus:[background:var(--input-focus-bg)] disabled:opacity-[.6] disabled:cursor-not-allowed';
 const SURFACE = '[background:var(--input-bg)]';
 const LABEL = 'flex items-center justify-between gap-[10px] mb-[6px] text-text-secondary text-[12.5px] font-[650]';
 const TAG = 'flex-none text-[10.5px] font-[720] uppercase tracking-[.08em] text-muted';

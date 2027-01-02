@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { FaImage, FaPlus, FaTrashCan, FaUtensils } from 'react-icons/fa6';
+import { FaImage, FaPlus, FaTrashCan } from 'react-icons/fa6';
 import { brandColor, FALLBACK_BRAND_COLOR } from '../lib/brandColors';
 import { api, firstValidationMessage } from '../lib/api';
 import useRemote from '../lib/useRemote';
@@ -14,6 +14,7 @@ import SlidingPagination from '../components/SlidingPagination';
 import { PRODUCT_IMAGE_ACCEPT, productImageError } from '../lib/productImage';
 import EmptyArt from '../components/EmptyArt';
 import Clearable from '../components/Clearable';
+import { TOOL } from '../components/supply/supplyStyles';
 
 const EMPTY_FORM = { name: '', brand_id: '', description: '', is_active: false };
 const PAGE_SIZE = 10;
@@ -94,42 +95,42 @@ export default function Products() {
   const brandName = (id) => brands.find((brand) => Number(brand.id) === Number(id))?.name || '—';
 
   return (
-    <div className="page-container w-full m-[0_auto] px-[14px] min-[861px]:pl-[34px] min-[861px]:pr-[20px] pt-[18px] pb-[24px] [--sr-accent:var(--accent,_#2f7de1)] [--sr-accent-soft:rgba(47,_125,_225,_0.18)] [--sr-text:var(--text,_#f4f4f5)] [--sr-muted:var(--text-muted,_#a1a1aa)] [--sr-border:var(--border,_#2e2e33)] [--sr-border-strong:var(--border-strong,_#3f3f46)] [--sr-surface-hover:var(--surface-hover,_rgba(255,_255,_255,_0.04))] [--sr-danger:var(--danger-text,_#f87171)] [--sr-success:var(--success-text,_#4ade80)] [--sr-todo:#3a3a40] products-page [&_td_small]:block [&_td_small]:mt-[2px] [&_td_small]:text-muted [&_.ghost-button_svg]:w-[11px] [&_.ghost-button_svg]:h-[11px] later-2:[&_td_small]:text-[13px]">
+    <div className="page-container w-full m-[0_auto] px-[14px] min-[861px]:pl-[34px] min-[861px]:pr-[20px] pt-[18px] pb-[24px] [--sr-accent:var(--accent,_#2f7de1)] [--sr-accent-soft:rgba(47,_125,_225,_0.18)] [--sr-text:var(--text,_#f4f4f5)] [--sr-muted:var(--text-muted,_#a1a1aa)] [--sr-border:var(--border,_#2e2e33)] [--sr-border-strong:var(--border-strong,_#3f3f46)] [--sr-surface-hover:var(--surface-hover,_rgba(255,_255,_255,_0.04))] [--sr-danger:var(--danger-text,_#f87171)] [--sr-success:var(--success-text,_#4ade80)] [--sr-todo:#3a3a40] products-page">
       <PageTitle className="mb-[14px]">Products</PageTitle>
       <Notice type="success">{notice}</Notice>
       <Notice type="error">{remote.error || actionError}</Notice>
 
-      <section className="data-panel overflow-hidden mb-[18px] border border-line rounded-[19px] [background:color-mix(in_srgb,_var(--panel)_96%,_transparent)] [box-shadow:var(--shadow-sm)] [transition:border-color_.2s_ease,_box-shadow_.2s_ease] hover:border-line-strong hover:[box-shadow:var(--shadow-md)] [.branch-detail-grid_&]:m-0 [.branch-portal-financial>&]:p-[18px] [.branch-portal-financial>section&]:p-[18px] [.branch-portal-financial_&>h2]:m-[0_0_8px] [.branch-portal-financial_&>h2]:text-text [.branch-portal-financial_&>h2]:text-[14px] [.branch-portal-financial_&>h2]:tracking-[-.02em] [.branch-portal-financial_&>p]:m-[0_0_14px] [.branch-portal-financial_&>p]:text-muted [.branch-portal-financial_&>p]:text-[10px] [.branch-portal-financial_&>p]:leading-[1.65]">
-        <SkeletonShape when={remote.loading && !remote.data} label="Loading the filters">
-        <div className="[.products-page_&]:grid [.products-page_&]:grid-cols-[190px_minmax(0,_1fr)_auto] [.products-page_&]:gap-[10px] [.products-page_&]:items-center [.products-page_&_select]:min-h-[40px] [.products-page_&_select]:w-full [.products-page_&_select]:p-[0_12px] [.products-page_&_select]:border [.products-page_&_select]:border-line [.products-page_&_select]:rounded-[10px] [.products-page_&_select]:text-text [.products-page_&_select]:[background:var(--input-bg,_var(--surface-subtle))] max-[981px]:later:[.products-page_&]:grid-cols-[minmax(0,_1fr)] later:[.products-page_&]:m-0 [.products-page_&]:p-[14px_18px] [.products-page_&]:border-b [.products-page_&]:border-b-line later:[.products-page_&_select]:text-[14px]">
-          <Clearable on={brandId} onClear={() => { setBrandId(''); setPage(1); }} what="brand" className="flex w-full min-w-0">
-            <select value={brandId} onChange={(event) => { setBrandId(event.target.value); setPage(1); }} aria-label="Filter by brand">
-              <option value="">All brands</option>
-              {brands.map((brand) => <option key={brand.id} value={brand.id}>{brand.name}</option>)}
-            </select>
-          </Clearable>
-          <Clearable on={search} onClear={() => setSearch('')} what="search" className="flex w-full min-w-0">
-            <input
-              className="[.products-page_&]:min-h-[40px] [.products-page_&]:w-full [.products-page_&]:p-[0_12px] [.products-page_&]:border [.products-page_&]:border-line [.products-page_&]:rounded-[10px] [.products-page_&]:text-text [.products-page_&]:[background:var(--input-bg,_var(--surface-subtle))] [.products-page_&::placeholder]:text-[color:var(--placeholder,_var(--muted))] later:[.products-page_&]:text-[14px]"
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              placeholder="Search product name or SKU"
-              aria-label="Search products"
-            />
-          </Clearable>
-          <button type="button" className="ui-btn ui-btn-primary" onClick={() => { setEditing(null); setActionError(''); setNotice(''); setFormOpen(true); }}>
-            <FaUtensils aria-hidden="true" /> Add product
-          </button>
-        </div>
-        </SkeletonShape>
+      <SkeletonShape when={remote.loading && !remote.data} label="Loading the filters">
+      <div className="flex flex-wrap items-center gap-[8px] mb-[12px]" role="search" aria-label="Product filters">
+        <Clearable on={search} onClear={() => setSearch('')} what="search" className="flex flex-[1_1_240px] min-w-[200px]">
+          <input
+            className={`${TOOL} w-full`}
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder="Search product name or SKU"
+            aria-label="Search products"
+          />
+        </Clearable>
+        <Clearable on={brandId} onClear={() => { setBrandId(''); setPage(1); }} what="brand">
+          <select className={`${TOOL} min-w-[150px]`} value={brandId} onChange={(event) => { setBrandId(event.target.value); setPage(1); }} aria-label="Filter by brand">
+            <option value="">All brands</option>
+            {brands.map((brand) => <option key={brand.id} value={brand.id}>{brand.name}</option>)}
+          </select>
+        </Clearable>
+        <button type="button" className="ui-btn ui-btn-primary" onClick={() => { setEditing(null); setActionError(''); setNotice(''); setFormOpen(true); }}>
+          <FaPlus aria-hidden="true" /> Add product
+        </button>
+      </div>
+      </SkeletonShape>
 
+      <section className="list-box mb-[18px]">
         <SkeletonShape when={waiting} label="Loading products">
         {products.length === 0 ? (
           (query || brandId
             ? <EmptyState art={query ? 'search' : 'products'} label={query ? 'No *products* found' : 'No *products* for this brand yet'} detail={query ? 'Check the spelling, or try another name or SKU.' : 'Add one, or choose another brand.'} />
             : <EmptyState art="products" label="No *products* yet" detail="Add a product with a picture and at least one ingredient, then set it active." />)
         ) : (
-          <div key={shownKey} className={`table-wrap ${waiting ? '' : 'inv-table-slide'} overflow-x-auto [.data-panel_&_table_tbody_tr[data-applicant-id]_td]:[vertical-align:middle]! later:[.data-panel_&_table_tbody_tr[data-applicant-id]_td]:pt-[14px]! later:[.data-panel_&_table_tbody_tr[data-applicant-id]_td]:pb-[14px]! later-2:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(3)]:text-[0.875rem]! later-2:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(3)]:font-[400]! [.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(3)]:leading-[1.35]! later-2:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(3)_small]:text-[0.8125rem]! [.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(3)_small]:font-[500]! later:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(3)_small]:mt-[3px]! later-2:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(4)]:text-[0.875rem]! later-2:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(4)]:font-[400]! later-3:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(5)]:text-[0.8125rem]! later-3:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(5)]:font-[450]! max-[721px]:later:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(1)_strong]:text-[1rem]! max-[721px]:later-4:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(2)]:text-[0.9375rem]! max-[721px]:later-4:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(3)]:text-[0.9375rem]! max-[721px]:later-4:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(4)]:text-[0.9375rem]! max-[721px]:later-2:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(1)_small]:text-[0.8125rem]! max-[721px]:later-2:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(2)_small]:text-[0.8125rem]! [.data-panel_&_table_tbody_tr.ap-row-readable]:cursor-pointer [.data-panel_&_table_tbody_tr.ap-row-readable]:[transition:background_.15s_ease] [.data-panel_&_table_tbody_tr.ap-row-readable:hover]:[background:rgba(123,_136,_255,_.06)] [.data-panel_&_table_tbody_tr.ap-row-readable.is-selected]:[background:rgba(123,_136,_255,_.12)] [.data-panel_&_table_tbody_tr.ap-row-readable_button]:cursor-pointer readable-list [&_table]:text-[14px] [&_th]:text-[12px] [&_th]:tracking-[.06em] [&_td_strong]:text-[15px] [&_td_strong]:font-[600] [&_td_small]:text-[13px] [&_td_button]:text-[13px]`}>
+          <div key={shownKey} className={`list-scroll ${waiting ? '' : 'rows-in-table'}`}>
             <table>
               <thead>
                 <tr>
@@ -144,7 +145,7 @@ export default function Products() {
                 {products.map((product) => (
                   <tr key={product.id} onMouseEnter={(event) => showPreviewLater(event, product)} onMouseLeave={hidePreview}>
                     <td>
-                      <div className="flex items-center gap-[10px] min-w-0 [&_strong]:block [&_strong]:text-text [&_small]:block [&_small]:mt-[2px] [&_small]:text-muted [&_small]:text-[9px] later:[&_strong]:text-[length:inherit]">
+                      <div className="flex items-center gap-[10px] min-w-0 [&_strong]:block">
                         <span className="w-[38px] h-[38px] flex-[0_0_auto] grid place-items-center overflow-hidden rounded-[10px] border border-line text-muted [background:var(--surface-subtle)] text-[14px] [&_img]:w-full [&_img]:h-full [&_img]:object-cover [.products-page_&]:w-[42px] [.products-page_&]:h-[42px]">
                           <ProductImage src={product.image_url} alt={product.name} fallback={<FaImage aria-hidden="true" />} />
                         </span>

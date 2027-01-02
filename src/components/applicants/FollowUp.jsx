@@ -13,10 +13,10 @@ import {
 // modal, and the Send reminder / Log follow-up / Put on hold / Close dialogs. Colors work in dark and light.
 
 const TONES = {
-  overdue: 'text-[#fb923c] border-[rgba(251,146,60,.45)] [background:rgba(251,146,60,.12)] light:text-[#c2410c] light:border-[rgba(194,65,12,.4)] light:[background:rgba(251,146,60,.14)]',
-  reminded: 'text-[#fbbf24] border-[rgba(251,191,36,.5)] [background:rgba(251,191,36,.12)] light:text-[#a16207] light:border-[rgba(161,98,7,.4)] light:[background:rgba(251,191,36,.16)]',
-  stalled: 'text-[#f87171] border-[rgba(248,113,113,.5)] [background:rgba(248,113,113,.12)] light:text-[#b91c1c] light:border-[rgba(185,28,28,.4)] light:[background:rgba(248,113,113,.14)]',
-  hold: 'text-[#a3adc2] border-[rgba(163,173,194,.45)] [background:rgba(163,173,194,.12)] light:text-[#475569] light:border-[rgba(71,85,105,.35)] light:[background:rgba(148,163,184,.16)]',
+  overdue: 'text-[#fb923c] border-[rgba(251,146,60,.45)] [background:rgba(251,146,60,.12)]',
+  reminded: 'text-[#fbbf24] border-[rgba(251,191,36,.5)] [background:rgba(251,191,36,.12)]',
+  stalled: 'text-[#f87171] border-[rgba(248,113,113,.5)] [background:rgba(248,113,113,.12)]',
+  hold: 'text-[#a3adc2] border-[rgba(163,173,194,.45)] [background:rgba(163,173,194,.12)]',
 };
 const ICONS = { clock: FaClock, warning: FaTriangleExclamation, bell: FaBell, pause: FaPause };
 // The same size and shape as the stage status chips (ApiUi StatusBadge), without their status colors.
@@ -54,7 +54,7 @@ export function FollowUpChip({ followUp, role = 'admin', onOpen, className = '' 
   return <span className={`${CHIP} ${TONES[chip.tone]} ${className}`} title={chip.tooltip} aria-describedby={describedBy}>{body}</span>;
 }
 
-const BUTTON = 'min-h-[32px] inline-flex items-center justify-center gap-[6px] p-[0_12px] border border-[#2b344c] rounded-[8px] bg-[#070A12] text-[#e6eaf5] text-[12px] font-[600] cursor-pointer hover:border-[#7b88ff] disabled:opacity-50 disabled:cursor-not-allowed focus-visible:[outline:2px_solid_#8175ff] focus-visible:[outline-offset:2px] light:bg-white light:text-text-secondary light:border-line-strong light:hover:bg-[#f1f4fb]';
+const BUTTON = 'min-h-[32px] inline-flex items-center justify-center gap-[6px] p-[0_12px] border border-[#2b344c] rounded-[8px] bg-[#070A12] text-[#e6eaf5] text-[12px] font-[600] cursor-pointer hover:border-[#7b88ff] disabled:opacity-50 disabled:cursor-not-allowed focus-visible:[outline:2px_solid_#8175ff] focus-visible:[outline-offset:2px]';
 const PRIMARY = 'min-h-[32px] inline-flex items-center justify-center gap-[6px] p-[0_14px] border border-transparent rounded-[8px] text-[#fff] text-[12px] font-[700] cursor-pointer [background:linear-gradient(135deg,_var(--accent),_var(--accent-2))] disabled:opacity-50 disabled:cursor-not-allowed focus-visible:[outline:2px_solid_#8175ff] focus-visible:[outline-offset:2px]';
 const dateOnly = (value) => manilaDateTimeLabel(value).replace(/,? \d+:\d+.*$/, '');
 
@@ -85,10 +85,10 @@ export function FollowUpSummary({ applicant, role, isAdmin, isAssignedSales, bus
   const salesButton = isAssignedSales && late;
   if (!state && !rows.length) return null;
   return (
-    <div className="grid gap-[8px] m-[10px_0_0] p-[10px_12px] border border-[#2b344c] rounded-[10px] [background:#0c111d] light:border-line light:[background:var(--panel-2)]">
+    <div className="grid gap-[8px] m-[10px_0_0] p-[10px_12px] border border-[#2b344c] rounded-[10px] [background:#0c111d]">
       {state && <span><FollowUpChip followUp={fu} role={role} /></span>}
       {rows.length > 0 && (
-        <dl className="grid gap-[3px] m-0 text-[13px] [&_dt]:inline [&_dt]:text-[#8f9bbd] light:[&_dt]:text-muted [&_dd]:inline [&_dd]:m-0">
+        <dl className="grid gap-[3px] m-0 text-[13px] [&_dt]:inline [&_dt]:text-[#8f9bbd] [&_dd]:inline [&_dd]:m-0">
           {rows.map(([label, text]) => <div key={label}><dt>{label}: </dt><dd>{text}</dd></div>)}
         </dl>
       )}
@@ -99,7 +99,7 @@ export function FollowUpSummary({ applicant, role, isAdmin, isAssignedSales, bus
               <FaBell aria-hidden="true" />Send reminder
             </button>
           )}
-          {isAdmin && late && nextReminder && <small className="text-[#8f9bbd] light:text-muted">Next reminder available at {manilaDateTimeLabel(nextReminder)}</small>}
+          {isAdmin && late && nextReminder && <small className="text-[#8f9bbd]">Next reminder available at {manilaDateTimeLabel(nextReminder)}</small>}
           {isAdmin && late && <button type="button" className={BUTTON} disabled={busy} onClick={() => onAction('hold')}><FaPause aria-hidden="true" />Put on hold</button>}
           {isAdmin && state === 'on_hold' && <button type="button" className={BUTTON} disabled={busy} onClick={() => onAction('release')}>Release hold</button>}
           {isAdmin && state === 'stalled' && <button type="button" className={BUTTON} disabled={busy} onClick={() => onAction('reassign')}>Reassign Sales</button>}

@@ -90,3 +90,14 @@ test('the deleted text is never returned: messages, polling (with deleted_ids), 
   assert.equal(heartbeat.status, 200);
   assert.equal(typeof heartbeat.json.data.total_unread, 'number');
 });
+
+test('the lists tell who somebody is: the role, and the branch of a franchise owner', async () => {
+  const people = (await call('GET', '/chat/directory', { token: admin })).json.data;
+  const owner = people.find((p: any) => p.department === 'franchisee');
+  const [branch] = await q(`select min(l.name) as name from franchise_locations l join franchisees f on f.id = l.franchisee_id where f.user_id = $1 and l.type = 'franchise' and l.is_active = true`, [owner.id]);
+  assert.ok(owner.branch === branch.name || String(owner.branch).startsWith(`${branch.name} +`), JSON.stringify(owner));
+  assert.equal(people.find((p: any) => p.id === Number(salesUser.id)).branch, null);
+  const room = (await call('GET', '/chat/channels', { token: admin })).json.data.find((c: any) => c.id === channelId);
+  assert.equal(room.role, 'sales');
+  assert.equal(room.other_user_id, Number(salesUser.id));
+});

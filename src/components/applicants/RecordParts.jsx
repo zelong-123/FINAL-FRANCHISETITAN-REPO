@@ -56,7 +56,7 @@ export function ConfirmBox({ title, name, sub, text, reason, error, busy, action
             <textarea ref={field} rows={3} maxLength={1000} required value={reason.value} disabled={busy} onChange={(e) => reason.onChange(e.target.value)} placeholder={reason.placeholder} className="ui-field font-normal text-[13px] p-[9px_11px] resize-none" /></label>
         )}
         {children}
-        {error && <p role="alert" className="m-0 text-[13px] text-[#f87171] light:text-[#c9374a]">{error}</p>}
+        {error && <p role="alert" className="m-0 text-[13px] text-[#f87171]">{error}</p>}
       </div>
       <div className="flex-none flex justify-end gap-[8px] p-[14px_24px] max-[640px]:p-4 border-t border-line">
         <SmallButton disabled={busy} onClick={onClose}>Cancel</SmallButton>

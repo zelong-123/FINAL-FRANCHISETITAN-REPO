@@ -16,7 +16,7 @@ export const routeTitles = {
   '/supply-requests': ['Supply requests', 'Ordering and fulfillment workflow'],
   '/estimated-requirement': ['Analytics and Forecasting', 'Usage-based demand and supply estimates'],
   '/estimated-requirement/network': ['Network requirement', 'Estimated need across branches against warehouse stock'],
-  '/chat': ['Department Messenger', 'Real-time team chat & direct messaging'],
+  '/chat': ['Messages', 'Real-time team chat & direct messaging'],
 };
 
 // Parent pages for nested routes, used to build the breadcrumb trail.

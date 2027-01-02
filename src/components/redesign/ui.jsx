@@ -291,10 +291,23 @@ export function usePaged(items, resetKey = '', perPage = 10, start = 1) {
   return { page: current, pages, total: items.length, perPage, setPage, turn, slice: items.slice((current - 1) * perPage, current * perPage) };
 }
 
-/** Around the rows of a paged table: the next page comes in from the right, the previous one from the left. */
-export const PageTurn = ({ paged, children }) => (
-  <div role="presentation" className="overflow-x-clip"><div key={paged.turn.n} role="presentation" className={paged.turn.way && `page-turn-${paged.turn.way}`}>{children}</div></div>
-);
+/** Around the rows of a paged table: the next page comes in from the right, the previous one from the left.
+ * `enter`: when the table has its data, a name for what it shows (the tab). Each time it changes, the rows marked
+ * with `data-enter` come in one after the other, once. Left empty while loading. */
+export function PageTurn({ paged, enter, children }) {
+  const box = useRef(null);
+  const [entering, setEntering] = useState(false);
+  const turned = useRef(0); // the page turns already shown when the rows last came in
+  useLayoutEffect(() => {
+    if (!enter) return undefined;
+    box.current?.querySelectorAll('[data-enter]').forEach((row, i) => row.style.setProperty('--i', Math.min(i, 11)));
+    turned.current = paged.turn.n;
+    setEntering(true);
+    const t = setTimeout(() => setEntering(false), 800);
+    return () => { clearTimeout(t); setEntering(false); };
+  }, [enter]); // eslint-disable-line react-hooks/exhaustive-deps
+  return <div ref={box} role="presentation" className={`overflow-x-clip ${entering ? 'rows-in' : ''}`}><div key={paged.turn.n} role="presentation" className={paged.turn.way && paged.turn.n !== turned.current ? `page-turn-${paged.turn.way}` : ''}>{children}</div></div>;
+}
 
 /** The blinking blue dot beside a name: something new, until the record is opened. */
 export const NewsDot = ({ news, className = '' }) => (news ? <span role="img" aria-label={`New: ${news}`} title={`${news}: click to view`} className={`session-dot flex-none ${className}`} /> : null);

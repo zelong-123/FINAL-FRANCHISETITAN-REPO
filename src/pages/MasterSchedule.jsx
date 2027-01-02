@@ -53,7 +53,7 @@ export default function MasterSchedule({ embedded = false, refreshKey = 0, sessi
   const isAdmin = permissions.merge;
 
   const [range, setRange] = useState(null);
-  // Day view is the default; the chart date and the mini-calendar month are separate.
+  // The chart date and the mini-calendar month are separate.
   const [viewDate, setViewDate] = useState(() => manilaToday());
   const todayDate = useMemo(() => manilaToday(), []);
   const [miniMonth, setMiniMonth] = useState(() => monthOf(manilaToday()));
@@ -126,13 +126,27 @@ export default function MasterSchedule({ embedded = false, refreshKey = 0, sessi
   const dayDate = isWeekend(viewDate) ? shiftBusinessDay(viewDate, 1) : viewDate;
   const pickDay = (date) => setViewDate(date);
 
-  // Day is the default. The mode lives in the URL (?mode=day|week|month) so refresh and links keep it.
-  const mode = ['day', 'week', 'month'].includes(searchParams.get('mode')) ? searchParams.get('mode') : 'day';
+  // Week is the default. The mode lives in the URL (?mode=day|week|month) so refresh and links keep it.
+  const mode = ['day', 'week', 'month'].includes(searchParams.get('mode')) ? searchParams.get('mode') : 'week';
   const setMode = (next) => { setMaxWanted(false); if (next === 'month') setOnlyStatus(''); setWeekSlide('ms-cal-grid-next'); if (next !== 'month') setMiniMonth(monthOf(dayDate)); setSearchParams((params) => { params.set('mode', next); return params; }); };
   const weekStart = mondayOf(dayDate);
   // Month view, maximized: the calendar covers the header and the tools, every week fits without scrolling.
   const [maxWanted, setMaxWanted] = useState(false);
   const maxed = maxWanted && mode === 'month';
+  // Month view: the page moves so that only the tools and the calendar are in view.
+  const tools = useRef(null);
+  const opened = useRef(false); // the first time, the page itself is still opening
+  useEffect(() => {
+    const wait = opened.current ? 30 : 420;
+    opened.current = true;
+    if (mode !== 'month') return undefined;
+    const t = setTimeout(() => {
+      if (!tools.current) return;
+      const header = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--header-height')) || 72;
+      window.scrollTo({ top: window.scrollY + tools.current.getBoundingClientRect().top - header - 12, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    }, wait);
+    return () => clearTimeout(t);
+  }, [mode]);
   const chartBox = useRef(null);
   const calendar = useRef(null);
   const covered = Boolean(detailId || form || drop);
@@ -435,7 +449,7 @@ export default function MasterSchedule({ embedded = false, refreshKey = 0, sessi
       <Notice type="error">{error || feed.error}</Notice>
       <Notice type="success">{notice}</Notice>
 
-      <div className="flex flex-wrap items-center gap-[8px_10px] mb-[14px]" role="group" aria-label="Calendar filters">
+      <div ref={tools} className="flex flex-wrap items-center gap-[8px_10px] mb-[14px]" role="group" aria-label="Calendar filters">
           <div className="inline-flex gap-[2px] p-[3px] border border-line rounded-[10px] [background:var(--input-bg)]" role="group" aria-label="Calendar view">
             {[['month', 'Month'], ['week', 'Week'], ['day', 'Day']].map(([value, text]) => (
               <button

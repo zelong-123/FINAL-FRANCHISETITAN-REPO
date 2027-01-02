@@ -1,6 +1,6 @@
 @import "tailwindcss";
 
-/* The light and dark values are in the base layer below (:root and [data-theme='light']). */
+/* The values are in the base layer below (:root). The app has one look: dark. */
 @theme inline {
   --color-bg: var(--bg);
   --color-panel: var(--panel);
@@ -73,9 +73,6 @@
 /* Laptops with little height: the sign-in card tightens, width behaviour unchanged. */
 @custom-variant short-laptop (@media (max-height: 800px) and (min-width: 941px));
 
-/* The app's light theme is an attribute on <html>, not a media query. */
-@custom-variant light (:root[data-theme='light'] &);
-
 /* Old CSS: same specificity, later rule wins. Tailwind sorts its own way, so a later rule that must win such a tie says so. */
 @custom-variant later (&:not(z));
 @custom-variant later-2 (&:not(z):not(z));
@@ -134,7 +131,6 @@
 @layer base {
   :root { --image-1: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%238f9ab2' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 8l4 4 4-4'/%3E%3C/svg%3E"); --image-2: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%238590a8' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
   :root { font-family: Inter, ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; font-synthesis: none; text-rendering: optimizeLegibility; -webkit-font-smoothing: antialiased; --bg: #070a12; --bg-elevated: #0b0f1b; --panel: #101522; --panel-2: #151c2c; --panel-3: #1a2235; --surface-subtle: rgba(255, 255, 255, .035); --surface-strong: rgba(255, 255, 255, .075); --hover: rgba(255, 255, 255, .055); --active: rgba(92, 126, 255, .13); --text: #f3f6ff; --text-secondary: #c9d1e4; --muted: #8f9ab2; --placeholder: #657087; --border: rgba(226, 232, 255, .085); --border-strong: rgba(226, 232, 255, .145); --grid-line: rgba(255, 255, 255, .025); --input-bg: rgba(6, 10, 20, .62); --input-focus-bg: rgba(9, 14, 27, .82); --input-border: rgba(226, 232, 255, .12); --accent: #6687ff; --accent-2: #8b6dff; --accent-text: #9db2ff; --success: #32c997; --success-text: #75e2bd; --warning: #f4b84a; --warning-text: #ffd284; --danger: #f56d7d; --danger-text: #ff9daa; --info: #54a8ff; --shadow-sm: 0 8px 22px rgba(0, 0, 0, .14); --shadow-md: 0 18px 50px rgba(0, 0, 0, .22); --shadow-lg: 0 28px 70px rgba(0, 0, 0, .34); --shadow-xl: 0 40px 110px rgba(0, 0, 0, .48); --sidebar-width: 282px; --sidebar-collapsed-width: 82px; --header-height: 76px; }
-  :root[data-theme='light'] { --bg: #f5f7fb; --bg-elevated: #edf1f8; --panel: #ffffff; --panel-2: #f8faff; --panel-3: #eef2fa; --surface-subtle: rgba(27, 42, 76, .035); --surface-strong: rgba(27, 42, 76, .075); --hover: rgba(53, 75, 125, .055); --active: rgba(73, 105, 235, .1); --text: #172033; --text-secondary: #3e4b64; --muted: #6e7b94; --placeholder: #9ba5b7; --border: rgba(26, 42, 75, .09); --border-strong: rgba(26, 42, 75, .15); --grid-line: rgba(27, 42, 76, .035); --input-bg: #f8faff; --input-focus-bg: #ffffff; --input-border: rgba(26, 42, 75, .13); --accent: #4869eb; --accent-2: #7654dd; --accent-text: #3e5fd3; --success: #13986d; --success-text: #087a57; --warning: #d58a15; --warning-text: #9d6207; --danger: #d94b5c; --danger-text: #bd3546; --info: #267bcf; --shadow-sm: 0 8px 24px rgba(43, 58, 91, .07); --shadow-md: 0 18px 48px rgba(43, 58, 91, .10); --shadow-lg: 0 28px 70px rgba(43, 58, 91, .14); --shadow-xl: 0 40px 100px rgba(43, 58, 91, .18); }
   * { box-sizing: border-box; }
   html { min-width: 320px; min-height: 100%; background: var(--bg); scroll-behavior: smooth; }
   body { color: var(--text); background: radial-gradient(circle at 100% 0%, color-mix(in srgb, var(--accent) 8%, transparent), transparent 33%),
@@ -483,8 +479,6 @@
    the normal input surface so the text stays readable. */
 .ms-form input[type='date'],
 .ms-form input[type='time'] { background: #070a13; color-scheme: dark; }
-:root[data-theme='light'] .ms-form input[type='date'],
-:root[data-theme='light'] .ms-form input[type='time'] { background: var(--input-bg); color-scheme: light; }
 
 /* Applicants combobox in the session modal: `Field` styles every input it contains, which made the
    old search box and checkboxes heavy. These two stay plain inside that styled container. */
@@ -514,9 +508,6 @@ button:disabled { opacity: .52; cursor: not-allowed; }
 tbody tr:last-child td { border-bottom: 0; }
 tbody tr:hover { background: var(--hover); }
 td button:hover:not(:disabled) { color: var(--text); border-color: var(--border-strong); background: var(--hover); transform: translateY(-1px); }
-:root[data-theme='light'] .applicant-row-actions > button:not(.primary-button) { background: #fff !important; color: #3e4b64 !important; border: 1px solid #d5dcea !important; }
-:root[data-theme='light'] .applicant-row-actions > button:not(.primary-button):hover:not(:disabled) { background: #f1f4fb; color: #172033; }
-:root[data-theme='light'] .applicant-row-actions > .primary-button { color: #fff !important; border-color: transparent !important; background: linear-gradient(135deg, var(--accent), var(--accent-2)) !important; }
 #update-applicant-form { color: #dce2ef; font-size: 12px; }
 #update-applicant-form input,
 #update-applicant-form select,
@@ -630,21 +621,6 @@ td button:hover:not(:disabled) { color: var(--text); border-color: var(--border-
   0% { transform: scale(1); }
   50% { transform: scale(1.1); }
   100% { transform: scale(1); }
-}
-@keyframes messenger-pop-in {
-  from {
-    opacity: 0;
-    transform: translateY(18px) scale(0.96);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
-@keyframes pulse-ring {
-  0% { transform: scale(0.95); opacity: 0.8; }
-  50% { transform: scale(1.3); opacity: 1; }
-  100% { transform: scale(0.95); opacity: 0.8; }
 }
 @keyframes applicant-select-blink {
   0%,
@@ -814,7 +790,6 @@ td button:hover:not(:disabled) { color: var(--text); border-color: var(--border-
 
 /* Applicant Pipeline native select menus use the same theme surface as the column picker. */
 .applicant-pipeline-page [aria-label='Date range and filters'] select { color-scheme: dark; }
-:root[data-theme='light'] .applicant-pipeline-page [aria-label='Date range and filters'] select { color-scheme: light; }
 .applicant-pipeline-page [aria-label='Date range and filters'] select option {
   color: var(--text);
   background-color: var(--panel);
@@ -1018,46 +993,16 @@ td button:hover:not(:disabled) { color: var(--text); border-color: var(--border-
 .ap-detail-panel [role='listitem'] .ap-folder-remarks { font-size: 12px; }
 .ap-detail-panel table td { font-size: 13px; }
 .ap-detail-panel table th { font-size: 11px; }
-:root:not([data-theme='light']) .ap-detail-panel [role='listitem'] { background: #161d2e !important; border-color: #2e3850 !important; }
-:root:not([data-theme='light']) .ap-detail-panel [role='listitem']:hover { background: #1c2539 !important; }
-:root[data-theme='light'] .ap-detail-panel [role='listitem'] { background: #fff !important; }
+:root:root .ap-detail-panel [role='listitem'] { background: #161d2e !important; border-color: #2e3850 !important; }
+:root:root .ap-detail-panel [role='listitem']:hover { background: #1c2539 !important; }
 
 /* Application Detail modal footer: every button shares one size and style. */
 .footer-action-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 38px; padding: 0 14px; border-radius: 9px; border: 1px solid #353e57; background: #1a2133; color: #e7e9f2; font-size: 13px; font-weight: 600; line-height: 1; cursor: pointer; transition: background .15s ease, border-color .15s ease, color .15s ease; }
 .footer-action-btn:hover:not(:disabled) { background: #232c44; border-color: #4b5878; }
 .footer-action-btn:focus-visible { outline: 3px solid color-mix(in srgb, var(--accent) 35%, transparent); outline-offset: 2px; }
 .footer-action-btn:disabled { opacity: .45; cursor: not-allowed; }
-:root[data-theme='light'] .footer-action-btn { background: #fff; border-color: #d5dcea; color: #3e4b64; }
-:root[data-theme='light'] .footer-action-btn:hover:not(:disabled) { background: #f1f4fb; border-color: #b8c3da; color: #172033; }
 
 /* Light mode: Activities calendar grid, split layout and Scheduled side panel. Dark mode is untouched. */
-:root[data-theme='light'] .activities-page .big-calendar-split { background: var(--panel) !important; border-color: var(--border) !important; }
-:root[data-theme='light'] .activities-page .big-calendar-split > section { background: var(--panel) !important; border-color: var(--border) !important; }
-:root[data-theme='light'] .activities-page .big-calendar-split > section:first-child { border-right: 1px solid var(--border) !important; }
-:root[data-theme='light'] .activities-page .big-calendar-day:not(.is-weekend):not(.is-empty) { background: var(--panel-2) !important; border-color: var(--border) !important; }
-:root[data-theme='light'] .activities-page .big-calendar-day.is-clickable:hover { background: #eef2ff !important; }
-:root[data-theme='light'] .activities-page .big-calendar-day.is-weekend { background: #f1f3f8 !important; }
-:root[data-theme='light'] .activities-page .cal-nav { background: var(--panel-2) !important; border-color: var(--border) !important; }
-:root[data-theme='light'] .activities-page .cal-nav-select { background-color: #fff !important; color: var(--text) !important; border-color: var(--border) !important; color-scheme: light; }
-:root[data-theme='light'] .activities-page .cal-nav > button:not(:last-child) { color: var(--text-secondary) !important; }
-:root[data-theme='light'] .activities-page .cal-nav > button:last-child:disabled { background: var(--panel-2) !important; color: var(--muted) !important; }
-:root[data-theme='light'] .activities-page .big-calendar-split h2,
-:root[data-theme='light'] .activities-page .big-calendar-split .panel-heading-copy span { color: var(--text) !important; }
-:root[data-theme='light'] .activities-page .big-calendar-split .panel-heading-copy span:not(:first-child) { color: var(--muted) !important; }
-:root[data-theme='light'] .activities-page .big-calendar-split > section:last-child > div > div[class*='border-[#2a3350]'] { background: var(--panel-2) !important; border-color: var(--border) !important; }
-:root[data-theme='light'] .activities-page .big-calendar-split > section:last-child h3 { color: var(--text) !important; }
-:root[data-theme='light'] .activities-page .big-calendar-split
-:root[data-theme='light'] .activities-page .big-calendar-split button[class*='[background:#0c1224]'] { background: #fff !important; color: var(--text) !important; border-color: rgba(72, 105, 235, 0.45) !important; }
-:root[data-theme='light'] .activities-page .big-calendar-split button[class*='[background:#0c1224]'] small { color: var(--text) !important; }
-:root[data-theme='light'] .activities-page .big-calendar-split > section:last-child div[class*='[background:#151c2c]'] { background: var(--panel-2) !important; border-color: var(--border) !important; }
-:root[data-theme='light'] .activities-page .big-calendar-split > section:last-child div[class*='[background:#151c2c]'] h3 { color: var(--text) !important; }
-:root[data-theme='light'] .activities-page .big-calendar-split > section:last-child h3 span { background: rgba(72, 105, 235, 0.12) !important; color: #3e5fd3 !important; }
-:root[data-theme='light'] .activities-page .big-calendar-split > section:last-child li { background: #fff !important; border-color: var(--border) !important; }
-:root[data-theme='light'] .activities-page .big-calendar-split > section:last-child li:hover { background: #f1f4fb !important; border-color: var(--accent) !important; }
-:root[data-theme='light'] .activities-page .big-calendar-split > section:last-child li span:not(.drawer-avatar) { color: var(--text) !important; }
-:root[data-theme='light'] .activities-page .big-calendar-split > section:last-child li small,
-:root[data-theme='light'] .activities-page .big-calendar-split > section:last-child p { color: var(--muted) !important; }
-:root[data-theme='light'] .activities-page .big-calendar-split > section:last-child .drawer-avatar { color: #3e5fd3 !important; background: rgba(72, 105, 235, 0.12) !important; }
 
 /* Phones: KPI metric cards sit three per row instead of one long column. */
 @media (max-width: 681px) {
@@ -1212,61 +1157,6 @@ td button:hover:not(:disabled) { color: var(--text); border-color: var(--border-
 /* ------------------------------------------------------------------ */
 /* Logistics dashboard: inline date filter, metric cards, stage chevrons */
 /* ------------------------------------------------------------------ */
-
-/* Date filter without the full-width outlined bar: sentence-case label and a 44px select. */
-/* The filter sits in the dashboard's own wrapper row, which already adds the
-   bottom gap — keep the bar itself margin-free so no space is doubled up. */
-.dashboard-page .date-filter-bar.is-plain {
-  margin: 0;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  box-shadow: none;
-  gap: 12px;
-}
-
-.dashboard-page .date-filter-bar.is-plain > span:first-child {
-  color: #98a2b8;
-  font-size: 12.5px;
-  font-weight: 600;
-  letter-spacing: 0;
-  text-transform: none;
-}
-
-.dashboard-page .date-filter-bar.is-plain select {
-  min-height: 36px;
-  padding: 0 30px 0 12px;
-  border: 1px solid #2f3752;
-  border-radius: 9px;
-  background: transparent;
-  color: #e8ebf3;
-  font-size: 13px;
-  font-weight: 600;
-  letter-spacing: 0;
-  text-transform: none;
-  cursor: pointer;
-}
-
-.dashboard-page .date-filter-bar.is-plain select:focus-visible {
-  outline: 2px solid #6d7cff;
-  outline-offset: 2px;
-}
-
-.dashboard-page .date-filter-bar.is-plain select option {
-  background: #131929;
-  color: #e8ebf3;
-}
-
-.dashboard-page .date-filter-bar.is-plain input[type='date'] {
-  min-height: 36px;
-  padding: 0 9px;
-  border: 1px solid #2f3752;
-  border-radius: 9px;
-  background: transparent;
-  color: #e8ebf3;
-  font-size: 12.5px;
-  font-weight: 600;
-}
 
 /* Metric cards: flat card, no icon, no border, number in the primary text colour. */
 .stage-metric-grid {
@@ -1777,7 +1667,6 @@ td button:hover:not(:disabled) { color: var(--text); border-color: var(--border-
 
 /* The forecasting chart (components/forecast/UsageChart.jsx): blue for what was used, amber for the forecast. */
 .fc { --fc-card: #080b13; --fc-bar: #86a2ff; --fc-bar-2: #4b63e6; --fc-line: #ffb84d; --fc-avg: #32d3a0; }
-:root[data-theme='light'] .fc { --fc-card: #f8faff; --fc-bar: #4869eb; --fc-bar-2: #8fa5fb; --fc-line: #d97a06; --fc-avg: #0e9c70; }
 .fc-bar { transform-box: fill-box; transform-origin: 50% 100%; transition: transform .24s cubic-bezier(.2, .9, .3, 1.3), filter .24s ease; }
 .fc-bar.is-on { transform: scale(1.22, 1.05); filter: brightness(1.22); }
 /* The hover card has a colour of its own, the same in both themes, so it stands out from the chart behind it. */
@@ -1794,3 +1683,29 @@ td button:hover:not(:disabled) { color: var(--text); border-color: var(--border-
 .fc-step > div { min-height: 0; overflow: hidden; visibility: hidden; transition: visibility .32s; }
 .fc-step.is-open > div { visibility: visible; }
 @media (prefers-reduced-motion: reduce) { .fc-bar, .fc-step, .fc-step > div { transition: none; } .fc-bar.is-on { transform: none; } .fc-pop, .fc-fade, .fc-ahead { animation: none; } }
+
+/* ---- The list table: the look of the Applicants table on a real <table> (Products, Warehouse inventory). ---- */
+.list-box { overflow: hidden; border: 1px solid var(--border); border-radius: 10px; background: var(--panel); }
+.list-box .list-scroll { overflow-x: auto; }
+.list-box table { width: 100%; font-size: 14px; }
+.list-box thead th { padding: 12px 20px; border-bottom: 1px solid var(--border); background: transparent; color: var(--muted); font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; text-align: left; white-space: nowrap; }
+.list-box tbody td { padding: 12px 20px; border-bottom: 1px solid var(--border); font-size: 14px; vertical-align: middle; }
+.list-box tbody tr { transition: background-color .15s var(--ease-ui); }
+.list-box tbody tr:hover { background: var(--hover); }
+.list-box td strong { color: var(--text); font-size: 15px; font-weight: 700; }
+.list-box td small { display: block; margin-top: 2px; color: var(--muted); font-size: 12.5px; }
+
+/* Rows coming in when a table opens or shows another group: one after the other, quick and only once. */
+@keyframes row-in { from { opacity: 0; transform: translateY(8px); } }
+.rows-in [data-enter], .rows-in-table tbody > tr { animation: row-in .28s cubic-bezier(.2, .7, .3, 1) backwards; }
+.rows-in [data-enter] { animation-delay: calc(var(--i, 0) * 28ms); }
+.rows-in-table tbody > :nth-child(2) { animation-delay: 28ms; }
+.rows-in-table tbody > :nth-child(3) { animation-delay: 56ms; }
+.rows-in-table tbody > :nth-child(4) { animation-delay: 84ms; }
+.rows-in-table tbody > :nth-child(5) { animation-delay: 112ms; }
+.rows-in-table tbody > :nth-child(6) { animation-delay: 140ms; }
+.rows-in-table tbody > :nth-child(7) { animation-delay: 168ms; }
+.rows-in-table tbody > :nth-child(8) { animation-delay: 196ms; }
+.rows-in-table tbody > :nth-child(9) { animation-delay: 224ms; }
+.rows-in-table tbody > :nth-child(n + 10) { animation-delay: 252ms; }
+@media (prefers-reduced-motion: reduce) { .rows-in [data-enter], .rows-in-table tbody > tr { animation: none; } }

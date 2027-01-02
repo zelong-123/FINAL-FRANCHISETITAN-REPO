@@ -17,6 +17,9 @@ export const DELETED_TEXT = 'This message was deleted';
 const MESSAGE_SELECT = `m.id, m.channel_id, m.user_id, m.created_at, m.updated_at, m.deleted_at,
   case when m.deleted_at is null then m.message else '${DELETED_TEXT}' end as message,
   (select ${USER_JSON} from users u where u.id = m.user_id) as "user"`;
+/** The branch of a franchisee's account (the first one, and how many more), to tell owners apart in the list. */
+const BRANCH_OF = (userId: string) => `(select min(l.name) || case when count(*) > 1 then ' +' || (count(*) - 1) else '' end
+  from franchise_locations l join franchisees f on f.id = l.franchisee_id where f.user_id = ${userId} and l.type = 'franchise' and l.is_active = true)`;
 // Messages a user hid with "delete for me" are dropped from that user's view only.
 const NOT_HIDDEN = (userParam: string) => `not exists (select 1 from chat_message_hidden h where h.message_id = m.id and h.user_id = ${userParam})`;
 
@@ -50,7 +53,8 @@ chatRoutes.get('/channels', async (c) => {
           and m.id > coalesce((select cm.last_read_message_id from chat_channel_members cm where cm.channel_id = v.id and cm.user_id = $1), 0)) as unread_count,
        (select to_jsonb(lm) from (select ${MESSAGE_SELECT} from chat_messages m where m.channel_id = v.id and ${NOT_HIDDEN('$1')} order by m.id desc limit 1) lm) as last_message,
        other.id as other_id, other.full_name as other_name, other.last_seen_at >= ${ONLINE_WINDOW} as other_online,
-       (select coalesce(r.label, r.name) from roles r where r.id = other.role_id) as other_role
+       (select coalesce(r.label, r.name) from roles r where r.id = other.role_id) as other_role,
+       (select r.name from roles r where r.id = other.role_id) as other_role_name, other.last_seen_at as other_seen_at, ${BRANCH_OF('other.id')} as other_branch
      from visible v
      left join lateral (
        select u.* from chat_channel_members cm join users u on u.id = cm.user_id
@@ -71,6 +75,9 @@ chatRoutes.get('/channels', async (c) => {
       department: row.department,
       description: row.description,
       role_label: direct && row.other_id ? row.other_role : null,
+      role: direct && row.other_id ? row.other_role_name : null,
+      branch: direct && row.other_id ? row.other_branch : null,
+      last_seen_at: direct && row.other_id ? row.other_seen_at : null,
       is_online: direct && row.other_id ? Boolean(row.other_online) : null,
       other_user_id: row.other_id ?? null,
       unread_count: row.unread_count,
@@ -200,7 +207,7 @@ chatRoutes.post('/heartbeat', async (c) => {
 chatRoutes.get('/directory', async (c) => {
   const rows = await c.get('deps').db.query(
     `select u.id, u.full_name, u.email, r.name as department, coalesce(r.label, r.name) as role_label,
-       coalesce(u.last_seen_at >= ${ONLINE_WINDOW}, false) as is_online, u.last_seen_at
+       coalesce(u.last_seen_at >= ${ONLINE_WINDOW}, false) as is_online, u.last_seen_at, ${BRANCH_OF('u.id')} as branch
      from users u left join roles r on r.id = u.role_id
      where u.id <> $1 and u.account_status = 'active' order by u.full_name asc`,
     [c.get('user').id],

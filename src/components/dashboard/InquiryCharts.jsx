@@ -220,7 +220,7 @@ export function StagesNow({ stages = [], dated = false }) {
   );
 }
 
-const LATE = { Overdue: 'text-[#fb923c] light:text-[#c2410c]', Stalled: 'text-[#f87171] light:text-[#b91c1c]' };
+const LATE = { Overdue: 'text-[#fb923c]', Stalled: 'text-[#f87171]' };
 const rule = (t) => (t ? `Overdue: ${t.overdue_days} days in a stage without a contact. Stalled: ${t.stalled_days} days.` : '');
 
 /** Admin: how many applicants each Sales user holds, and how many are late. */

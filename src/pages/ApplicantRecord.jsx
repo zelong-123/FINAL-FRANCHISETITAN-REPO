@@ -193,7 +193,7 @@ function InquiryView({ data }) {
   );
 }
 
-const STATE_TONE = { done: 'text-[#22c55e]', current: 'text-primary-text', review: 'text-[#fbbf24] light:text-[#b45309]', returned: 'text-[#fbbf24] light:text-[#b45309]', locked: 'text-muted' };
+const STATE_TONE = { done: 'text-[#22c55e]', current: 'text-primary-text', review: 'text-[#fbbf24]', returned: 'text-[#fbbf24]', locked: 'text-muted' };
 const StageHead = ({ title, text, note, label, tone }) => (
   <div className="flex justify-between items-start gap-3">
     <div className="min-w-0"><h2 className="m-0 text-[16px] leading-tight font-semibold text-text">{title}</h2><p className="m-[4px_0_0] text-[13px] text-muted max-w-[78ch]">{text}</p>{note && <span className="text-[12px] text-muted">{note}</span>}</div>
@@ -211,13 +211,13 @@ const DESCR = {
 };
 /** The session of stages 2 and 6 at a glance: its own icon and colour for each status. */
 const SESSION = {
-  'Not booked': [FaRegCalendarXmark, 'text-[#fbbf24] light:text-[#b45309]', 'Not scheduled', 'Set a schedule first. Activities opens after that.'],
-  'Awaiting approval': [FaRegHourglassHalf, 'text-[#fbbf24] light:text-[#b45309]', 'Awaiting approval', 'The applicant is emailed once Admin approves it.'],
+  'Not booked': [FaRegCalendarXmark, 'text-[#fbbf24]', 'Not scheduled', 'Set a schedule first. Activities opens after that.'],
+  'Awaiting approval': [FaRegHourglassHalf, 'text-[#fbbf24]', 'Awaiting approval', 'The applicant is emailed once Admin approves it.'],
   Scheduled: [FaRegCalendarCheck, 'text-[#60a5fa]', 'Scheduled', 'Attendance opens when the session starts.'],
   'In session': [FaRegClock, 'text-[#22c55e]', 'In session now', 'Attendance can be logged now.'],
-  'Needs log': [FaClipboardList, 'text-[#fbbf24] light:text-[#b45309]', 'Needs log', 'Log it by the end of the next working day.'],
-  'Log overdue': [FaTriangleExclamation, 'text-[#f87171] light:text-[#c9374a]', 'Log overdue', 'Only Did not attend can be logged now.'],
-  'Did Not Attend': [FaUserXmark, 'text-[#f87171] light:text-[#c9374a]', 'Did not attend', 'Set a new schedule.'],
+  'Needs log': [FaClipboardList, 'text-[#fbbf24]', 'Needs log', 'Log it by the end of the next working day.'],
+  'Log overdue': [FaTriangleExclamation, 'text-[#f87171]', 'Log overdue', 'Only Did not attend can be logged now.'],
+  'Did Not Attend': [FaUserXmark, 'text-[#f87171]', 'Did not attend', 'Set a new schedule.'],
   'Waiting for Admin': [FaCircleCheck, 'text-[#22c55e]', 'Attended', 'Admin verifies the attendance.'],
   Verified: [FaCircleCheck, 'text-[#22c55e]', 'Attended', ''],
 };
@@ -285,7 +285,7 @@ function SessionActions({ data, stage, role }) {
   const link = 'ui-btn ui-btn-sm rounded-[6px]! inline-flex no-underline';
   return (
     <div className="flex flex-wrap items-center justify-between gap-x-[14px] gap-y-[10px]">
-      <span className={`text-[12.5px] ${missed > 1 ? 'text-[#fbbf24] light:text-[#b45309]' : 'text-muted'}`}>{missed > 1 ? `Did not attend ${missed} times. Contact the applicant before setting a new schedule.` : SESSION[s.status]?.[3]}</span>
+      <span className={`text-[12.5px] ${missed > 1 ? 'text-[#fbbf24]' : 'text-muted'}`}>{missed > 1 ? `Did not attend ${missed} times. Contact the applicant before setting a new schedule.` : SESSION[s.status]?.[3]}</span>
       <span className="flex flex-wrap gap-[8px]">
         {!canLog && (s.id ? <Link to={focus} className={`${link} ui-btn-secondary`}>Open Activities</Link>
           : <button type="button" disabled title="Nothing is scheduled yet" className={`${link} ui-btn-secondary`}><FaLock aria-hidden="true" className="text-[10px]" /> Open Activities</button>)}
@@ -328,7 +328,7 @@ function Documents({ data, files, unopened, onOpenAll, reload }) {
     <div className="flex flex-col gap-[10px]">
       {unopened !== null && files.length > 0 && (
         <div className="flex items-center justify-between gap-3 pb-[6px]">
-          <span className={`text-[12.5px] ${unopened ? 'text-[#fbbf24] light:text-[#b45309]' : 'text-muted'}`}>{unopened ? `${unopened} not opened yet` : 'All files opened'}</span>
+          <span className={`text-[12.5px] ${unopened ? 'text-[#fbbf24]' : 'text-muted'}`}>{unopened ? `${unopened} not opened yet` : 'All files opened'}</span>
           <SmallButton onClick={onOpenAll}><FaRegEye aria-hidden="true" /> Open files ({files.length})</SmallButton>
         </div>
       )}
@@ -439,7 +439,7 @@ function LoiSite({ data, canEdit, role, onChanged, reload }) {
               <span className="text-[12px] text-muted">The applicant signs on their phone. The link goes to {data.applicant.email ?? 'their email'}.</span>
               {lastLink && <span className="text-[12px] text-muted">Last link: sent {fmtDateTime(lastLink.created_at)}{lastLink.opened_at ? ` · opened ${fmtDateTime(lastLink.opened_at)}` : ' · not opened yet'}</span>}
               <SmallButton variant="primary" className="w-max" busy={busy === 'link'} disabled={!site.text} onClick={() => confirm(linkQuestion(data, 'The applicant reads and e-signs the LOI on it.', lastLink, sendLink))}>{lastLink ? 'Resend link' : 'Send link'}</SmallButton>
-              {!site.text && <span className="text-[12px] text-[#fbbf24] light:text-[#b45309]">Fill in the proposed site first.</span>}
+              {!site.text && <span className="text-[12px] text-[#fbbf24]">Fill in the proposed site first.</span>}
               {link && (
                 <div className="flex flex-col gap-1 text-[12px]"><span className="text-muted">Also share by Viber:</span>
                   <span className="flex gap-2 items-center"><code className="text-[11.5px] break-all text-text">{link.url}</code><SmallButton variant="outline" className="min-h-[32px]" onClick={() => navigator.clipboard?.writeText(link.url)}>Copy</SmallButton></span></div>
