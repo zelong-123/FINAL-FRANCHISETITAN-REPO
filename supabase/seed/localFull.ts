@@ -63,6 +63,9 @@ export async function addAccounts(db: Db, log: (s: string) => void) {
 
 /** Ceejay and John Rey keep their accounts as they are; like on the live site, each one started as an inquiry. */
 async function addMissingInquiries(db: Db) {
+  // On the live site both are handled by Sales User.
+  await db.query(`update applicants set assigned_sales_user_id = u.id, assigned_sales_at = applicants.application_date from users u
+    where lower(u.email) = 'sales@franchisetitan.local' and applicants.assigned_sales_user_id is null and applicants.status = 'active_franchisee' and applicants.archived_at is null`);
   for (const a of await db.query(`select * from applicants where status = 'active_franchisee' and inquiry_id is null and archived_at is null order by id`)) {
     const [first, ...rest] = String(a.full_name).split(' ');
     const [i] = await db.query(
