@@ -81,6 +81,14 @@ if (!process.argv.includes('--empty')) {
   proof.set('file', new File([Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64')], 'official-receipt.png', { type: 'image/png' }));
   const sentProof = await api.request(`/api/v1/pipeline/applicants/${paid.id}/clearance`, { method: 'POST', headers: { authorization: `Bearer ${await token('sales@franchisetitan.local')}` }, body: proof });
   if (sentProof.status !== 200) console.error('Local payment clearance sample:', await sentProof.text());
+  // The redefense data, as on live (npm run demo:ready): papers of the stages passed, people ready at every stage, a session on every working day.
+  try {
+    const ready = await import('../supabase/seed/demo/defenseReady.ts');
+    const x = await ready.context(db, await ready.uploadReadyFiles(localFiles));
+    const [filled, added, booked] = [await ready.fillPapers(x), await ready.addReadyPeople(x), await ready.bookDefenseDays(x)];
+    await (await import('../supabase/seed/demo/shiftSessions.ts')).setDemoStageDays(db);
+    console.log(`Redefense data ready: papers of ${filled.length} applicants, ${added.length} new applicants, ${booked.length} sessions booked.`);
+  } catch (error) { console.error('Redefense data failed:', error.message); }
   const { fillResidences } = await import('../supabase/seed/demo/residences.ts');
   console.log(`Current residence filled for ${(await fillResidences(db)).length} sample record(s).`);
 }

@@ -21,6 +21,7 @@
     "demo:seed": "node --no-warnings supabase/seed/defense-demo.mjs",
     "demo:today": "node --no-warnings supabase/seed/defense-demo.mjs --today",
     "demo:fill": "node --no-warnings supabase/seed/demo-fill-days.mjs",
+    "demo:ready": "node --no-warnings supabase/seed/demo-defense.mjs",
     "demo:shift": "node --no-warnings supabase/seed/demo-shift-sessions.mjs",
     "demo:supply": "node --no-warnings supabase/seed/demo-supply.mjs",
     "check:links": "node --no-warnings supabase/seed/check-links.mjs",

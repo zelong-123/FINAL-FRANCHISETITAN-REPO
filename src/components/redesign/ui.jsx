@@ -257,17 +257,21 @@ export function usePanelSlide(closing, ref) {
 }
 
 /** Picking a row near the top brings the search and the filters (`toolbar`) under the header, so the table and the
- * details (`board`: its two children) fill the screen. Already further down: nothing moves. */
-export function useAutoPosition(key) {
+ * details (`board`: its two children) fill the screen. Already further down: nothing moves, unless `both` is set
+ * and the details have just opened (the list they open beside is shorter than the one it replaces). */
+export function useAutoPosition(key, { both = false } = {}) {
   const toolbar = useRef(null);
   const board = useRef(null);
+  const before = useRef(null);
   useEffect(() => {
+    const opening = before.current == null;
+    before.current = key ?? null;
     const [table, panel] = board.current?.children ?? [];
     if (key == null || !toolbar.current || !panel || Math.abs(panel.offsetTop - table.offsetTop) > 4) return; // the details are under the table: phones
     const header = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--header-height')) || 72;
     const target = window.scrollY + toolbar.current.getBoundingClientRect().top - header - 12;
-    if (window.scrollY < target - 4) window.scrollTo({ top: target, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
-  }, [key]);
+    if (window.scrollY < target - 4 || (both && opening && window.scrollY > target + 4)) window.scrollTo({ top: target, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  }, [key, both]);
   return { toolbar, board };
 }
 

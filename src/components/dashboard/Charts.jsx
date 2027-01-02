@@ -19,6 +19,7 @@ import { EmptyState, Notice, StatusBadge } from '../ApiUi';
 import SkeletonView from '../SkeletonView';
 import { useSkeleton } from '../../lib/skeletonContext';
 import ChartShape from './ChartShapes';
+import { brandColor } from '../../lib/brandColors';
 import { formatNumber } from '../../lib/format';
 
 /* Chart palette — mirrors the dark/neon theme tokens from index.css. */
@@ -209,6 +210,7 @@ export function TopBranchesBars({ rows, metric }) {
   const data = (rows || []).map((row) => ({
     location_id: row.location_id,
     name: row.name,
+    brand: row.brand,
     quantity: Number(row.quantity || 0),
     sales: Number(row.sales || 0),
   }));
@@ -231,9 +233,7 @@ export function TopBranchesBars({ rows, metric }) {
             <YAxis type="category" dataKey="name" tick={{ fill: '#c9d1e4', fontSize: 11, fontWeight: 700 }} axisLine={false} tickLine={false} width={190} interval={0} />
             <Tooltip content={<ChartTooltip />} cursor={{ fill: 'rgba(102, 135, 255, .09)' }} />
             <Bar dataKey={dataKey} name={metric === 'sales' ? 'Production transactions' : 'Units produced'} radius={[0, 7, 7, 0]} maxBarSize={24}>
-              {data.map((row, index) => (
-                <Cell key={row.location_id} fill={metric === 'sales' ? '#32c997' : PALETTE[index % PALETTE.length]} />
-              ))}
+              {data.map((row) => <Cell key={row.location_id} fill={brandColor(row.brand) ?? PALETTE[0]} />)}
               <LabelList content={countBarLabel} position="right" />
             </Bar>
           </BarChart>

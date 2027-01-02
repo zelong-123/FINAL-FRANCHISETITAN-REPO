@@ -13,7 +13,7 @@ import {
   FaTriangleExclamation,
   FaXmark,
 } from 'react-icons/fa6';
-import { PageTitle, Pager } from '../components/redesign/ui';
+import { PageTitle, Pager, useAutoPosition } from '../components/redesign/ui';
 import { api, firstValidationMessage } from '../lib/api';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
@@ -1579,9 +1579,10 @@ export default function Branches() {
     setView('half');
     setNotice('');
     setActionError('');
-    // Only jump to the top when opening from the default view; clicking cards while half view is open must stay put.
-    if (view !== 'half' && typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'smooth' });
   };
+
+  // Opening a branch brings the "All branches" list and its panel under the header.
+  const { toolbar: listTop, board: listBoard } = useAutoPosition(view === 'half' ? selectedId : null, { both: true });
 
   const backToList = () => {
     setNotice('');
@@ -1845,8 +1846,8 @@ export default function Branches() {
               </SkeletonShape>
             </section>
           ) : (
-            <div className="flex items-start gap-[16px] max-[1000px]:flex-col">
-              <section aria-labelledby="bp-list-title" className="@container/branches flex-1 min-w-0 w-full rounded-[16px] border border-line bg-panel">
+            <div ref={listBoard} className="flex items-start gap-[16px] max-[1000px]:flex-col">
+              <section ref={listTop} aria-labelledby="bp-list-title" className="@container/branches flex-1 min-w-0 w-full rounded-[16px] border border-line bg-panel">
                 <div className="flex flex-col gap-[10px] p-[16px_18px] border-b border-line">
                   <div className="flex flex-wrap items-center gap-[12px]">
                     <span className="flex flex-col mr-auto"><h2 id="bp-list-title" className="m-0 text-[18px] font-bold text-text">All branches</h2><span className="text-[12.5px] text-muted">{filtered.length} of {branches.length} branches</span></span>
