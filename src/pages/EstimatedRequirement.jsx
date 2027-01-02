@@ -165,6 +165,7 @@ function ItemDetailPanel({ locationId, materialId, horizon, dips, view, canExclu
     if (liveTick) void remote.reload({ silent: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [liveTick]);
+  const [weekly, setWeekly] = useState(false); // the forecast line by day of the week; kept while going through the items
   const loadedDetail = remote.data?.data;
   const first = remote.loading && !loadedDetail;
   const changing = remote.loading && loadedDetail && loadedDetail.item?.material_id !== materialId;
@@ -226,7 +227,7 @@ function ItemDetailPanel({ locationId, materialId, horizon, dips, view, canExclu
           <Figures items={figures} />
           {item?.on_order_note && <div className="mt-[12px]"><Notice type="info" inline>{item.on_order_note}.{item?.warehouse_product?.note ? ` ${item.warehouse_product.note}` : ''}</Notice></div>}
 
-          <UsageChart key={view} detail={detail} predictive={predictive} onView={onView} />
+          <UsageChart key={view} detail={detail} predictive={predictive} onView={onView} weekly={weekly} onMode={setWeekly} />
           {predictive && item?.pending_pattern && (
             <p className="m-[10px_0_0] p-[10px_14px] border border-line rounded-[10px] [background:var(--surface-subtle)] text-[14px] text-text-secondary" role="note">
               Pattern looks {PATTERN_TEXT[item.pending_pattern.pattern]} for {item.pending_pattern.days} of {item.pending_pattern.needed} days; method stays {item.method_label} for now.

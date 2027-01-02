@@ -8,7 +8,7 @@ import { readInput, validate } from '../lib/validate.ts';
 import { requireFound, role, roleName } from '../lib/middleware.ts';
 import { audit } from '../services/users.ts';
 import {
-  addDays, DAY_STATUS_LABELS, firstActivityDates, FORECAST_DEFAULTS, forecastAudit, forecastPattern, type ForecastSettings, forLocation, horizonDays, isMonday, LEFT_OUT, longDate, phpRound, resolveForecastLocation, settingsFrom, settingsRow,
+  addDays, DAY_STATUS_LABELS, firstActivityDates, FORECAST_DEFAULTS, forecastAudit, type ForecastSettings, forLocation, horizonDays, isMonday, LEFT_OUT, longDate, phpRound, resolveForecastLocation, shareOf, settingsFrom, settingsRow,
   visibleLocations, weekEnd, weekLabel, weekStart,
 } from '../services/forecast.ts';
 
@@ -163,18 +163,19 @@ forecastRoutes.get(`${base}/detail`, anyRole, async (c) => {
   const location = (await resolveForecastLocation(db, c.get('user'), idOf(v.location_id), true))!;
   const settings = await settingsFor(db, v.dips);
   const horizon = horizonDays(v.horizon);
-  const result = await forLocation(db, location, horizon, settings, recorder(c.get('user'), settings));
+  const result = await forLocation(db, location, horizon, settings, recorder(c.get('user'), settings), Number(v.material_id));
   const item = result.items.find((row) => row.material_id === v.material_id);
   if (!item) abort(404, 'That raw material is not tracked for this branch.');
   const days = item!.days as Row[];
-  // The forecast line: a flat daily rate from today to +horizon days.
-  // Around it, for the chart: what each of those days usually needs by its day of the week (rate and error × its share).
-  const week = item!.ready ? forecastPattern(item!, result.items) : [];
+  // The forecast line: a flat daily rate from today to +horizon days, and the same rate by day of the week (the second view
+  // of the chart; a week adds up to the same need). The range is one forecast error around each.
   const forecast = item!.ready ? Array.from({ length: horizon + 1 }, (_, i) => {
-    const share = week[new Date(`${addDays(result.today, i)}T00:00:00Z`).getUTCDay()];
+    const [rate, error] = [Number(item!.daily_rate), Number(item!.forecast_error)];
+    const share = shareOf(item!.weekday_pattern, addDays(result.today, i));
+    const need = rate * share;
     return {
-      offset: i, rate: item!.daily_rate, day_share: phpRound(share, 3), day_need: phpRound(item!.daily_rate * share, 3),
-      day_low: phpRound(Math.max(0, item!.daily_rate - item!.forecast_error) * share, 3), day_high: phpRound((item!.daily_rate + item!.forecast_error) * share, 3),
+      offset: i, rate, low: phpRound(Math.max(0, rate - error), 3), high: phpRound(rate + error, 3),
+      day_share: phpRound(share, 3), day_need: phpRound(need, 3), day_low: phpRound(Math.max(0, need - error), 3), day_high: phpRound(need + error, 3),
     };
   }) : [];
   return ok(c, {

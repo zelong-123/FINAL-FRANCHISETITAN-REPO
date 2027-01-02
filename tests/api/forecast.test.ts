@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { ADMIN, LOGISTICS, MARKETING, PASSWORD, SALES, setup } from '../support/harness.ts';
 import {
   addDays, coverPeriod, coverStatus, crostonRate, demandPattern, forecastError, FORECAST_DEFAULTS, horizonDays, outliers, phpRound, reorderMath, roundUpToPack, sesRate, settingsFrom,
-  stablePattern, usageTrend, weekLabel, weekStart, wmaRate,
+  stablePattern, usageTrend, weekdayPattern, weekLabel, weekStart, wmaRate,
 } from '../../supabase/functions/api/services/forecast.ts';
 import { manilaToday } from '../../supabase/functions/api/lib/http.ts';
 
@@ -257,6 +257,7 @@ test('predictive: method, rate, error, safety, reorder with pack rounding; cover
   assert.equal(legacy.json.data.horizon_days, 30, '4 weeks reads as 1 month');
   assert.equal((await call('GET', `${base}?location_id=${branch.id}&horizon=5`, { token: admin })).status, 422);
 
+  const month = await call('GET', `${base}?location_id=${branch.id}&horizon=30&dips=raw`, { token: admin });
   const detail = (await call('GET', `${base}/detail?material_id=${milk}&location_id=${branch.id}&horizon=30&dips=raw`, { token: admin })).json.data;
   assert.equal(detail.explanation.steps.length, 7);
   assert.match(detail.explanation.steps[0].text, /^28 open days used, .*Dips and spikes: included\.$/);
@@ -266,12 +267,28 @@ test('predictive: method, rate, error, safety, reorder with pack rounding; cover
   assert.match(detail.explanation.steps[5].text, /^1\.65 × forecast error .* × √30 days = /);
   assert.match(detail.explanation.descriptive, /^Last 28 open days, 2 closed days, .* skipped\. Average .* L per day, .*% zero-usage days, last 7 days .* L\. Switch to Predictive/);
   assert.equal(detail.forecast.length, 31, 'today to +30 days');
-  // The band of the chart: each weekday's share of the same rate; a full week still adds up to rate × 7.
+  // By day of the week: each weekday's share of the same rate; a full week still adds up to rate × 7.
   const seven = detail.forecast.slice(0, 7);
   assert.ok(detail.forecast.every((p: any) => p.rate === detail.item.daily_rate), 'the forecast itself stays level');
   close(seven.reduce((n: number, p: any) => n + p.day_need, 0), detail.item.daily_rate * 7, 0.02, 'week');
   assert.equal(detail.forecast[7].day_need, detail.forecast[0].day_need, 'the same weekday, the same share');
   assert.ok(seven.every((p: any) => p.day_low <= p.day_need && p.day_need <= p.day_high));
+  assert.ok(detail.forecast.every((p: any) => p.low <= p.rate && p.rate <= p.high));
+  // Its past line is the past forecast of the level line times the share of that weekday, known from the days before it.
+  const pastDays = detail.item.days.filter((d: any) => d.past_forecast !== null && d.past_forecast !== undefined);
+  assert.ok(pastDays.every((d: any) => d.past_day_forecast !== undefined && Math.abs(d.past_day_forecast - d.past_forecast) <= d.past_forecast * 0.5 + 0.001));
+  assert.equal(month.json.data.items[0].weekday_pattern, undefined, 'only the chart gets it');
+});
+
+test('by day of the week: half of each weekday difference, averaging 1; none with too few days', () => {
+  const day = (n: number) => new Date(Date.UTC(2026, 10, 1 + n)).toISOString().slice(0, 10); // Nov 1, 2026 is a Sunday
+  const four = Array.from({ length: 28 }, (_, n) => ({ date: day(n), usage: n % 7 === 0 ? 20 : 10 }));
+  const pattern = weekdayPattern(four)!;
+  close(pattern.reduce((a, b) => a + b, 0), 7, 1e-9);
+  close(pattern[0], 1 + 0.5 * (20 / (80 / 7) - 1), 1e-9);
+  assert.ok(pattern.slice(1).every((v) => v < 1));
+  assert.equal(weekdayPattern(four.slice(0, 13)), null, 'two of each weekday are needed');
+  assert.equal(weekdayPattern(four.map((d) => ({ ...d, usage: 0 }))), null);
 });
 
 test('dips and spikes: capped and included give different rates; recorded usage is unchanged', async () => {

@@ -191,26 +191,26 @@ export function forecastError(method: Method, values: number[], settings: Foreca
   return { rmse: errors.length ? Math.sqrt(sum(errors.map((e) => e * e)) / errors.length) : 0, points: errors.length };
 }
 
+/** How much of a weekday's difference the "By day of the week" line takes. Four weeks hold only four of each weekday, so
+ * the full difference repeats chance as well: tested day by day on the recorded usage (Jan 2, 2027), half missed by less
+ * than none (the level line) and less than all of it. */
+export const WEEKDAY_WEIGHT = 0.5;
 /**
- * The day-of-the-week pattern behind the forecast, for the chart only: the average use on each weekday divided
- * by the average of all days (Sunday first), from the same open days and capped amounts the daily rate uses.
- * The seven figures average 1, so a full week still adds up to rate × 7. Null without use on every weekday's record.
+ * The "By day of the week" view of the chart: the average use on each weekday divided by the average of all days
+ * (Sunday first), from the same open days and capped amounts the daily rate uses, with half of each difference kept.
+ * The seven figures average 1, so a full week still adds up to rate × 7. Need, safety stock and reorder do not use it.
+ * Null with fewer than two of any weekday.
  */
-export function weekdayPattern(days: Row[]): number[] | null {
+export function weekdayPattern(days: { date: string; usage: number }[]): number[] | null {
   const groups: number[][] = [[], [], [], [], [], [], []];
-  for (const d of days) if (d.status === 'open' && d.adjusted_usage !== undefined) groups[parse(d.date).getUTCDay()].push(Number(d.adjusted_usage));
-  if (groups.some((g) => g.length === 0)) return null;
+  for (const d of days) groups[parse(d.date).getUTCDay()].push(Number(d.usage));
+  if (groups.some((g) => g.length < 2)) return null;
   const averages = groups.map((g) => mean(g)!);
   const all = mean(averages)!;
-  return all > 0 ? averages.map((v) => v / all) : null;
+  return all > 0 ? averages.map((v) => 1 + WEEKDAY_WEIGHT * (v / all - 1)) : null;
 }
-/** An item used only on some days has no weekday pattern of its own: it takes the branch's (the average of its regular items). */
-export function forecastPattern(item: Row, items: Row[]): number[] {
-  const own = item.method === 'croston' ? null : weekdayPattern(item.days);
-  if (own) return own;
-  const others = items.filter((i) => i.ready && i.method !== 'croston').map((i) => weekdayPattern(i.days)).filter((w): w is number[] => w !== null);
-  return others.length ? Array.from({ length: 7 }, (_, n) => mean(others.map((w) => w[n]))!) : Array(7).fill(1);
-}
+/** The share of one date in a weekday pattern; 1 (the plain average) without a pattern. */
+export const shareOf = (pattern: number[] | null, date: string) => pattern?.[parse(date).getUTCDay()] ?? 1;
 
 // ---- Reorder math ----
 export function roundUpToPack(value: number, pack: number | null): number {
@@ -520,7 +520,7 @@ export function stablePattern(recent: (Pattern | null)[], switchDays: number): {
   return { pattern: current, pending };
 }
 
-function buildItem(material: Row, x: BranchContext, data: { usage: Map<string, number>; firstStockedOn: string | null; onHand: number; lastCounted: string | null; exclusions: Map<string, string> }): Row {
+function buildItem(material: Row, x: BranchContext, data: { usage: Map<string, number>; firstStockedOn: string | null; onHand: number; lastCounted: string | null; exclusions: Map<string, string>; chart: boolean }): Row {
   const { settings, snapshot } = x;
   // Every day from the oldest considered day to yesterday, with its status (oldest first).
   const days: Row[] = [];
@@ -561,6 +561,18 @@ function buildItem(material: Row, x: BranchContext, data: { usage: Map<string, n
   // For the chart only: what this method gives for each past day from the days before it (the same
   // one-step-ahead forecasts the error above is measured on).
   window.forEach((d, i) => { d.past_forecast = method && i >= WARM_UP_DAYS ? round3(methodRate(method, series.slice(0, i), settings)) : null; });
+  // The same forecasts by day of the week, each from the open days before it only (the chart of one item). An item used
+  // only on some days (Croston) has no weekday pattern: it stays on the average a day.
+  let week: number[] | null = null;
+  if (data.chart && method && method !== 'croston') {
+    const shares = (end: number) => {
+      const before = openDays.slice(Math.max(0, end - settings.lookback_open_days), end);
+      const counted = analyseWindow(before.map((d) => d.usage as number), settings).series;
+      return weekdayPattern(before.map((d, i) => ({ date: d.date, usage: counted[i] })));
+    };
+    week = shares(openDays.length);
+    if (week) window.forEach((d, i) => { d.past_day_forecast = d.past_forecast === null ? null : round3(d.past_forecast * shareOf(shares(openDays.length - window.length + i), d.date)); });
+  }
   const productId: number | null = material.warehouse_product_id;
   const productUnit = productId === null ? null : snapshot.units.get(productId) ?? null;
   const unitMatch = productUnit !== null && String(material.unit).trim().toLowerCase() === productUnit.trim().toLowerCase();
@@ -629,15 +641,16 @@ function buildItem(material: Row, x: BranchContext, data: { usage: Map<string, n
     // Stock and supply
     on_hand: round3(data.onHand), on_order: round3(onOrder), on_order_note: onOrderNote, reorder_status: productId === null ? null : snapshot.reorder_status.get(productId) ?? null, pack_size: packSize,
     warehouse_stock: round3(warehouseStock), warehouse_product: { product_id: productId, unit: productUnit, unit_match: unitMatch, note: mappingNote },
-    days: chartDays,
+    days: chartDays, ...(data.chart ? { weekday_pattern: week } : {}),
   };
 }
 
 /**
  * Estimates every active material of one branch. With an `actor` (a signed-in request), a changed demand
  * class is recorded once and audited as forecast.method_changed; without one nothing is written.
+ * `chartOf`: the material whose chart is asked for; only it gets the forecasts by day of the week.
  */
-export async function forLocation(db: Db, location: Row, horizon: number, settings: ForecastSettings, actor: Row | null = null) {
+export async function forLocation(db: Db, location: Row, horizon: number, settings: ForecastSettings, actor: Row | null = null, chartOf: number | null = null) {
   const today = manilaToday();
   const yesterday = addDays(today, -1);
   const from = addDays(today, -MAX_LOOKBACK_DAYS);
@@ -674,7 +687,7 @@ export async function forLocation(db: Db, location: Row, horizon: number, settin
   const context: BranchContext = { today, yesterday, from, opening, closedDays, branchExclusions, active, produced, settings, horizon, snapshot };
   const items = materials.map((material) => buildItem(material, context, {
     usage: usage.get(material.id) ?? new Map(), firstStockedOn: firstStocked.get(material.id) ?? null, onHand: balances.get(material.id) ?? 0,
-    lastCounted: counted.get(material.id) ?? null, exclusions: materialExclusions.get(material.id) ?? new Map(),
+    lastCounted: counted.get(material.id) ?? null, exclusions: materialExclusions.get(material.id) ?? new Map(), chart: Number(material.id) === chartOf,
   }));
   if (actor) await recordClassChanges(db, location.id, items, actor, today);
   return { generated_at: new Date().toISOString(), today, horizon_days: horizon, timezone: TZ, settings, last_activity_on: lastActivity, items };

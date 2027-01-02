@@ -14,9 +14,10 @@ const LEFT_OUT = { closed: 'Closed', excluded: 'Week excluded', no_records: 'No 
 /** More left-out days in a row than this share one column, so a long gap never fills the chart. */
 const LONG_GAP = 3;
 const TICK = { fill: 'var(--text-secondary)', fontSize: 13.5, fontWeight: 600 };
+const AXIS_TITLE = { fill: 'var(--muted)', fontSize: 12.5, fontWeight: 600 };
 
 /** One row per column: a day, or a whole run of left-out days. Days before the item's first open day are not drawn. */
-function chartRows(detail, predictive) {
+function chartRows(detail, predictive, byDay) {
   const item = detail?.item;
   if (!item) return [];
   const days = item.days || [];
@@ -26,7 +27,7 @@ function chartRows(detail, predictive) {
     const d = days[i];
     if (!(d.status in LEFT_OUT)) {
       const open = d.status === 'open';
-      rows.push({ offset: d.offset, date: d.date, status: d.status, usage: open ? d.usage : null, counted: open ? d.adjusted_usage ?? d.usage : null, flagged: d.flagged, avg7: d.avg7, past: d.past_forecast ?? null });
+      rows.push({ offset: d.offset, date: d.date, status: d.status, usage: open ? d.usage : null, counted: open ? d.adjusted_usage ?? d.usage : null, flagged: d.flagged, avg7: d.avg7, past: (byDay ? d.past_day_forecast : null) ?? d.past_forecast ?? null });
       continue;
     }
     let end = i;
@@ -37,23 +38,14 @@ function chartRows(detail, predictive) {
   }
   if (predictive && item.ready) {
     let stock = Number(item.on_hand ?? 0);
-    // The band is a mirror around the forecast line, which is its zero: thick on the days that need more, close to
-    // the line on the days that need the least. The differences are drawn larger than they are so they can be seen;
-    // the real figures are the percentages on the band and the amounts in the hover card.
-    const shares = (detail.forecast || []).map((point) => point.day_share ?? 0);
-    const [least, most] = [Math.min(...shares, Infinity), Math.max(...shares, 0)];
-    const base = least * 0.6;
-    const size = most > base ? Math.min(0.5 * most, 0.95) / (most - base) : 0;
-    const half = (point) => (point.day_share === undefined ? 0 : point.rate * size * (point.day_share - base));
     for (const point of detail.forecast || []) {
-      const need = point.day_need ?? point.rate;
+      const need = byDay ? point.day_need : point.rate;
       stock -= need;
       rows.push({
-        offset: point.offset, date: addDays(detail.today, point.offset), status: 'forecast', forecast: point.rate,
+        offset: point.offset, date: addDays(detail.today, point.offset), status: 'forecast', forecast: need, average: point.rate,
         // Today's forecast is also the last one-day-ahead forecast, so the two lines meet.
-        past: point.offset === 0 ? point.rate : null,
-        need, share: point.day_share ?? 1, low: point.day_low, high: point.day_high, stock,
-        range: [point.rate - half(point), point.rate + half(point)],
+        past: point.offset === 0 ? need : null,
+        share: byDay ? point.day_share : 1, low: byDay ? point.day_low : point.low, high: byDay ? point.day_high : point.high, stock,
       });
     }
   } else rows.push({ offset: 0, date: detail.today, status: 'today' });
@@ -86,7 +78,7 @@ function TipLine({ label, children, tone = 'text-text' }) {
   return <span className="flex justify-between gap-[22px]"><span>{label}</span><b className={`font-[650] tabular-nums ${tone}`}>{children}</b></span>;
 }
 
-function DayTooltip({ active, payload, coordinate, item, predictive, columns }) {
+function DayTooltip({ active, payload, coordinate, item, predictive, byDay, columns }) {
   const plot = usePlotArea();
   if (!active || !payload?.length) return null;
   const row = payload[0].payload;
@@ -95,17 +87,17 @@ function DayTooltip({ active, payload, coordinate, item, predictive, columns }) 
   // Another key on the other side of Today: the card pops in again when the pointer crosses over.
   if (row.status === 'forecast') {
     const change = Math.round((row.share - 1) * 100);
-    // The card waits at the left of Today, so it never covers the band it talks about (where there is room).
+    // The card waits at the left of Today, so it never covers the line it talks about (where there is room).
     const back = (row.offset * (plot?.width ?? 0)) / columns;
     const room = (coordinate?.x ?? 0) - back > 330;
     return (
       <div key="ahead" className="transition-transform duration-[220ms] ease-out motion-reduce:transition-none" style={room ? { transform: `translateX(${-back}px)` } : undefined}>
       <div className={`${box} min-w-[248px] border-[color:var(--fc-line)]`}>
         <span className="text-[13.5px] font-[600] text-text">{title}</span>
-        <strong className="text-[21px] leading-[1.2] font-[700] text-[color:var(--fc-line)] tabular-nums">{quantity(row.need, item)}</strong>
-        <span className="text-[13px]">{change === 0 ? 'About the daily average' : <>usual need on a {weekdayName(row.date)}, <b className="text-text">{Math.abs(change)}% {change > 0 ? 'more' : 'less'}</b> than average</>}</span>
+        <strong className="text-[21px] leading-[1.2] font-[700] text-[color:var(--fc-line)] tabular-nums">{quantity(row.forecast, item)}</strong>
+        <span className="text-[13px]">{!byDay ? 'expected use, the average a day' : change === 0 ? `expected on a ${weekdayName(row.date)}, about the average` : <>expected on a {weekdayName(row.date)}, <b className="text-text">{Math.abs(change)}% {change > 0 ? 'more' : 'less'}</b> than average</>}</span>
         <span aria-hidden="true" className="h-px my-[3px] bg-line" />
-        <TipLine label="Average a day">{quantity(row.forecast, item)}</TipLine>
+        {byDay && <TipLine label="Average a day">{quantity(row.average, item)}</TipLine>}
         {row.high !== undefined && <TipLine label="Usual range">{plainNumber(row.low, item)} – {quantity(row.high, item)}</TipLine>}
         <TipLine label="Stock left after it" tone={row.stock > 0 ? 'text-text' : 'text-danger-text'}>{row.stock > 0 ? `about ${quantity(row.stock, item)}` : 'None'}</TipLine>
       </div>
@@ -231,7 +223,7 @@ function GlidingMarker({ rows, top, line, color }) {
 const averageLine = (row) => row.avg7_line;
 const forecastLine = (row) => row.past_line ?? row.forecast ?? null;
 
-/** Says which of the next seven days needs the most and which the least, right on the band. */
+/** Says which of the next seven days needs the most and which the least, right on the line. */
 function PeakLabel({ viewBox, text, above }) {
   const plot = usePlotArea();
   if (!viewBox || !plot) return null;
@@ -241,10 +233,22 @@ function PeakLabel({ viewBox, text, above }) {
   return <text className="fc-ahead" x={x} y={y} textAnchor="middle" style={{ fill: 'var(--fc-line)', fontSize: 13, fontWeight: 700 }}>{text}</text>;
 }
 
-const DateTick = ({ x, y, payload, rows, today }) => {
+/** Under each day its weekday, and under every seventh its date: the line goes by the day of the week, so the axis says it. */
+function DateTick({ x, y, payload, rows, today, dates }) {
+  const plot = usePlotArea();
+  const row = rows[payload.value];
+  if (!row || !plot) return null;
+  const room = plot.width / rows.length;
   const isToday = payload.value === today;
-  return <text x={x} y={y + 14} textAnchor="middle" style={{ ...TICK, ...(isToday ? { fill: 'var(--text)', fontWeight: 750 } : {}) }}>{isToday ? 'Today' : shortDate(rows[payload.value]?.date)}</text>;
-};
+  const day = weekdayName(row.date);
+  const strong = isToday ? { fill: 'var(--text)', fontWeight: 750 } : {};
+  return (
+    <g>
+      {room >= 13 && !row.until && <text x={x} y={y + 13} textAnchor="middle" style={{ ...TICK, fill: 'var(--muted)', fontSize: 11.5, ...strong }}>{day.slice(0, room >= 27 ? 3 : room >= 18 ? 2 : 1)}</text>}
+      {dates.includes(payload.value) && <text x={x} y={y + 32} textAnchor="middle" style={{ ...TICK, ...strong }}>{isToday ? 'Today' : shortDate(row.date)}</text>}
+    </g>
+  );
+}
 
 function Mark({ kind }) {
   const style = {
@@ -252,7 +256,6 @@ function Mark({ kind }) {
     average: { width: 22, height: 3, borderRadius: 2, background: 'var(--fc-avg)' },
     past: { width: 22, height: 3, borderRadius: 2, background: 'var(--fc-line)' },
     ahead: { width: 24, height: 0, borderTop: '3px dashed var(--fc-line)' },
-    range: { width: 14, height: 12, borderRadius: 3, background: 'var(--fc-line)', opacity: 0.35 },
     left: { width: 14, height: 12, borderRadius: 3, background: 'repeating-linear-gradient(135deg, color-mix(in srgb, var(--muted) 62%, transparent) 0 2px, color-mix(in srgb, var(--muted) 20%, transparent) 2px 5px)' },
   }[kind];
   return <i aria-hidden="true" className="flex-none" style={style} />;
@@ -263,7 +266,7 @@ const LegendItem = ({ mark, children }) => <span className="inline-flex items-ce
 function ChartCard({ title, legend, action, children }) {
   return (
     <figure className="fc m-[16px_0_4px] border border-line rounded-[10px] overflow-hidden bg-[color:var(--fc-card)] shadow-sm">
-      <figcaption className="flex items-center justify-between gap-[12px] min-h-[52px] p-[8px_10px_8px_18px] border-b border-line text-[15.5px] font-[700] uppercase text-text">
+      <figcaption className="flex flex-wrap items-center justify-between gap-[6px_12px] min-h-[52px] p-[8px_10px_8px_18px] border-b border-line text-[15.5px] font-[700] uppercase text-text">
         {title}{action}
       </figcaption>
       <div className="p-[14px_18px_16px] max-[640px]:px-[10px]!">
@@ -274,19 +277,33 @@ function ChartCard({ title, legend, action, children }) {
   );
 }
 
+/** The two ways to read the forecast. The need, the safety stock and the reorder are the same in both. */
+function ModeSwitch({ byDay, onMode }) {
+  return (
+    <span role="group" aria-label="Forecast line" className="inline-flex flex-none border border-line rounded-[9px] overflow-hidden normal-case">
+      {[[false, 'Average a day'], [true, 'By day of the week']].map(([value, label]) => (
+        <button key={label} type="button" aria-pressed={byDay === value} onClick={() => onMode(value)}
+          className={`ui-focus min-h-[34px] px-[12px] border-0 text-[13px] font-[600] cursor-pointer transition-colors ${byDay === value ? 'bg-hover text-text' : 'bg-transparent text-muted hover:text-text'}`}>{label}</button>
+      ))}
+    </span>
+  );
+}
+
 // memo: the page re-reads quietly in the background; that must not start the motion again.
-const UsageChart = memo(function UsageChart({ detail, predictive, onView }) {
+const UsageChart = memo(function UsageChart({ detail, predictive, onView, weekly = false, onMode }) {
   const skeleton = useSkeleton();
   const key = useId().replace(/[^a-zA-Z0-9]/g, '');
-  const ids = useMemo(() => ({ bar: `fc-bar-${key}`, range: `fc-range-${key}`, hatch: `fc-hatch-${key}` }), [key]);
+  const ids = useMemo(() => ({ bar: `fc-bar-${key}`, past: `fc-past-${key}`, average: `fc-average-${key}`, next: `fc-next-${key}`, hatch: `fc-hatch-${key}` }), [key]);
   const item = detail.item;
   const ahead = predictive && item.ready;
+  const hasWeek = ahead && Boolean(item.weekday_pattern);
+  const byDay = hasWeek && weekly;
   const { rows, values, top } = useMemo(() => {
-    const made = chartRows(detail, predictive);
-    const ticks = valueTicks(Math.max(0, ...made.map((r) => Math.max(r.usage ?? 0, r.forecast ?? 0, (r.range?.[1] ?? 0) * 1.08, predictive ? r.past ?? 0 : r.avg7 ?? 0))));
+    const made = chartRows(detail, predictive, byDay);
+    const ticks = valueTicks(Math.max(0, ...made.map((r) => Math.max(r.usage ?? 0, (r.forecast ?? 0) * (byDay ? 1.08 : 1), predictive ? r.past ?? 0 : r.avg7 ?? 0))));
     const highest = ticks[ticks.length - 1];
     return { rows: made.map((r) => ({ ...r, gap: r.left ? highest : null })), values: ticks, top: highest };
-  }, [detail, predictive]);
+  }, [detail, predictive, byDay]);
   // The same item in the other view, without looking for it again.
   const swap = onView && (
     <button type="button" className="ui-btn ui-btn-sm ui-btn-tertiary flex-none normal-case" onClick={() => onView(predictive ? 'descriptive' : 'predictive')}>
@@ -302,24 +319,21 @@ const UsageChart = memo(function UsageChart({ detail, predictive, onView }) {
   const dates = rows.filter((r) => r.offset % every === 0 && !r.until).map((r) => r.x);
   const reasons = [...new Set(rows.filter((r) => r.left).map((r) => LEFT_OUT[r.status].toLowerCase()))];
   const moving = !stillMotion();
-  const banded = rows.some((r) => r.range && r.range[1] > r.range[0]);
   const week = rows.filter((r) => r.status === 'forecast' && r.offset > 0 && r.offset <= 7);
   const by = (sign) => week.reduce((best, r) => (!best || (r.share - best.share) * sign > 0 ? r : best), null);
-  const peaks = window.innerWidth < 700 ? [] : [[by(1), true], [by(-1), false]].filter(([r]) => r && Math.abs(r.share - 1) >= 0.05);
-  const lowest = Math.min(...rows.filter((r) => r.range).map((r) => r.range[0])); // the lowest day is named under the whole band
+  const peaks = !byDay || window.innerWidth < 700 ? [] : [[by(1), true], [by(-1), false]].filter(([r]) => r && Math.abs(r.share - 1) >= 0.03);
   const percent = (share) => `${share > 1 ? '+' : '−'}${Math.abs(Math.round((share - 1) * 100))}%`;
   // "monotone" passes through every point and never goes above or below its neighbours: smooth, and still exact.
   const line = { type: 'monotone', strokeLinecap: 'round', isAnimationActive: moving, animationEasing: 'ease-out' };
   return (
-    <ChartCard title={title} action={swap} legend={(
+    <ChartCard title={title} action={<span className="flex flex-wrap items-center justify-end gap-[8px]">{hasWeek && onMode && <ModeSwitch byDay={byDay} onMode={onMode} />}{swap}</span>} legend={(
       <>
         <LegendItem mark="bar">Actual usage</LegendItem>
         {!predictive && <LegendItem mark="average">7-day average</LegendItem>}
         {ahead && (
           <>
             <LegendItem mark="past">Past forecast</LegendItem>
-            <LegendItem mark="ahead">Forecast ahead: {quantity(item.daily_rate, item)} a day</LegendItem>
-            {banded && <LegendItem mark="range">Usual need by day of the week</LegendItem>}
+            <LegendItem mark="ahead">{byDay ? 'Forecast ahead, by day of the week' : `Forecast ahead: ${quantity(item.daily_rate, item)} a day`}</LegendItem>
           </>
         )}
         {reasons.length > 0 && <LegendItem mark="left">Left out: {reasons.join(', ')}</LegendItem>}
@@ -330,30 +344,37 @@ const UsageChart = memo(function UsageChart({ detail, predictive, onView }) {
           <ComposedChart data={rows} margin={{ top: 10, right: 22, bottom: 4, left: 0 }} barCategoryGap="18%">
             <defs>
               <linearGradient id={ids.bar} x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stopColor="var(--fc-bar)" /><stop offset="100%" stopColor="var(--fc-bar-2)" stopOpacity=".75" /></linearGradient>
-              <linearGradient id={ids.range} x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stopColor="var(--fc-line)" stopOpacity=".46" /><stop offset="50%" stopColor="var(--fc-line)" stopOpacity=".2" /><stop offset="100%" stopColor="var(--fc-line)" stopOpacity=".46" /></linearGradient>
+              {[[ids.past, 'var(--fc-line)'], [ids.average, 'var(--fc-avg)'], [ids.next, 'var(--fc-line)']].map(([id, color]) => (
+                <linearGradient key={id} id={id} x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stopColor={color} stopOpacity=".5" /><stop offset="55%" stopColor={color} stopOpacity=".16" /><stop offset="100%" stopColor={color} stopOpacity="0" /></linearGradient>
+              ))}
               <pattern id={ids.hatch} width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
                 <rect width="7" height="7" style={{ fill: 'var(--surface-strong)', fillOpacity: 0.45 }} />
                 <line x1="0" y1="0" x2="0" y2="7" strokeWidth="2.5" style={{ stroke: 'var(--muted)', strokeOpacity: 0.55 }} />
               </pattern>
             </defs>
             <CartesianGrid stroke="rgba(143, 154, 178, .18)" vertical={false} />
-            <XAxis dataKey="x" ticks={dates} interval={0} tick={<DateTick rows={rows} today={today} />} axisLine={{ stroke: 'var(--border-strong)' }} tickLine={false} height={34} />
-            <YAxis ticks={values} domain={[0, top]} tick={TICK} tickFormatter={(v) => formatNumber(v, 3)} width={56} axisLine={false} tickLine={false} />
-            <Tooltip content={<DayTooltip item={item} predictive={predictive} columns={rows.length} />} cursor={{ fill: 'var(--hover)', stroke: 'var(--border-strong)' }} position={{ y: 4 }} offset={18} reverseDirection={{ x: window.innerWidth >= 700 }} isAnimationActive={moving} animationDuration={220} animationEasing="ease-out" wrapperStyle={{ zIndex: 5 }} />
+            <XAxis dataKey="x" ticks={rows.map((r) => r.x)} interval={0} tick={<DateTick rows={rows} today={today} dates={dates} />} axisLine={{ stroke: 'var(--border-strong)' }} tickLine={false} height={60} label={{ value: 'Day', position: 'insideBottom', offset: 2, style: AXIS_TITLE }} />
+            <YAxis ticks={values} domain={[0, top]} tick={TICK} tickFormatter={(v) => formatNumber(v, 3)} width={70} axisLine={false} tickLine={false} label={{ value: `Used per day (${item.unit})`, angle: -90, position: 'insideLeft', offset: 8, style: { ...AXIS_TITLE, textAnchor: 'middle' } }} />
+            <Tooltip content={<DayTooltip item={item} predictive={predictive} byDay={byDay} columns={rows.length} />} cursor={{ fill: 'var(--hover)', stroke: 'var(--border-strong)' }} position={{ y: 4 }} offset={18} reverseDirection={{ x: window.innerWidth >= 700 }} isAnimationActive={moving} animationDuration={220} animationEasing="ease-out" wrapperStyle={{ zIndex: 5 }} />
             {ahead && <ReferenceArea x1={today} x2={rows.length - 1} fill="var(--fc-line)" fillOpacity={0.05} stroke="none" />}
-            {ahead && <Area dataKey="range" type="monotone" stroke="none" fill={`url(#${ids.range})`} activeDot={false} isAnimationActive={moving} animationBegin={700} animationDuration={600} />}
             <Bar dataKey="gap" stackId="day" shape={<LeftOutColumn hatch={ids.hatch} />} isAnimationActive={false} />
             <Bar dataKey="usage" stackId="day" fill={`url(#${ids.bar})`} shape={<UsageBar />} activeBar={<UsageBar />} maxBarSize={34} isAnimationActive={moving} animationDuration={700} animationEasing="ease-out" />
             {today !== undefined && <ReferenceLine x={today} stroke="var(--text-secondary)" strokeOpacity={0.7} strokeDasharray="3 4" />}
+            {/* The soft fill under each line, from its colour to nothing. */}
+            {!predictive && <Area {...line} dataKey="avg7_line" stroke="none" fill={`url(#${ids.average})`} activeDot={false} tooltipType="none" zIndex={350} animationBegin={250} animationDuration={1100} />}
+            {ahead && <Area {...line} dataKey="past_line" stroke="none" fill={`url(#${ids.past})`} activeDot={false} tooltipType="none" zIndex={350} animationBegin={250} animationDuration={900} />}
+            {byDay && <Area {...line} dataKey="forecast" stroke="none" fill={`url(#${ids.next})`} activeDot={false} tooltipType="none" isAnimationActive={false} className="fc-ahead" />}
             {!predictive && <Line {...line} dataKey="avg7_line" stroke="var(--fc-avg)" strokeWidth={3} dot={false} activeDot={false} animationBegin={250} animationDuration={1100} />}
             {ahead && <Line {...line} dataKey="past_line" stroke="var(--fc-line)" strokeWidth={3} dot={false} activeDot={false} animationBegin={250} animationDuration={900} />}
             {ahead && <Line {...line} dataKey="forecast" stroke="var(--fc-line)" strokeWidth={3.5} strokeDasharray="10 8" dot={false} activeDot={false} isAnimationActive={false} className="fc-ahead" />}
-            {peaks.map(([r, above]) => <ReferenceDot key={above ? 'most' : 'least'} x={r.x} y={above ? r.range[1] : lowest} r={0} ifOverflow="visible" label={<PeakLabel above={above} text={`${longDay(r.date).slice(0, 3)} ${percent(r.share)}`} />} />)}
+            {peaks.map(([r, above]) => <ReferenceDot key={above ? 'most' : 'least'} x={r.x} y={r.forecast} r={0} ifOverflow="visible" label={<PeakLabel above={above} text={`${longDay(r.date).slice(0, 3)} ${percent(r.share)}`} />} />)}
             {(ahead || !predictive) && <GlidingMarker rows={rows} top={top} line={predictive ? forecastLine : averageLine} color={predictive ? 'var(--fc-line)' : 'var(--fc-avg)'} />}
           </ComposedChart>
         </ResponsiveContainer>
       </div>
-      {ahead && <p className="m-[10px_0_0] text-text-secondary text-[14px] leading-[1.6]">The forecast ahead is the expected average a day, so it stays level.{banded && ' The band around it shows each day: thick when that day of the week usually needs more, thin when it needs less (its average use against the average of all days). The thickness is drawn larger so it is easy to see; point at a day for its amount.'}</p>}
+      {ahead && <p className="m-[10px_0_0] text-text-secondary text-[14px] leading-[1.6]">{byDay
+        ? 'Each day is the average a day, moved up or down by half of how much that day of the week usually differs. A full week adds up to the same need, so the suggested reorder does not change.'
+        : 'The forecast ahead is the expected average a day, so it stays level.'}</p>}
     </ChartCard>
   );
 });
