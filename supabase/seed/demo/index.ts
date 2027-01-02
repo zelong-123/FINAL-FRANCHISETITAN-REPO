@@ -13,6 +13,7 @@ import type { BrandKey } from './people.ts';
 import { fixStageDates, setDemoStageDays, shiftOpenSessions } from './shiftSessions.ts';
 import { addRecentCounts } from './recentCounts.ts';
 import { fillMissingDays } from './fillDays.ts';
+import { connectDeliveries } from './fillRequests.ts';
 
 const FILES: Record<string, [string, string]> = {
   application_form: ['application-form.png', 'image/png'], valid_id: ['valid-id.png', 'image/png'], bank_certificate: ['bank-certificate.png', 'image/png'],
@@ -79,6 +80,7 @@ export async function seedDefenseDemo(db: Db, files: FileStore, log: (s: string)
   log(`   ${(await setDemoStageDays(db)).length} applicants: 1 to 5 days in their stage (only the Overdue/Stalled examples are late)`);
   const filled = await fillMissingDays(db);
   log(`   ${filled.reduce((n, r) => n + r.days_added, 0)} branch days recorded after the demo day, up to yesterday`);
+  log(`   ${(await connectDeliveries(db)).reduce((n, r) => n + r.requests, 0)} completed supply requests for the stock received on those days`);
   log(`   ${(await addRecentCounts(db)).length} branches: a recent physical count (no change in stock)`);
   const moved = await shiftOpenSessions(db);
   log(`   open sessions moved ${moved.weeks} week(s) ahead: ${moved.activities} bookings, ${moved.sessions} sessions`);

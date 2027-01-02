@@ -8,6 +8,7 @@ import { FaFileLines, FaPaperclip, FaXmark } from 'react-icons/fa6';
 import { api, fetchBlob, firstValidationMessage } from '../../lib/api';
 import { fmtDate, fmtDateTime } from './ui';
 import { ConfirmBox, Facts, Remark, Section, SmallButton } from '../applicants/RecordParts';
+import useConfirm from '../ConfirmAction';
 
 const MAX_FILES = 3;
 const input = 'min-h-[38px] px-3 rounded-[6px] border border-input-line bg-input-bg text-text text-[13.5px] w-full';
@@ -23,6 +24,7 @@ async function openProof(applicantId, file) {
 }
 
 export default function PaymentClearance({ data, role, readOnly = false, onDone, reload }) {
+  const [confirm, question] = useConfirm();
   const pay = data.clearance;
   const [error, setError] = useState('');
   const [busy, setBusy] = useState('');
@@ -73,7 +75,7 @@ export default function PaymentClearance({ data, role, readOnly = false, onDone,
         <div className="flex flex-col gap-2 pt-3 border-t border-line">
           <span className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-[12.5px] text-muted">No receipt yet?{lastLink ? ` Link sent ${fmtDateTime(lastLink.created_at)}${lastLink.opened_at ? ', opened' : ', not opened yet'}.` : ' The applicant can send it on a private link.'}</span>
-            <SmallButton variant="outline" className="min-h-[36px]" busy={busy === 'ask'} onClick={ask}>{lastLink ? 'Resend link' : 'Ask the applicant for the proof'}</SmallButton>
+            <SmallButton variant="outline" className="min-h-[36px]" busy={busy === 'ask'} onClick={() => confirm({ title: lastLink ? 'Send a new link?' : 'Ask the applicant for the proof?', name: data.name, sub: data.applicant?.email, text: 'A private link is emailed. The applicant uploads the proof of payment on it.', action: 'Yes, send', run: ask })}>{lastLink ? 'Resend link' : 'Ask the applicant for the proof'}</SmallButton>
           </span>
           {link && <span className="flex flex-wrap gap-2 items-center text-[12px]"><span className="text-muted">{link.message}</span><code className="break-all text-text">{link.url}</code><SmallButton variant="outline" className="min-h-[32px]" onClick={() => navigator.clipboard?.writeText(link.url)}>Copy</SmallButton></span>}
         </div>
@@ -86,6 +88,7 @@ export default function PaymentClearance({ data, role, readOnly = false, onDone,
           <SmallButton variant="approve" disabled={unopened > 0} onClick={() => { setError(''); setAsking('confirm'); }}>Confirm fully paid</SmallButton>
         </div>
       )}
+      {question}
       {asking && <ConfirmBox title={asking === 'confirm' ? 'Confirm fully paid?' : 'Return to Sales?'} name={data.name} sub={`OR/AR ${row.or_number}, paid ${fmtDate(row.paid_on)}`}
         text={asking === 'confirm' ? 'The payment is recorded as complete. This is needed before the branch account is created.' : 'Sales corrects the payment record and submits it again.'}
         reason={asking === 'confirm' ? null : { label: 'What should Sales correct?', placeholder: 'e.g. The receipt number cannot be read', value: reason, onChange: setReason }}
@@ -104,6 +107,7 @@ function ClearanceForm({ data, pay, onOpen, onDone }) {
   useEffect(() => { setKept((k) => pay.files.filter((f) => k.some((x) => x.id === f.id))); }, [pay.files]);
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
   const count = kept.length + files.length;
+  const [confirm, question] = useConfirm();
   const ready = form.paid_on && form.or_number.trim() && count > 0;
   const submit = async () => {
     setBusy(true); setErrors({});
@@ -138,7 +142,8 @@ function ClearanceForm({ data, pay, onOpen, onDone }) {
       </div>
       <label className={label}>Remarks (optional)<input value={form.remarks} onChange={set('remarks')} maxLength={1000} className={input} /></label>
       {['form', 'clearance', 'stage'].map((k) => <React.Fragment key={k}>{err(k)}</React.Fragment>)}
-      <SmallButton variant="primary" className="w-max" busy={busy} disabled={!ready} onClick={submit}>{pay.state === 'returned' ? 'Submit again to Admin' : 'Submit to Admin'}</SmallButton>
+      <SmallButton variant="primary" className="w-max" busy={busy} disabled={!ready} onClick={() => confirm({ title: 'Submit the payment to Admin?', name: data.name, sub: `OR/AR ${form.or_number.trim()}, paid ${fmtDate(form.paid_on)}`, text: 'Admin checks the proof and confirms the applicant is fully paid.', action: 'Yes, submit', run: submit })}>{pay.state === 'returned' ? 'Submit again to Admin' : 'Submit to Admin'}</SmallButton>
+      {question}
     </div>
   );
 }

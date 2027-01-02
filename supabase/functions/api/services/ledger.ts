@@ -65,6 +65,14 @@ const withMaterial = async (tx: Db, movement: Row) => ({ ...movement, material: 
 
 export function addMaterial(db: Db, location: Row, actor: Row, data: Row): Promise<Row> {
   return db.tx(async (tx) => {
+    // Typed by hand but the same item as the warehouse's (name and unit): it is linked, so its supply requests
+    // and its forecast speak of one item.
+    if (!data.warehouse_product_id && !String(data.variant ?? '').trim()) {
+      const same = await tx.query(
+        `select p.id from products p where p.brand_id = $1 and p.is_active and p.archived_at is null and lower(trim(p.name)) = lower($2) and lower(trim(p.unit)) = lower($3)
+           and not exists (select 1 from profittrack_materials m where m.location_id = $4 and m.warehouse_product_id = p.id and m.is_active)`, [location.brand_id, String(data.name).trim(), String(data.unit).trim(), location.id]);
+      if (same.length === 1) data = { ...data, warehouse_product_id: same[0].id };
+    }
     const material = await insertRow(tx, 'profittrack_materials', {
       location_id: location.id, name: String(data.name).trim(), variant: String(data.variant ?? '').trim(), unit: data.unit,
       warehouse_product_id: data.warehouse_product_id ?? null, source: data.source ?? (data.warehouse_product_id ? 'Warehouse' : 'Manual'),
@@ -540,6 +548,11 @@ export function voidProduction(db: Db, location: Row, actor: Row, batchId: numbe
       await updateRow(tx, 'profittrack_material_balances', balance.id, {
         quantity_milli: quantity, value_cents: value, unit_cost_micropesos: value === null || quantity === 0 ? null : roundRatio(BigInt(value) * 10_000_000n, quantity),
       });
+      // The stock that came back is in the history too, so the history always adds up to the stock on hand.
+      await insertRow(tx, 'profittrack_material_movements', {
+        location_id: location.id, material_id: c.material_id, type: 'production_consumption', quantity_delta_milli: c.quantity_milli, value_delta_cents: value === null ? null : c.total_cost_cents,
+        unit_cost_micropesos: value === null ? null : c.unit_cost_micropesos, operation_id: batch.operation_id, reason: `Production removed: ${reason.trim()}`, recorded_by_user_id: actor.id, occurred_at: new Date(),
+      });
     }
     const pieces = finished.quantity_pieces - batch.quantity_pieces;
     const remaining = Math.max(0, finished.value_cents - batch.total_cost_cents);
@@ -551,7 +564,7 @@ export function voidProduction(db: Db, location: Row, actor: Row, batchId: numbe
       quantity_pieces_voided: batch.quantity_pieces,
       restored_materials: consumptions.map((c) => ({ material_id: c.material_id, quantity_milli: c.quantity_milli, cost_cents: c.total_cost_cents })),
     });
-    // The void writes no movement (unchanged), but the restored balances still update the status.
+    // The restored balances update the status.
     await syncStockStatus(tx, consumptions.map((c) => c.material_id));
     return { ...saved, consumptions, voided_by: { id: actor.id, full_name: actor.full_name } };
   });

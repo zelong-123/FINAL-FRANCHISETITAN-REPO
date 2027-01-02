@@ -35,7 +35,7 @@ export function timeNote(from, to, now = Date.now()) {
 
 /** An applicant in it asked for another schedule, and Sales has not answered yet. */
 export const asksToMove = (p) => Boolean(p.request) && p.live_status === 'Scheduled';
-/** What Admin has to approve: a schedule set by Sales, or a new time for an approved one. */
-export const toApprove = (p) => p.live_status === 'Awaiting approval' || Boolean(p.change);
+/** What Admin has to approve: a schedule set by Sales, a new time for an approved one, or its cancellation. */
+export const toApprove = (p) => p.live_status === 'Awaiting approval' || Boolean(p.change) || Boolean(p.cancel_request);
 /** Started, and the attendance is not logged yet. */
 export const TO_LOG = ['In session', 'Needs log', 'Log overdue'];

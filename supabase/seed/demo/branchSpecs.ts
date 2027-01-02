@@ -12,8 +12,6 @@ export interface ForecastShape {
   staleAfter?: string;
   /** Perishable: max cover days on the first matching material. */
   maxCover?: RegExp;
-  /** The first matching material loses its warehouse link (the Network view's unmapped list). */
-  unmapped?: RegExp;
   /** Counted to zero on the last day (No stock). */
   outOf?: RegExp;
   /** Not reordered after the freeze: ends with little cover. */
@@ -82,7 +80,7 @@ export const BRANCHES: BranchSpec[] = [
     email: 'lapasta@demo.herald.local', name: 'La Pasta Antipolo City – San Roque', code: 'LP-ANT-01', owner: 'Katrina Flores',
     province: 'Rizal', city: 'Antipolo', barangay: 'San Roque', open: '2026-08-17', freezeFrom: '2026-11-20', scale: 0.9,
     openStates: ['preparing_shortage'], extras: ['draft'],
-    forecast: { unmapped: /lemon|calamansi/i, lowCover: [/pesto/i] },
+    forecast: { lowCover: [/pesto/i] },
   },
   {
     email: 'dailydash@demo.herald.local', name: 'Daily Dash Taguig City – Fort Bonifacio', code: 'DD-TGG-01', owner: 'Jasmine Villanueva',

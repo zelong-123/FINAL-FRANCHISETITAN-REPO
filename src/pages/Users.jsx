@@ -17,6 +17,7 @@ import { roleTheme } from '../lib/roleTheme';
 import { ClearButton } from '../components/Clearable';
 import RowMenu from '../components/RowMenu';
 import { FILTER_BOX, FILTER_INPUT } from '../components/inquiries/constants';
+import useConfirm from '../components/ConfirmAction';
 
 const blank = { full_name: '', email: '', phone: '', role: 'marketing', applicant_id: '' };
 
@@ -317,18 +318,19 @@ export default function Users() {
     }
   };
 
+  const [confirm, question] = useConfirm();
   const menuOf = (user) => {
     if (['invited', 'expired', 'declined'].includes(user.invite_state)) {
       return [
-        { label: 'Resend invite', run: () => void resend(user) },
+        { label: 'Resend invite', run: () => confirm({ title: 'Send the invite again?', name: user.full_name, sub: user.email, text: 'A new link is emailed.', action: 'Yes, send', run: () => resend(user) }) },
         { label: 'Cancel invite', danger: true, run: () => { setActionError(''); setSuccess(''); setCancelTarget(user); } },
       ];
     }
     const status = user.account_status;
     return [
-      status === 'active' && { label: 'Send password reset', run: () => void resend(user, 'send-password-reset') },
-      status === 'suspended' && { label: 'Lift suspension', run: () => void giveAccess(user) },
-      status === 'inactive' && { label: 'Activate', run: () => void giveAccess(user) },
+      status === 'active' && { label: 'Send password reset', run: () => confirm({ title: 'Send a password reset?', name: user.full_name, sub: user.email, text: 'A link to set a new password is emailed. The current password works until then.', action: 'Yes, send', run: () => resend(user, 'send-password-reset') }) },
+      status === 'suspended' && { label: 'Lift suspension', run: () => confirm({ title: 'Lift the suspension?', name: user.full_name, sub: user.email, text: 'They can sign in again right away.', action: 'Yes, lift it', run: () => giveAccess(user) }) },
+      status === 'inactive' && { label: 'Activate', run: () => confirm({ title: 'Activate this account?', name: user.full_name, sub: user.email, text: 'They can sign in again right away.', action: 'Yes, activate', run: () => giveAccess(user) }) },
       status !== 'inactive' && { label: status === 'suspended' ? 'Change suspension' : 'Suspend', run: () => openSuspend(user) },
       { label: 'Archive', danger: true, run: () => openArchive(user) },
     ].filter(Boolean);
@@ -665,6 +667,7 @@ export default function Users() {
           </Field>
         </Modal>
       )}
+      {question}
     </div>
   );
 }

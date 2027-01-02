@@ -20,7 +20,7 @@ import { longDateTime, parseLocal, TRACKED_TYPES, VENUE_OPTIONS } from '../servi
 import { saveActivity } from '../services/schedule/activities.ts';
 import { noteCancelled } from '../services/schedule/news.ts';
 import { decideRequest, noticeById, sendDeclined } from '../services/schedule/notices.ts';
-import { agreedVia, approvalOf, closeUnapproved, decideChange, dropChange, proposeChange, tellAdmin, tellSales } from '../services/schedule/approval.ts';
+import { agreedVia, approvalOf, askCancel, closeUnapproved, decideCancel, decideChange, dropChange, proposeChange, tellAdmin, tellSales } from '../services/schedule/approval.ts';
 import { assertAssignedSales, notifyAssignedSales, requireReason } from '../services/accountability.ts';
 import { scheduleJson } from './applicants.ts';
 import {
@@ -722,7 +722,8 @@ activityRoutes.delete('/activities/:activity', admin, async (c) => {
   return ok(c, null, 'Schedule cancelled.');
 });
 
-/** One applicant's schedule is cancelled, until its attendance is logged or can only be Did Not Attend. It frees the seat, the applicant is emailed, and the
+/** One applicant's schedule is cancelled, until its attendance is logged or can only be Did Not Attend. An approved one
+ * of Sales waits for Admin first (askCancel); one that Admin has not approved yet was never official and goes at once. It frees the seat, the applicant is emailed, and the
  * record stays in the Activities list as Cancelled until it is removed from there. */
 activityRoutes.post('/activities/:activity/cancel', staff, async (c) => {
   const { db } = c.get('deps');
@@ -737,6 +738,11 @@ activityRoutes.post('/activities/:activity/cancel', staff, async (c) => {
     if (!applicant || applicant.archived_at || !TRACKED_TYPES.includes(activity.activity_type) || activity.approval_status === 'rejected' || !['pending', 'confirmed'].includes(activity.status)) fail('status', 'Only an ongoing schedule can be cancelled.');
     if (sessionStatus(activity) === 'Log overdue') fail('status', 'This session is Log overdue. Log it as Did Not Attend instead.');
     if (roleName(c) === 'sales' && sessionStatus(activity) === 'Needs log') fail('status', 'This session is over. Log the attendance instead.');
+    if (roleName(c) === 'sales' && activity.approval_status === 'immediate') {
+      const asked = await askCancel(tx, Number(activity.id), user, reason);
+      await audit(c, tx, 'activity.cancel_requested', { type: MODEL, id: activity.id }, null, { reason });
+      return asked;
+    }
     await dropChange(tx, activity.id);
     const row = await saveActivity(tx, activity, { status: 'cancelled', cancelled_at: new Date(), proposed_changes: null }, user);
     await noteCancelled(tx, row, Number(user.id), reason);
@@ -744,7 +750,7 @@ activityRoutes.post('/activities/:activity/cancel', staff, async (c) => {
     await audit(c, tx, 'activity.cancelled', { type: MODEL, id: activity.id }, activity, { ...row, cancel_reason: reason });
     return row;
   });
-  return ok(c, await plain(db, saved.id), 'Schedule cancelled.');
+  return ok(c, await plain(db, saved.id), saved.status === 'cancelled' ? 'Schedule cancelled.' : 'Sent to Admin. The schedule stays official until Admin approves the cancellation.');
 });
 
 /** Takes a finished matter off the Activities list. Nothing is deleted: the applicant's record keeps it. */
@@ -764,6 +770,11 @@ activityRoutes.post('/activities/:activity/approve', admin, async (c) => {
   const loaded = await load(c);
   const { applicant } = loaded;
   const activity = stripRelation(loaded);
+  if (activity.cancel_requested_at) {
+    const gone = await db.tx((tx) => decideCancel(tx, Number(activity.id), user, true, null));
+    await audit(c, db, 'activity.cancelled', { type: MODEL, id: activity.id }, activity, gone);
+    return ok(c, await plain(db, activity.id), 'Schedule cancelled, as Sales asked.');
+  }
   if (activity.approval_status === 'immediate' && ['pending', 'confirmed'].includes(activity.status)) {
     const change = await db.tx((tx) => decideChange(tx, activity, user, true, null));
     const moved = (await db.query(`select * from activity_schedules where id = $1`, [activity.id]))[0];
@@ -807,7 +818,12 @@ activityRoutes.post('/activities/:activity/reject', admin, async (c) => {
   const { applicant } = loaded;
   const activity = stripRelation(loaded);
   const reason = String((await readInput(c)).reason ?? '').trim().slice(0, 500);
-  if (reason.length < 5) fail('reason', 'Write the reason (at least 5 characters): Sales sets another schedule from it.');
+  if (reason.length < 5) fail('reason', activity.cancel_requested_at ? 'Write the reason (at least 5 characters): Sales reads it.' : 'Write the reason (at least 5 characters): Sales sets another schedule from it.');
+  if (activity.cancel_requested_at) {
+    await db.tx((tx) => decideCancel(tx, Number(activity.id), user, false, reason));
+    await audit(c, db, 'activity.cancel_declined', { type: MODEL, id: activity.id }, null, { reason });
+    return ok(c, await plain(db, activity.id), 'Not cancelled. The schedule stays official.');
+  }
   if (activity.approval_status === 'immediate' && ['pending', 'confirmed'].includes(activity.status)) {
     const change = await db.tx((tx) => decideChange(tx, activity, user, false, reason));
     if (change.notice_id) { const notice = await noticeById(db, Number(change.notice_id)); if (notice) await sendDeclined(db, notice, reason); }

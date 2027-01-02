@@ -75,9 +75,9 @@ export default function InquiriesBoard() {
 
   // Every group is in the table, one after the other. The chosen number only brings its groups to the top;
   // "From the form this week" becomes a group of its own there. A group is folded only by hand,
-  // except the applicants for Admin: folded until the Applicant number is chosen, the group is opened or something is searched.
+  // except the applicants: folded until the Applicant number is chosen, the group is opened or something is searched.
   const [byHand, setByHand] = useState({}); // { group: true when folded }
-  const isFolded = (g) => byHand[g.key] ?? (role === 'admin' && g.key === 'applicant' && view !== 'converted' && !searchQuery);
+  const isFolded = (g) => byHand[g.key] ?? (g.key === 'applicant' && view !== 'converted' && !searchQuery);
   const pickNumber = (key) => { setByHand({}); setView(key); };
   const groups = useMemo(() => {
     const all = GROUPS[role] ?? GROUPS.admin;

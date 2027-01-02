@@ -8,6 +8,7 @@ import { api, firstValidationMessage } from '../../lib/api';
 import { Button, fmtDate } from './ui';
 import { SkeletonShape } from '../SkeletonView';
 import { PIPELINE_SETTINGS } from '../../lib/skeletonSamples';
+import useConfirm from '../ConfirmAction';
 
 const KIND_LABEL = { loi: 'Letter of Intent', agreement: 'Franchise agreement (sample)', declaration: 'Application declaration', privacy: 'Privacy notice' };
 const SAMPLE = {
@@ -32,6 +33,7 @@ export default function FranchisingSettings() {
   const active = data?.templates.find((t) => t.kind === kind && t.is_active);
   const versions = data?.templates.filter((t) => t.kind === kind) ?? [];
   const preview = useMemo(() => body.replace(/\{([a-z_]+)\}/g, (m, k) => SAMPLE[k] ?? m), [body]);
+  const [confirm, question] = useConfirm();
   const pick = (k) => { setKind(k); setBody(data.templates.find((t) => t.kind === k && t.is_active)?.body ?? ''); setMsg(''); setError(''); };
   const publish = async () => {
     setBusy(true); setMsg(''); setError('');
@@ -74,7 +76,7 @@ export default function FranchisingSettings() {
             <textarea rows={14} value={body} onChange={(e) => setBody(e.target.value)} className="border border-input-line rounded-[10px] bg-input-bg text-text text-[13.5px] leading-[1.55] p-3 resize-y font-[inherit]" />
             <div className="flex gap-2 justify-end flex-wrap">
               <Button variant="outline" onClick={() => pick(kind)}>Discard changes</Button>
-              <Button variant="primary" busy={busy} disabled={body === active?.body} onClick={publish}>Publish as version {(versions[0]?.version ?? 0) + 1}</Button>
+              <Button variant="primary" busy={busy} disabled={body === active?.body} onClick={() => confirm({ title: `Publish version ${(versions[0]?.version ?? 0) + 1}?`, name: KIND_LABEL[kind], person: false, text: 'Everything sent from now on uses this text. Documents already sent keep their version.', action: 'Yes, publish', run: publish })}>Publish as version {(versions[0]?.version ?? 0) + 1}</Button>
             </div>
             <span className="text-[11.5px] text-muted">Documents already sent keep the version they were made with. A new version applies to new links only.</span>
           </section>
@@ -101,11 +103,12 @@ export default function FranchisingSettings() {
               <label key={k} className="flex justify-between items-center gap-3 text-[14px] text-text"><span className="flex flex-col gap-[2px]"><span>{l}</span><span className="text-[11.5px] text-muted">{h}</span></span>
                 <input type="number" min={lo} max={hi} className={`${input} w-[90px] text-right`} value={rules?.[k] ?? ''} onChange={(e) => setRules({ ...rules, [k]: e.target.value })} /></label>
             ))}
-            <Button variant="primary" busy={busy} onClick={saveRules}>Save rules</Button>
+            <Button variant="primary" busy={busy} onClick={() => confirm({ title: 'Save these rules?', text: 'They apply to every applicant from now on.', action: 'Yes, save', run: saveRules })}>Save rules</Button>
           </section>
         </div>
       )}
     </div>
+    {question}
     </SkeletonShape>
   );
 }

@@ -159,7 +159,9 @@ catalogRoutes.post('/locations', admin, async (c) => {
   const v = await validate(db, await readInput(c), locationRules());
   checkOwnership(v.type, v.franchisee_id, v.brand_id);
   if (v.is_active === null) delete v.is_active;
-  const location = await insertRow(db, 'franchise_locations', v);
+  // The branch also keeps which applicant it came from, like one made at activation.
+  const [owner] = v.franchisee_id ? await db.query(`select applicant_id from franchisees where id = $1`, [v.franchisee_id]) : [];
+  const location = await insertRow(db, 'franchise_locations', { ...v, ...(owner ? { applicant_id: owner.applicant_id } : {}) });
   await audit(c, db, 'location.created', { type: LOCATION, id: location.id }, null, location);
   return ok(c, await loadLocation(db, location.id), 'Location created.', 201);
 });
@@ -175,7 +177,8 @@ catalogRoutes.put('/locations/:location', admin, async (c) => {
     'franchisee_id' in v ? v.franchisee_id : old.franchisee_id,
     'brand_id' in v ? v.brand_id : old.brand_id,
   );
-  const saved = await updateRow(db, 'franchise_locations', id, v);
+  const [owner] = v.franchisee_id ? await db.query(`select applicant_id from franchisees where id = $1`, [v.franchisee_id]) : [];
+  const saved = await updateRow(db, 'franchise_locations', id, { ...v, ...(owner ? { applicant_id: owner.applicant_id } : {}) });
   await audit(c, db, 'location.updated', { type: LOCATION, id }, old, saved);
   return ok(c, await loadLocation(db, id), 'Location updated.');
 });

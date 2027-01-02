@@ -10,7 +10,7 @@ import ChartShape from '../dashboard/ChartShapes';
 import { FaArrowRight } from 'react-icons/fa6';
 import { addDays, longDay, plainNumber, quantity, shortDate, stillMotion, weekdayName } from './format';
 
-const LEFT_OUT = { closed: 'Closed', excluded: 'Week excluded', no_records: 'No records' };
+const LEFT_OUT = { closed: 'Closed', excluded: 'Week excluded', no_records: 'No records', no_production: 'No production' };
 /** More left-out days in a row than this share one column, so a long gap never fills the chart. */
 const LONG_GAP = 3;
 const TICK = { fill: 'var(--text-secondary)', fontSize: 13.5, fontWeight: 600 };
@@ -124,7 +124,7 @@ function DayTooltip({ active, payload, coordinate, item, predictive, columns }) 
         </>
       )}
       {row.status === 'today' && <span>Still running, not counted yet.</span>}
-      {row.left && <span className="leading-[1.5]">{LEFT_OUT[row.status]}{row.days > 1 ? `, ${row.days} days` : ''}. {row.status === 'no_records' ? 'Not counted in the estimate.' : row.reason}</span>}
+      {row.left && <span className="leading-[1.5]">{LEFT_OUT[row.status]}{row.days > 1 ? `, ${row.days} days` : ''}. {row.status === 'no_records' ? 'Not counted in the estimate.' : row.status === 'no_production' ? 'Only a count or a delivery, so it is not counted in the estimate.' : row.reason}</span>}
     </div>
   );
 }

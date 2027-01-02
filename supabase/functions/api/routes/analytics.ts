@@ -12,6 +12,8 @@ import { progress } from '../services/applicantModel.ts';
 import { followUpSettings } from '../services/followUp.ts';
 import { BEFORE_DELIVERY, sqlList, STATUSES as SUPPLY_STATUSES } from '../services/supplyStatus.ts';
 
+const WAREHOUSE_ITEMS = `from inventories i join franchise_locations l on l.id = i.location_id and l.type = 'warehouse' and l.is_active = true join products p on p.id = i.product_id and p.is_active = true and p.archived_at is null where true`;
+
 export const analyticsRoutes = new Hono<AppEnv>();
 const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
@@ -117,7 +119,8 @@ analyticsRoutes.get('/analytics/overview', role('admin', 'marketing', 'sales', '
     `select status, to_char(created_at at time zone 'Asia/Manila', 'YYYY-MM') as created_key, to_char(completed_at at time zone 'Asia/Manila', 'YYYY-MM') as completed_key,
        extract(epoch from (completed_at - created_at)) / 3600 as hours from supply_requests where created_at >= ${startOf('$1')} and created_at < ${endOf('$2')}`, [from, to],
   );
-  const inventories = await db.query(`select current_stock, reorder_level, critical_level from inventories`);
+  // The warehouse only, the same items its page counts. The stock of the branches is in Branches.
+  const inventories = await db.query(`select i.current_stock, i.reorder_level, i.critical_level ${WAREHOUSE_ITEMS}`);
   const converted = await convertedIds(db, inquiries);
   const conversion = conversionOf(inquiries, converted);
   const completed = requests.filter((r) => ['completed', 'completed_with_discrepancy'].includes(r.status)).length;
@@ -272,8 +275,8 @@ analyticsRoutes.get('/analytics/franchising-dashboard', role('admin', 'sales'), 
   });
 
   const alerts: Row[] = [];
-  const critical = await count(`select count(*)::int as n from inventories where current_stock <= critical_level`);
-  if (critical > 0) alerts.push({ severity: 'danger', message: `${critical} inventory item(s) have reached the critical level.` });
+  const critical = await count(`select count(*)::int as n ${WAREHOUSE_ITEMS} and i.current_stock <= i.critical_level`);
+  if (critical > 0) alerts.push({ severity: 'danger', message: `${critical} warehouse item(s) have reached the critical level.` });
   // The same clock as Stalled on the Applicants page: days in the stage, or since the last contact logged.
   const { stalled_days: stalledDays } = await followUpSettings(db);
   const stalled = await count(

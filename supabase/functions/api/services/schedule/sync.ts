@@ -32,7 +32,9 @@ export async function insertActivity(db: Db, fields: Row): Promise<Row> {
 }
 
 export async function updateActivity(db: Db, current: Row, changes: Row): Promise<Row> {
-  return (await updateRow(db, 'activity_schedules', current.id, { ...changes, live_key: liveKey({ ...current, ...changes }) }))!;
+  // Logged, cancelled or moved: a cancellation that waited for Admin no longer applies.
+  const over = current.cancel_requested_at && ((changes.status && changes.status !== current.status) || (changes.starts_at && new Date(changes.starts_at).getTime() !== new Date(current.starts_at).getTime()));
+  return (await updateRow(db, 'activity_schedules', current.id, { ...changes, ...(over ? { cancel_requested_at: null } : {}), live_key: liveKey({ ...current, ...changes }) }))!;
 }
 
 export const activeCountExcept = async (db: Db, sessionId: number, exceptId: number | null | undefined): Promise<number> => (await db.query<{ n: number }>(

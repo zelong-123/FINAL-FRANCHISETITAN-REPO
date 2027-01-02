@@ -27,6 +27,7 @@ import SectionTabs from '../components/redesign/SectionTabs';
 import PaymentClearance from '../components/redesign/PaymentClearance';
 import { FaArrowRightArrowLeft, FaCameraRetro, FaCheck, FaCircleCheck, FaChevronLeft, FaClipboardCheck, FaClipboardList, FaEllipsis, FaLock, FaRegCalendarCheck, FaRegCalendarPlus, FaRegCalendarXmark, FaRegCircle, FaRegClock, FaRegEnvelope, FaRegEye, FaRegHourglassHalf, FaRegIdCard, FaRegImage, FaRegPenToSquare, FaTriangleExclamation, FaUserXmark } from 'react-icons/fa6';
 import EmptyArt from '../components/EmptyArt';
+import useConfirm from '../components/ConfirmAction';
 
 const refCache = { ref: null, brgy: new Map() };
 const staffLocations = () => (refCache.ref ??= api.get('/ph-locations').then((r) => r.data));
@@ -424,8 +425,10 @@ function LoiSite({ data, canEdit, role, onChanged, reload }) {
     try { await api.post(`/pipeline/applicants/${data.id}/loi/paper`, form); onChanged('Signed LOI uploaded.'); } catch (e) { setLoiMsg(firstValidationMessage(e)); } finally { setBusy(''); }
   };
   const nearby = site.nearby;
+  const [confirm, question] = useConfirm();
   return (
     <>
+      {question}
       <Section title="Letter of Intent" right={loi ? <span className="text-[#22c55e]">{loi.method === 'esign' ? 'E-signed' : 'Paper copy'} · {fmtDateTime(loi.signed_at)}</span> : 'Not signed yet'}>
         {loi && data.loi_outdated && <Remark>The proposed site changed after this LOI was signed. The applicant must sign it again with the new address.</Remark>}
         {loi && <SignedRow data={data} doc={loi} onOpened={reload} />}
@@ -435,7 +438,7 @@ function LoiSite({ data, canEdit, role, onChanged, reload }) {
               <span className="text-[13.5px] font-medium text-text">{loi ? 'Send a new e-sign link' : 'Send an e-sign link'}</span>
               <span className="text-[12px] text-muted">The applicant signs on their phone. The link goes to {data.applicant.email ?? 'their email'}.</span>
               {lastLink && <span className="text-[12px] text-muted">Last link: sent {fmtDateTime(lastLink.created_at)}{lastLink.opened_at ? ` · opened ${fmtDateTime(lastLink.opened_at)}` : ' · not opened yet'}</span>}
-              <SmallButton variant="primary" className="w-max" busy={busy === 'link'} disabled={!site.text} onClick={sendLink}>{lastLink ? 'Resend link' : 'Send link'}</SmallButton>
+              <SmallButton variant="primary" className="w-max" busy={busy === 'link'} disabled={!site.text} onClick={() => confirm(linkQuestion(data, 'The applicant reads and e-signs the LOI on it.', lastLink, sendLink))}>{lastLink ? 'Resend link' : 'Send link'}</SmallButton>
               {!site.text && <span className="text-[12px] text-[#fbbf24] light:text-[#b45309]">Fill in the proposed site first.</span>}
               {link && (
                 <div className="flex flex-col gap-1 text-[12px]"><span className="text-muted">Also share by Viber:</span>
@@ -541,12 +544,13 @@ function Application({ data, canEdit, onChanged, reload }) {
     setBusy(true); setMsg('');
     try { const r = await api.post(`/pipeline/applicants/${data.id}/links`, { origin: window.location.origin }); setLink(r.data); setMsg(r.message); onChanged('Applicant link sent.'); } catch (e) { setMsg(firstValidationMessage(e)); } finally { setBusy(false); }
   };
+  const [confirm, question] = useConfirm();
   return (
     <>
       <Section title="Applicant link" right={lastLink ? (lastLink.opened_at ? 'Opened by the applicant' : 'Not opened yet') : 'Not sent yet'}>
         {!lastLink && <p className="m-0 text-[13px] text-muted">The applicant fills in the form and adds the ID through one private link.</p>}
         {lastLink && <span className="text-[12.5px] text-muted">Sent {fmtDateTime(lastLink.created_at)}{lastLink.opened_at ? ` · opened ${fmtDateTime(lastLink.opened_at)}` : ' · not opened yet'} · expires {fmtDate(lastLink.expires_at)}</span>}
-        {canEdit && <SmallButton variant="primary" className="w-max" busy={busy} onClick={sendLink}>{lastLink ? 'Resend link' : 'Send the Applicant link'}</SmallButton>}
+        {canEdit && <SmallButton variant="primary" className="w-max" busy={busy} onClick={() => confirm(linkQuestion(data, 'The applicant fills in the form and adds the ID on it.', lastLink, sendLink))}>{lastLink ? 'Resend link' : 'Send the Applicant link'}</SmallButton>}{question}
         {link && <span className="flex gap-2 items-center text-[12px]"><code className="break-all text-text">{link.url}</code><SmallButton variant="outline" className="min-h-[32px]" onClick={() => navigator.clipboard?.writeText(link.url)}>Copy</SmallButton></span>}
         {msg && <span className="text-[12.5px] text-muted">{msg}</span>}
       </Section>
@@ -585,6 +589,7 @@ function Agreement({ data, canEdit, onChanged, reload }) {
     setBusy(true); setMsg('');
     try { const r = await api.post(`/pipeline/applicants/${data.id}/links`, { origin: window.location.origin }); setLink(r.data); setMsg(r.message); onChanged('Agreement link sent.'); } catch (e) { setMsg(firstValidationMessage(e)); } finally { setBusy(false); }
   };
+  const [confirm, question] = useConfirm();
   return (
     <Section title="Franchise agreement" right={<span className={item?.done ? 'text-[#22c55e]' : ''}>{item?.done ? (signed ? `E-signed · ${fmtDateTime(signed.signed_at)}` : 'Older record') : 'Not signed yet'}</span>}>
       {signed && <SignedRow data={data} doc={signed} onOpened={reload} />}
@@ -594,7 +599,7 @@ function Agreement({ data, canEdit, onChanged, reload }) {
             <>
               <p className="m-0 text-[13px] text-muted">The applicant signs on their phone. The link goes to {data.applicant.email ?? 'their email'}.{signed ? ' Send a new link when the agreement itself must be signed again.' : ''}</p>
               {lastLink && <span className="text-[12.5px] text-muted">Last link: sent {fmtDateTime(lastLink.created_at)}{lastLink.opened_at ? ` · opened ${fmtDateTime(lastLink.opened_at)}` : ' · not opened yet'} · expires {fmtDate(lastLink.expires_at)}</span>}
-              {canEdit && <SmallButton variant="primary" className="w-max" busy={busy} onClick={sendLink}>{lastLink ? 'Resend link' : 'Send for e-signature'}</SmallButton>}
+              {canEdit && <SmallButton variant="primary" className="w-max" busy={busy} onClick={() => confirm(linkQuestion(data, 'The applicant reads and e-signs the franchise agreement on it.', lastLink, sendLink))}>{lastLink ? 'Resend link' : 'Send for e-signature'}</SmallButton>}{question}
               {link && <span className="flex gap-2 items-center text-[12px]"><code className="break-all text-text">{link.url}</code><SmallButton variant="outline" className="min-h-[32px]" onClick={() => navigator.clipboard?.writeText(link.url)}>Copy</SmallButton></span>}
               {msg && <span className="text-[12.5px] text-muted">{msg}</span>}
             </>
@@ -645,6 +650,12 @@ function SignedViewer({ applicantId, doc, onClose }) {
   );
 }
 
+/** Asked before a private link is emailed to the applicant. */
+const linkQuestion = (data, text, last, run) => ({
+  title: last ? 'Send a new link?' : 'Email the link to the applicant?', name: data.name, sub: data.applicant.email, action: last ? 'Yes, resend' : 'Yes, send', run,
+  text: `${text}${last ? ' Use the newest link only.' : ''}`,
+});
+
 /** Under the checklist, only when there is something to do that the list itself does not say. */
 function SubmitNote({ stage, items }) {
   const session = ['orientation', 'training'].includes(stage.key);
@@ -660,9 +671,16 @@ function SubmitButton({ data, sub, missing, onDone }) {
     setBusy(true); setError('');
     try { const r = await api.post(`/pipeline/applicants/${data.id}/submit`); onDone(r.message); } catch (e) { setError(firstValidationMessage(e)); } finally { setBusy(false); }
   };
+  const [confirm, question] = useConfirm();
+  const stage = data.stages.find((s) => s.key === data.stage);
+  const ask = () => confirm({
+    title: 'Submit this stage for review?', name: data.name, sub: stage && `${stage.number}. ${stage.label}`, action: 'Yes, submit', run: submit,
+    text: 'It goes to Admin. You cannot change the stage while Admin reviews it.',
+  });
   return (
     <span className="relative inline-flex">
-      <button type="button" className="ui-btn ui-btn-sm rounded-[6px]! ui-btn-primary" disabled={busy || missing.length > 0} title={missing.length ? `Unlocks when these are done: ${missing.map((i) => i.label).join(', ')}` : undefined} onClick={submit}>{busy ? 'Submitting…' : sub?.state === 'returned' ? 'Resubmit for review' : 'Submit stage for review'}</button>
+      {question}
+      <button type="button" className="ui-btn ui-btn-sm rounded-[6px]! ui-btn-primary" disabled={busy || missing.length > 0} title={missing.length ? `Unlocks when these are done: ${missing.map((i) => i.label).join(', ')}` : undefined} onClick={ask}>{busy ? 'Submitting…' : sub?.state === 'returned' ? 'Resubmit for review' : 'Submit stage for review'}</button>
       {error && <span role="alert" className="absolute z-[2] right-0 top-[calc(100%+6px)] w-max max-w-[320px] p-[8px_11px] rounded-[6px] border border-line-strong bg-panel-2 text-[12.5px] text-[#ef4444] shadow-lg">{error}</span>}
     </span>
   );

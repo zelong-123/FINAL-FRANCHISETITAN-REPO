@@ -1,5 +1,6 @@
 // Records the days the branches have no production for, up to yesterday, on the database in .env:
 // production, stock received and physical counts for every branch with recipes, each with its own pattern.
+// Then the completed supply request of each delivery, in the branch, the request records and the warehouse.
 // It only adds. Days that already have production stay as they are, and nothing is changed or deleted.
 // Run it again any day: it adds only the days still missing. Today is left for the real records.
 //
@@ -12,6 +13,7 @@ import fs from 'node:fs';
 import postgres from 'postgres';
 import { postgresDb } from '../functions/api/lib/db.ts';
 import { fillMissingDays } from './demo/fillDays.ts';
+import { connectDeliveries } from './demo/fillRequests.ts';
 
 const apply = process.argv.includes('--apply');
 const env = Object.fromEntries(fs.readFileSync('.env', 'utf8').split(/\r?\n/).filter((l) => /^[A-Z0-9_]+=/.test(l))
@@ -23,6 +25,9 @@ const ROLLBACK = Symbol('dry run');
 try {
   await db.tx(async (tx) => {
     console.table(await fillMissingDays(tx));
+    const requests = await connectDeliveries(tx);
+    console.log(requests.length ? '\nSupply requests added for the stock those days received:' : '\nEvery delivery already has its supply request.');
+    if (requests.length) console.table(requests);
     if (!apply) throw ROLLBACK;
   });
   if (apply) console.log('Applied.');

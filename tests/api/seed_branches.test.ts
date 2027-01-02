@@ -71,7 +71,10 @@ test('the warehouse receives one supplier delivery and ends where it started; ev
     const before = warehouseBefore.find((b) => b.product_id === row.product_id)!.stock;
     assert.ok(Math.abs(row.stock - before) < 0.02, `warehouse item ${row.product_id}: ${before} -> ${row.stock}`);
   }
-  assert.equal((await q(`select count(*)::int as n from inventories i where i.current_stock <> coalesce((select t.balance_after from inventory_transactions t where t.inventory_id = i.id order by t.id desc limit 1), 0)`))[0].n, 0);
+  assert.equal((await q(`select count(*)::int as n from inventories i join franchise_locations l on l.id = i.location_id and l.type = 'warehouse' where i.current_stock <> coalesce((select t.balance_after from inventory_transactions t where t.inventory_id = i.id order by t.id desc limit 1), 0)`))[0].n, 0);
+  // A branch row is the stock of the branch's own ledger (migration 20270102000002).
+  assert.equal((await q(`select count(*)::int as n from inventories i join profittrack_materials m on m.location_id = i.location_id and m.warehouse_product_id = i.product_id and m.is_active
+    join profittrack_material_balances b on b.material_id = m.id where i.current_stock <> round(b.quantity_milli / 1000.0, 2)`))[0].n, 0);
 });
 
 test('the Branches page reads the activity, and a second run changes nothing', async () => {

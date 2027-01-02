@@ -13,6 +13,7 @@ import { ConfirmBox, Remark, SmallButton, TextAction } from '../applicants/Recor
 import PickList from '../PickList';
 import ProfileIcon from '../ProfileIcon';
 import { STATUS, ageText, brandLabel, daysAgo, locationLabel, missingFor, sourceLabel } from './constants';
+import useConfirm from '../ConfirmAction';
 
 export default function InquiryPanel({ row, role, closing = false, onDone, onEndorsed, onClose }) {
   const panel = usePanelInView(row?.id ?? 0);
@@ -191,6 +192,7 @@ function MarketingFooter({ row, contact, logOnly = false, onEndorsed, onLogged }
 
 /** Whether the owner confirmed the email: every later step uses it. */
 function EmailState({ row, canEdit, onDone }) {
+  const [confirm, question] = useConfirm();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const resend = async () => {
@@ -200,7 +202,7 @@ function EmailState({ row, canEdit, onDone }) {
   return (
     <span className="flex flex-wrap items-center gap-x-[10px] text-[12px]">
       <span className={`tone-text ${row.email_confirmed_at ? 'tone-endorsed' : 'tone-amber'}`}>{row.email_confirmed_at ? 'Confirmed' : 'Not confirmed yet'}</span>
-      {canEdit && !row.email_confirmed_at && <TextAction className="text-[12px]!" disabled={busy} onClick={resend}>{busy ? 'Sending…' : 'Resend link'}</TextAction>}
+      {canEdit && !row.email_confirmed_at && <TextAction className="text-[12px]!" disabled={busy} onClick={() => confirm({ title: 'Send the confirmation link again?', name: row.lead_name, sub: row.email, text: 'The inquirer confirms the email by opening it.', action: 'Yes, send', run: resend })}>{busy ? 'Sending…' : 'Resend link'}</TextAction>}{question}
       {error && <span role="alert" className="tone-rose tone-text w-full">{error}</span>}
     </span>
   );

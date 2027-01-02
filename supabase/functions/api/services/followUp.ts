@@ -81,6 +81,8 @@ export function followUpJoin(a: string): string {
                 order by r.submitted_at nulls last, r.id limit 1),
               (select jsonb_build_object('kind', 'activity_approval', 'key', s.activity_type, 'at', s.updated_at) from activity_schedules s
                 where s.applicant_id = ${a}.id and s.approval_status = 'pending_admin' and s.status in ('pending', 'confirmed') order by s.updated_at, s.id limit 1),
+              (select jsonb_build_object('kind', 'activity_approval', 'key', s.activity_type, 'at', s.cancel_requested_at) from activity_schedules s
+                where s.applicant_id = ${a}.id and s.cancel_requested_at is not null and s.status in ('pending', 'confirmed') order by s.id limit 1),
               (select jsonb_build_object('kind', 'activity_review', 'key', s.activity_type, 'at', coalesce(s.completion_submitted_at, s.updated_at)) from activity_schedules s
                 where s.applicant_id = ${a}.id and s.review_status = 'submitted' order by s.id limit 1),
               (select jsonb_build_object('kind', 'payment', 'key', p.payment_type, 'at', coalesce(p.requested_at, p.created_at)) from payments p

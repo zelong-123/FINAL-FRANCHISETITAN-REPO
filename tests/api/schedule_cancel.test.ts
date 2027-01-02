@@ -23,7 +23,12 @@ const book = async (id: number, d: string, token = admin) => {
   return Number(r.json.data.id);
 };
 const row = async (id: number, token = sales) => (await call('GET', '/pipeline/sessions', { token })).json.data.rows.find((r: any) => r.id === id);
-const cancel = (id: number, reason?: string, token = sales) => call('POST', `/activities/${id}/cancel`, { token, body: { reason } });
+const ask = (id: number, reason?: string, token = sales) => call('POST', `/activities/${id}/cancel`, { token, body: { reason } });
+/** Cancelled for good: what Sales asks, Admin approves. */
+const cancel = async (id: number, reason?: string, token = sales) => {
+  const asked = await ask(id, reason, token);
+  return asked.status === 200 && token === sales ? call('POST', `/activities/${id}/approve`, { token: admin }) : asked;
+};
 const remove = (id: number, token = sales) => call('POST', `/activities/${id}/remove`, { token });
 
 test('cancel: needs a reason, frees only that seat, stays listed as Cancelled, emails the applicant and tells Admin', async () => {
@@ -42,7 +47,7 @@ test('cancel: needs a reason, frees only that seat, stays listed as Cancelled, e
   assert.equal((await q(`select count(*)::int as n from outbound_emails where to_email = 'cancel1@mail.example.ph' and kind = 'schedule_cancelled'`))[0].n, 1);
   const roles = await q(`select distinct r.name from system_notifications x join users u on u.id = x.user_id join roles r on r.id = u.role_id where x.type = 'schedule_cancelled' and (x.data->>'applicant_id')::bigint = $1 order by 1`, [a]);
   assert.deepEqual(roles.map((x) => x.name), ['admin', 'sales']);
-  assert.equal((await row(first, admin)).news, 'cancelled');
+  assert.equal((await row(first)).news, 'cancelled', 'news for Sales: Admin answered');
   assert.equal((await cancel(first, 'Once more please')).status, 422);
 
   assert.equal((await remove(first)).status, 200);
@@ -95,4 +100,62 @@ test('cancelling the whole session, or taking one out of it, also lists them as 
   const r = await call('POST', `/schedule-sessions/${id}/cancel`, { token: admin, body: { remarks: 'Holiday' } });
   assert.equal(r.status, 200, JSON.stringify(r.json));
   assert.deepEqual([(await row(act)).live_status, (await row(act)).cancel_reason], ['Cancelled', 'Holiday']);
+});
+
+test('Sales asks with a reason, Admin decides; until then the schedule is official and the seat is kept', async () => {
+  const a = await person();
+  const act = await book(a, day(33));
+  const email = (await q(`select email from applicants where id = $1`, [a]))[0].email;
+  const emails = async () => (await q(`select count(*)::int as n from outbound_emails where to_email = $1 and kind = 'schedule_cancelled'`, [email]))[0].n;
+  const bell = async (title: string) => (await q(`select r.name, x.message from system_notifications x join users u on u.id = x.user_id join roles r on r.id = u.role_id where x.title = $1 and x.data->>'activity_id' = $2`, [title, String(act)]));
+  assert.match(JSON.stringify((await ask(act, 'no')).json.errors), /reason/);
+  const asked = await ask(act, 'The applicant is sick');
+  assert.equal(asked.status, 200);
+  assert.match(asked.json.message, /Sent to Admin/);
+  const waiting = await row(act, admin);
+  assert.deepEqual([waiting.live_status, waiting.cancel_request.reason, waiting.news], ['Scheduled', 'The applicant is sick', 'cancel_ask']);
+  assert.equal(await emails(), 0, 'the applicant hears nothing yet');
+  assert.equal((await q(`select attendance_status from schedule_session_participants where activity_schedule_id = $1`, [act]))[0].attendance_status !== 'cancelled', true);
+  assert.deepEqual([...new Set((await bell('Cancellation to approve')).map((x) => x.name))], ['admin']);
+  assert.ok((await call('GET', '/pipeline/sessions', { token: admin })).json.data.counts.awaiting_approval >= 1);
+  assert.equal((await ask(act, 'The applicant is sick')).status, 422, 'asked once');
+  assert.equal((await call('POST', `/activities/${act}/approve`, { token: sales })).status, 403, 'only Admin decides');
+
+  assert.equal((await call('POST', `/activities/${act}/reject`, { token: admin, body: {} })).status, 422, 'keeping it needs a reason too');
+  assert.equal((await call('POST', `/activities/${act}/reject`, { token: admin, body: { reason: 'Call the applicant first' } })).status, 200);
+  const kept = await row(act);
+  assert.deepEqual([kept.live_status, kept.cancel_request, kept.cancel_declined_reason, kept.news], ['Scheduled', null, 'Call the applicant first', 'cancel_kept']);
+  assert.match((await bell('Cancellation not approved'))[0].message, /Call the applicant first/);
+
+  await ask(act, 'Still sick, confirmed by phone');
+  const gone = await call('POST', `/activities/${act}/approve`, { token: admin });
+  assert.equal(gone.status, 200, JSON.stringify(gone.json));
+  const after = await row(act);
+  const [name] = await q(`select full_name from users where id = $1`, [salesUser.id]);
+  assert.deepEqual([after.live_status, after.cancel_reason, after.cancelled_by, after.cancel_request], ['Cancelled', 'Still sick, confirmed by phone', name.full_name, null]);
+  assert.equal(await emails(), 1);
+});
+
+test('a schedule Admin has not approved yet is withdrawn at once; moving one, or the end of the session, drops the request', async () => {
+  const b = await person();
+  const pending = await book(b, day(34), sales);
+  assert.equal((await row(pending)).live_status, 'Awaiting approval');
+  assert.equal((await ask(pending, 'Wrong applicant chosen')).status, 200);
+  assert.equal((await row(pending)).live_status, 'Cancelled');
+
+  const c = await person();
+  const late = await book(c, day(35));
+  await ask(late, 'The applicant is sick');
+  await q(`update activity_schedules set starts_at = now() - interval '3 hours', ends_at = now() - interval '1 hour' where id = $1`, [late]);
+  const over = await row(late);
+  assert.deepEqual([over.live_status, over.cancel_request], ['Needs log', null]);
+  assert.match((await q(`select message from system_notifications where title = 'Cancellation not approved' and data->>'activity_id' = $1`, [String(late)]))[0].message, /Log the attendance/);
+  assert.equal((await call('POST', `/activities/${late}/log`, { token: sales, body: { attended: 'no', reason: 'The applicant is sick' } })).status, 200);
+
+  const d = await person();
+  const moved = await book(d, day(36));
+  await ask(moved, 'The applicant is sick');
+  const r = await call('PUT', `/activities/${moved}`, { token: admin, body: { applicant_id: d, activity_type: 'orientation', title: 'Orientation/Tasting', starts_at: `${day(37)}T09:00`, duration_minutes: 120 } });
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.equal((await row(moved)).cancel_request, null);
 });

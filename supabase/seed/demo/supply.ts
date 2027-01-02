@@ -13,14 +13,14 @@ interface Ev { to: string; action: string; at: Date; actor: Row; remarks: string
 const RANK: Record<string, number> = { dispatched_overdue: 9, delivered_unconfirmed: 8, dispatched_pod_ready: 7, preparing_shortage: 6, preparing: 5, on_hold: 5, scheduled_date_change: 4, scheduled: 4, waiting_logistics: 3, under_review: 2, submitted: 1 };
 const DRIVERS = [['Jun Rey Dela Cruz', '09171234561', 'NBC 4821'], ['Romeo Santos', '09281234562', 'ABK 7315'], ['Elmer Villareal', '09391234563', 'NDS 2094'], ['Arnel Bautista', '09451234564', 'ZTR 5628']];
 
-export interface SupplyContext { db: Db; ids: Ids; batch: Batch; admin: Row; logistics: Row; warehouseId: number; docs: Record<string, { path: string; name: string; mime: string; size: number }> }
+export interface SupplyContext { db: Db; ids: Ids; batch: Batch; admin: Row; logistics: Row; warehouseId: number; docs: Record<string, { path: string; name: string; mime: string; size: number }>; /** Request numbers already in the database. */ taken?: string[] }
 
 export async function writeSupply(ctx: SupplyContext, sims: SimResult[]) {
   const { db, ids, batch, admin, logistics } = ctx;
   const draws: Draw[] = [];
   const reserves: Reserve[] = [];
   const holds: { productId: number; requested: number; requestId: number }[] = [];
-  const used = new Set<string>();
+  const used = new Set<string>(ctx.taken ?? []);
   const products = new Map<number, Row>();
   const wpIds = [...new Set(sims.flatMap((s) => s.branch.mats.map((m) => m.wp).filter((x): x is number => x !== null)))];
   for (const p of await db.query(`select id, name, unit, brand_id, pack_size from products where id = any($1::bigint[])`, [`{${wpIds.join(',')}}`])) products.set(Number(p.id), p);
@@ -152,7 +152,7 @@ export async function writeSupply(ctx: SupplyContext, sims: SimResult[]) {
     let podAt: Date | null = null;
     if (state === 'delivered_unconfirmed' || received) {
       const arrival = received ? receipt!.at : at(confirmed, '10:15');
-      podAt = received ? (isWeekday(req.delivery) ? at(req.delivery, '10:20') : officeTime(req.delivery, '09:35')) : at(LAST_DAY, '09:40');
+      podAt = received && req.podAt ? req.podAt : received ? (isWeekday(req.delivery) ? at(req.delivery, '10:20') : officeTime(req.delivery, '09:35')) : at(LAST_DAY, '09:40');
       const docId = await doc('App\\Models\\Delivery', deliveryId, 'proof_of_delivery', 'pod', `POD-${req.number}.png`, logistics.id, podAt);
       Object.assign(delivery, { recipient_name: branchUser.full_name, actual_delivered_at: arrival, delivered_at: arrival, delivery_date: req.delivery, pod_encoded_by_user_id: logistics.id, pod_encoded_at: podAt, pod_document_id: docId, delivered_by_user_id: logistics.id, confirmed_by_party: 'logistics', updated_at: podAt });
       if (received) {

@@ -24,6 +24,8 @@ export interface SimRequest {
   state: string | null; damaged?: { matId: number; qty: number }; partial?: { matId: number; shipped: number; backorder: number }; opening?: boolean;
   /** A closed request with its own story (discrepancy_review, completed_with_discrepancy, partial_backorder). */
   special?: string; number?: string; id?: number;
+  /** When Logistics encoded the POD, when it is not the usual time. */
+  podAt?: Date;
 }
 
 const unitStep = (m: Mat) => (m.pack && m.pack > 0 ? m.pack : /^(pcs|pc|piece|pieces|pack|packs|box|boxes|bottle|bottles|can|cans|sachet|sachets|bag|bags|tray|trays)$/i.test(m.unit) ? 1 : 0.5);

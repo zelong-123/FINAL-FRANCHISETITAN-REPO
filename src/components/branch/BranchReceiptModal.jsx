@@ -6,6 +6,7 @@ import { api, ApiError, firstValidationMessage } from '../../lib/api';
 import { receiptLineErrors } from '../../lib/branchWorkspace';
 import { Modal, Notice } from '../ApiUi';
 import { BTN_GHOST, BTN_PRIMARY, INPUT, LABEL, qty } from '../supply/supplyStyles';
+import useConfirm from '../ConfirmAction';
 
 const when = (value) => (value ? new Intl.DateTimeFormat('en-PH', { timeZone: 'Asia/Manila', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(value)) : '—');
 const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
@@ -33,9 +34,13 @@ export default function BranchReceiptModal({ request, onClose, onDone }) {
     set(id, { photo: file });
   };
 
-  const submit = async () => {
+  const [confirm, question] = useConfirm();
+  const ask = () => {
     setTouched(true);
     if (!valid) { setError('Please fix the highlighted items.'); return; }
+    confirm({ title: 'Confirm this receipt?', name: request.request_number, person: false, text: 'The good quantity is added to your stock. Damaged or short items go to Admin. This cannot be changed after.', action: 'Yes, confirm', run: submit });
+  };
+  const submit = async () => {
     setBusy(true); setError(''); setServerFields({});
     try {
       const form = new FormData();
@@ -58,8 +63,9 @@ export default function BranchReceiptModal({ request, onClose, onDone }) {
     <Modal
       title={`Confirm receipt · ${request.request_number}`}
       onClose={onClose}
-      footer={<><button type="button" className={BTN_GHOST} onClick={onClose} disabled={busy}>Back</button><button type="button" className={BTN_PRIMARY} onClick={submit} disabled={busy || (touched && !valid)}>{busy ? 'Saving…' : 'Confirm receipt'}</button></>}
+      footer={<><button type="button" className={BTN_GHOST} onClick={onClose} disabled={busy}>Back</button><button type="button" className={BTN_PRIMARY} onClick={ask} disabled={busy || (touched && !valid)}>{busy ? 'Saving…' : 'Confirm receipt'}</button></>}
     >
+      {question}
       <Notice type="error">{error}</Notice>
       {delivery?.driver_name && (
         <div className="grid grid-cols-3 gap-[8px] mb-[12px] max-[560px]:grid-cols-1 [&>div]:p-[8px_11px] [&>div]:border [&>div]:border-line [&>div]:rounded-[10px] [&_small]:block [&_small]:text-muted [&_small]:text-[10.5px] [&_b]:text-text [&_b]:text-[13px]">

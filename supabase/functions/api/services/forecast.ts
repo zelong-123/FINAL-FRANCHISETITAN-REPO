@@ -5,8 +5,10 @@
 // Pipeline per branch material:
 //   1. A status for every day back to MAX_LOOKBACK_DAYS. A day is left out when it is before the branch
 //      opened, today (incomplete), a closure day, in an excluded week, before the material was first
-//      stocked or used, or a day the branch recorded nothing at all ("No records that day"). Every other
-//      day is an open day, and zero usage on an open day is real data.
+//      stocked or used, a day the branch recorded nothing at all ("No records that day"), or a day with only
+//      a stock count or a delivery and no production ("No production that day"): nothing says what was used
+//      on it. Every other day is an open day, and zero usage on an open day is real data. A branch that never
+//      records production has its usage in its counts, so there its days with any record are the open days.
 //   2. The window: the newest `lookback_open_days` open days, ending yesterday.
 //   3. Dips and spikes: Tukey fences (outliers()), capped or included; recorded usage is never changed.
 //   4. Demand pattern (Syntetos–Boylan): ADI and CV² → smooth (WMA), erratic (SES), intermittent or
@@ -376,6 +378,15 @@ async function activeDays(db: Db, locationId: number, from: string, to: string):
   return new Set(rows.map((r) => String(r.on_day)));
 }
 
+/** Days with production (not voided). Empty for a branch that keeps its usage in physical counts only. */
+async function productionDays(db: Db, locationId: number, from: string, to: string): Promise<Set<string>> {
+  const rows = await db.query(
+    `select distinct ${day('o.occurred_at')} as on_day from profittrack_production_batches b join profittrack_operations o on o.id = b.operation_id
+     where b.location_id = $1 and b.voided_at is null and o.occurred_at >= ${moment('$2')} and o.occurred_at < ${moment('$3')}`, [locationId, from, addDays(to, 1)],
+  );
+  return new Set(rows.map((r) => String(r.on_day)));
+}
+
 /** The branch's latest recorded activity on or before today (the data-freshness note). */
 async function lastActivityDate(db: Db, locationId: number): Promise<string | null> {
   const [row] = await db.query(
@@ -455,8 +466,10 @@ const round2 = (n: number | null | undefined) => (n === null || n === undefined 
 
 export const DAY_STATUS_LABELS: Record<string, string> = {
   open: 'Counted', not_yet_open: 'Before the branch opened', incomplete: 'Today (still running)', closed: 'Branch closed', excluded: 'Left out (week excluded)',
-  not_yet_stocked: 'Before this item was stocked', no_records: 'No records that day',
+  not_yet_stocked: 'Before this item was stocked', no_records: 'No records that day', no_production: 'No production that day',
 };
+/** The days the estimate skips inside its window (the ones before the branch or the item started are not "left out"). */
+export const LEFT_OUT = ['closed', 'excluded', 'no_records', 'no_production'];
 
 /** The status of one branch day for one material; null = an open day. */
 function dayStatus(date: string, x: BranchContext, materialExclusions: Map<string, string>, firstStockedOn: string | null): { status: string; reason: string | null } {
@@ -471,12 +484,13 @@ function dayStatus(date: string, x: BranchContext, materialExclusions: Map<strin
     return { status: 'not_yet_stocked', reason: firstStockedOn === null ? 'Not stocked or used at this branch yet.' : `First stocked or used on ${longDate(firstStockedOn)}.` };
   }
   if (!x.active.has(date)) return { status: 'no_records', reason: 'No records that day.' };
+  if (x.produced.size && !x.produced.has(date)) return { status: 'no_production', reason: 'Only a stock count or a delivery was recorded, no production.' };
   return { status: 'open', reason: null };
 }
 
 interface BranchContext {
   today: string; yesterday: string; from: string; opening: string | null; closedDays: Map<string, string>; branchExclusions: Map<string, string>;
-  active: Set<string>; settings: ForecastSettings; horizon: number; snapshot: Awaited<ReturnType<typeof supplySnapshot>>;
+  active: Set<string>; produced: Set<string>; settings: ForecastSettings; horizon: number; snapshot: Awaited<ReturnType<typeof supplySnapshot>>;
 }
 
 /** Applies the cap/raw option to one window and classifies it. */
@@ -570,7 +584,7 @@ function buildItem(material: Row, x: BranchContext, data: { usage: Map<string, n
   const trendResult = usageTrend(series, settings.trend_threshold_percent);
   const daysSinceCount = data.lastCounted === null ? null : daysBetween(data.lastCounted, x.today);
   const windowFrom = window[0]?.date ?? null;
-  const left = days.filter((d) => windowFrom !== null && d.date >= windowFrom && ['closed', 'excluded', 'no_records'].includes(d.status));
+  const left = days.filter((d) => windowFrom !== null && d.date >= windowFrom && LEFT_OUT.includes(d.status));
   // The chart: the window, and always at least the last lookback_open_days calendar days, to yesterday,
   // with a 7-open-day average.
   const recentFrom = addDays(x.today, -settings.lookback_open_days);
@@ -592,7 +606,7 @@ function buildItem(material: Row, x: BranchContext, data: { usage: Map<string, n
     ready, not_ready_reason: notReadyReason, open_days: openCount, needed_days: Math.max(0, settings.minimum_open_days - openCount),
     needed_weeks: Math.ceil(Math.max(0, settings.minimum_open_days - openCount) / 7), // kept for older clients
     window_from: windowFrom, window_to: window[window.length - 1]?.date ?? null,
-    days_left_out: { closed: left.filter((d) => d.status === 'closed').length, excluded: left.filter((d) => d.status === 'excluded').length, no_records: left.filter((d) => d.status === 'no_records').length },
+    days_left_out: { closed: left.filter((d) => d.status === 'closed').length, excluded: left.filter((d) => d.status === 'excluded').length, no_records: left.filter((d) => d.status === 'no_records').length, no_production: left.filter((d) => d.status === 'no_production').length },
     // Descriptive
     avg_daily_use: round3(avgDaily), last_7_days: values.length >= 7 ? round3(sum(series.slice(-7))) : null, zero_days_percent: zeroDays === null ? null : phpRound(zeroDays, 1),
     trend: { direction: trendResult.direction, change_percent: trendResult.change_percent === null ? null : phpRound(trendResult.change_percent, 1), last_7: round3(trendResult.last_7), previous_7: round3(trendResult.previous_7) },
@@ -632,6 +646,7 @@ export async function forLocation(db: Db, location: Row, horizon: number, settin
   const closures = await db.query(`select starts_on, ends_on, reason from forecast_closure_periods where location_id = $1 and deleted_at is null and ends_on >= $2::date order by starts_on`, [location.id, from]);
   const exclusions = await db.query(`select material_id, week_start, reason from forecast_week_exclusions where location_id = $1 and deleted_at is null and week_start >= $2::date`, [location.id, weekStart(from)]);
   const active = await activeDays(db, location.id, from, yesterday);
+  const produced = await productionDays(db, location.id, from, yesterday);
   const usage = await usageByDay(db, location.id, from, yesterday, settings.include_manual_deductions);
   const firstStocked = await firstStockedDates(db, location.id);
   const counted = await lastCounts(db, location.id);
@@ -656,7 +671,7 @@ export async function forLocation(db: Db, location: Row, horizon: number, settin
       materialExclusions.get(row.material_id)!.set(week, row.reason);
     }
   }
-  const context: BranchContext = { today, yesterday, from, opening, closedDays, branchExclusions, active, settings, horizon, snapshot };
+  const context: BranchContext = { today, yesterday, from, opening, closedDays, branchExclusions, active, produced, settings, horizon, snapshot };
   const items = materials.map((material) => buildItem(material, context, {
     usage: usage.get(material.id) ?? new Map(), firstStockedOn: firstStocked.get(material.id) ?? null, onHand: balances.get(material.id) ?? 0,
     lastCounted: counted.get(material.id) ?? null, exclusions: materialExclusions.get(material.id) ?? new Map(),

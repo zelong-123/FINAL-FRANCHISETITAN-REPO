@@ -14,6 +14,7 @@ export const EVENT_LABEL = {
   clearance_uploaded: 'Proof of payment sent by the applicant', clearance_submitted: 'Payment clearance submitted', clearance_confirmed: 'Payment clearance confirmed', clearance_returned: 'Payment clearance returned to Sales',
   schedule_change_requested: 'The applicant asked for another schedule', schedule_change_endorsed: 'Schedule request agreed by Sales, sent to Admin',
   schedule_change_approved: 'New schedule approved by Admin', schedule_change_declined: 'New schedule not approved', schedule_not_approved: 'Schedule not approved',
+  schedule_cancel_requested: 'Sales asked to cancel the schedule', schedule_cancel_declined: 'Cancellation not approved by Admin',
 };
 export const STAGE_FILTERS = [
   ['orientation', 'Orientation & Tasting'], ['application', 'Application'], ['loi_site', 'LOI & Site'],

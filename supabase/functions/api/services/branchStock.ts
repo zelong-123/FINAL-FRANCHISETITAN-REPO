@@ -1,7 +1,7 @@
 // App\Services\BranchStockReceipt and BrandProductService.
 import type { Db, Row } from '../lib/db.ts';
 import { abort, fail, insertRow, updateRow } from '../lib/http.ts';
-import { adjustStock, stockAudit } from './inventory.ts';
+import { stockAudit } from './inventory.ts';
 import * as ledger from './ledger.ts';
 
 const SUPPLY_MODEL = 'App\\Models\\SupplyRequest';
@@ -12,10 +12,16 @@ const itemsOf = (db: Db, id: number) => db.query(
 );
 
 export async function materialFor(db: Db, locationId: number, product: Row): Promise<Row | null> {
+  // The linked one first; else the one with the same name, which is linked now (same unit): the forecast
+  // counts a supply request as "on order" only through this link.
   const [m] = await db.query(
-    `select * from profittrack_materials where location_id = $1 and is_active = true and (warehouse_product_id = $2 or (lower(name) = lower($3) and lower(variant) = '')) order by id limit 1`,
+    `select * from profittrack_materials where location_id = $1 and is_active = true and (warehouse_product_id = $2 or (lower(name) = lower($3) and lower(variant) = ''))
+     order by (warehouse_product_id is not distinct from $2::bigint) desc, id limit 1`,
     [locationId, product.id, String(product.name).trim()],
   );
+  if (m && m.warehouse_product_id === null && String(m.unit).trim().toLowerCase() === String(product.unit).trim().toLowerCase()) {
+    return (await updateRow(db, 'profittrack_materials', m.id, { warehouse_product_id: product.id }))!;
+  }
   return m ?? null;
 }
 
@@ -24,8 +30,9 @@ export async function safeUnit(db: Db, unit: string): Promise<string> {
   return known?.name ?? 'pcs';
 }
 
-/** The branch's own Inventory row follows its ledger; a replenishment never counts twice. */
-async function mirror(db: Db, location: Row, actor: Row, product: Row, quantity: number, request: Row) {
+/** The branch's row in `inventories`: its stock is the ledger's (the database copies it, see migration
+ * 20270102000002). Here the delivery is written in its history once, with the balance the branch really has. */
+async function mirror(db: Db, location: Row, actor: Row, product: Row, quantity: number, request: Row, materialId: number) {
   if (quantity <= 0) return;
   let [destination] = await db.query(`select * from inventories where location_id = $1 and product_id = $2 for update`, [location.id, product.id]);
   destination ??= await insertRow(db, 'inventories', { location_id: location.id, product_id: product.id, current_stock: 0, reorder_level: 0, critical_level: 0, updated_by_user_id: actor.id });
@@ -33,9 +40,15 @@ async function mirror(db: Db, location: Row, actor: Row, product: Row, quantity:
     `select 1 from inventory_transactions where inventory_id = $1 and type = 'replenishment' and reference_type = $2 and reference_id = $3 limit 1`, [destination.id, SUPPLY_MODEL, request.id],
   );
   if (counted.length) return;
-  const before = Number(destination.current_stock);
-  await adjustStock(db, destination.id, quantity, 'replenishment', actor, { referenceType: SUPPLY_MODEL, referenceId: request.id, remarks: `Delivered ${request.request_number}` });
-  await stockAudit(db, actor, 'supply_request_delivered', `supply request ${request.id}`, before, round2(before + quantity), {
+  await db.query(`select sync_branch_stock($1, $2)`, [location.id, product.id]);
+  const [balance] = await db.query(`select quantity_milli from profittrack_material_balances where material_id = $1`, [materialId]);
+  const after = round2(Number(balance?.quantity_milli ?? 0) / 1000);
+  const before = round2(after - quantity);
+  await insertRow(db, 'inventory_transactions', {
+    inventory_id: destination.id, type: 'replenishment', quantity, balance_before: before, balance_after: after, reference_type: SUPPLY_MODEL, reference_id: request.id,
+    remarks: `Delivered ${request.request_number}`, recorded_by_user_id: actor.id, transaction_date: new Date(),
+  });
+  await stockAudit(db, actor, 'supply_request_delivered', `supply request ${request.id}`, before, after, {
     inventory: { ...destination, product }, note: `Delivered ${request.request_number} into branch inventory`,
   });
 }
@@ -63,7 +76,7 @@ export async function creditReceived(db: Db, request: Row, actor: Row, good: Map
     await ledger.creditDelivery(db, location, actor, {
       material_id: material!.id, quantity_milli: Math.round(quantity * 1000), reason: `Received ${request.request_number}`, idempotency_key: `receipt-${request.id}-${product.id}`,
     });
-    await mirror(db, location, actor, product, quantity, request);
+    await mirror(db, location, actor, product, quantity, request, Number(material!.id));
     credited += 1;
   }
   await updateRow(db, 'supply_requests', request.id, { branch_received_at: new Date(), branch_received_by_user_id: actor.id });
@@ -90,7 +103,7 @@ export async function receiveLines(db: Db, request: Row, actor: Row, lines: Map<
       material_id: material!.id, quantity_milli: Math.round(Number(line.quantity) * 1000), total_cost_cents: costFor(line),
       reason: `Received from supply request ${request.request_number}`, idempotency_key: `supply-${request.id}-${product.id}`,
     }, costingEnabled);
-    await mirror(db, location, actor, product, Number(line.quantity), request);
+    await mirror(db, location, actor, product, Number(line.quantity), request, Number(material!.id));
     if (item.product_name_snapshot === null) await updateRow(db, 'supply_request_items', item.id, { product_name_snapshot: product.name, unit_snapshot: product.unit });
   }
   if (!received) fail('lines', 'Confirm a received quantity for at least one item.');

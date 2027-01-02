@@ -9,7 +9,7 @@
 //  - a booking by the assigned Sales user is official at once and emailed to the applicant, who may ask once
 //    for another schedule; the request shows here (blue dot) and Sales approves or declines it;
 //  - Reschedule opens the Schedule activity form (Master schedule) with the applicant and activity filled in;
-//  - Cancel schedule (before the start, with a reason) keeps the row as Cancelled; Remove takes a cancelled,
+//  - Cancel schedule (with a reason; an approved one of Sales waits for Admin) keeps the row as Cancelled; Remove takes a cancelled,
 //    missed or not approved one off this list only. Booked again: the old row leaves by itself;
 //  - ?applicant=ID (from the Applicant record) shows that applicant only; the panel can show the rest of the session;
 //  - Verified sessions leave the list; "Show completed" lists them by month or date.
@@ -49,8 +49,8 @@ const field = 'min-h-[36px] px-2 rounded-[10px] border border-input-line bg-inpu
 /** Ended, and somebody in it is not logged yet: the blue dot of the assigned Sales user. */
 const toComplete = (s) => s.people.some((p) => ['Needs log', 'Log overdue'].includes(p.live_status));
 /** Set, moved, approved or asked to be changed by somebody else, and not opened yet by this user. */
-const NEWS_LABEL = { logged: 'Attendance to verify', new: 'New schedule', joined: 'Joined this session', merged: 'Merged into this session', moved: 'Schedule moved', approved: 'Schedule approved', change: 'New time to approve', kept: 'New time not approved', rejected: 'Schedule not approved' };
-const newsLabel = (news, role) => (news === 'change' && role === 'sales' ? 'New time sent to Admin' : NEWS_LABEL[news]);
+const NEWS_LABEL = { logged: 'Attendance to verify', new: 'New schedule', joined: 'Joined this session', merged: 'Merged into this session', moved: 'Schedule moved', approved: 'Schedule approved', change: 'New time to approve', kept: 'New time not approved', rejected: 'Schedule not approved', cancel_ask: 'Cancellation to approve', cancel_kept: 'Cancellation not approved' };
+const newsLabel = (news, role) => (news === 'change' && role === 'sales' ? 'New time sent to Admin' : news === 'cancel_ask' && role === 'sales' ? 'Cancellation sent to Admin' : NEWS_LABEL[news]);
 const hasNews = (s) => s.people.some((p) => p.news);
 const toAnswer = (s) => s.people.some(asksToMove);
 export default function SessionsBoard() {
@@ -151,7 +151,7 @@ export default function SessionsBoard() {
   const newPages = [...new Set(ordered.flatMap((s, i) => (hasNews(s) ? [Math.floor(i / paged.perPage) + 1] : [])))];
   const c = data?.counts ?? (first ? SESSIONS.counts : null);
   const queues = c ? [
-    { key: 'Awaiting approval', label: 'Awaiting approval', count: c.awaiting_approval, icon: FaHourglassHalf, caption: 'Admin approves', hint: 'Set or moved by Sales: Admin approves' },
+    { key: 'Awaiting approval', label: 'Awaiting approval', count: c.awaiting_approval, icon: FaHourglassHalf, caption: 'Admin approves', hint: 'Set, moved or to be cancelled by Sales: Admin approves' },
     { key: 'Needs log', label: 'Needs log', count: c.needs_log, icon: FaPenToSquare, tone: 'warning', caption: 'attendance to log', hint: 'Ended, attendance not logged yet' },
     { key: 'Log overdue', label: 'Log overdue', count: c.overdue, icon: FaTriangleExclamation, tone: 'danger', caption: 'past the time to log', hint: 'Not logged by the end of the next working day: Did Not Attend only' },
     { key: 'today', label: 'Today', count: c.today, icon: FaCalendarDay, caption: 'sessions booked', hint: 'Sessions today' },
@@ -230,7 +230,7 @@ export default function SessionsBoard() {
                       <span className="flex flex-col gap-[2px]"><span className="text-[14px] font-semibold">{((role === 'sales' && toComplete(s)) || hasNews(s)) && <span role="img" aria-label={hasNews(s) ? 'New' : 'To complete'} title={hasNews(s) ? 'New: click to view' : 'This session ended: complete it'} className="session-dot" />}{recent.length ? recent.map((p, i) => <React.Fragment key={p.id}>{i > 0 && ', '}<mark className="new-name">{p.full_name}</mark></React.Fragment>) : shown[0].full_name}{!focusApplicant && s.people.length > named ? <span className="font-normal text-muted">, +{s.people.length - named}</span> : ''}</span><span className="text-[11.5px] text-muted">{focusApplicant ? (shown[0].live_status) : `${s.people.length} applicant${s.people.length > 1 ? 's' : ''}`}</span></span>
                       <span className="flex items-center gap-2"><span data-sk-block="" className="flex-none w-[9px] h-[9px] rounded-full" style={{ background: TYPE_COLOR[s.type] }} /><span className="flex flex-col gap-[2px]"><span className="text-[13px] font-normal">{s.label}</span><span className="text-[11.5px] text-muted">{s.brand || '—'}</span></span></span>
                       <span className="flex flex-col gap-[2px]" title={mins >= 60 ? `${Math.round(mins / 60)} hour${mins >= 120 ? 's' : ''}` : `${mins} min`}><span className="text-[13.5px] font-bold">{fullDate(s.starts_at)}</span><span className="text-[12px] text-muted">{time(s.starts_at)} – {time(s.ends_at)}</span></span>
-                      <span className={`text-[13px] font-normal ${STATUS_STYLE[focusApplicant ? shown[0].live_status : s.status] ?? 'text-muted'}`}>{focusApplicant ? shown[0].live_status : s.status}{toAnswer(s) && <span className="block text-[12px] font-medium text-[#c084fc]">Schedule request</span>}{s.people.some((p) => p.change) && !['change', 'moved'].includes(s.people[0].news) && <span className="block text-[12px] font-medium text-[#c084fc]">New time to approve</span>}{newsLabel(s.people[0].news, role) && <span className="block text-[12px] font-medium text-[#60a5fa]">{newsLabel(s.people[0].news, role)}</span>}</span>
+                      <span className={`text-[13px] font-normal ${STATUS_STYLE[focusApplicant ? shown[0].live_status : s.status] ?? 'text-muted'}`}>{focusApplicant ? shown[0].live_status : s.status}{toAnswer(s) && <span className="block text-[12px] font-medium text-[#c084fc]">Schedule request</span>}{s.people.some((p) => p.change) && !['change', 'moved'].includes(s.people[0].news) && <span className="block text-[12px] font-medium text-[#c084fc]">New time to approve</span>}{s.people.some((p) => p.cancel_request) && s.people[0].news !== 'cancel_ask' && <span className="block text-[12px] font-medium text-[#c084fc]">{role === 'sales' ? 'Cancellation sent to Admin' : 'Cancellation to approve'}</span>}{newsLabel(s.people[0].news, role) && <span className="block text-[12px] font-medium text-[#60a5fa]">{newsLabel(s.people[0].news, role)}</span>}</span>
                     </button>
                   );
                 })}

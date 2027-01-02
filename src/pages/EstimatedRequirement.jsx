@@ -601,7 +601,7 @@ export default function EstimatedRequirement({ embedded = false }) {
   );
   const left = summary?.days_excluded ?? {};
   const mix = summary?.method_mix ?? {};
-  const split = [left.closed ? `${left.closed} closed` : '', left.excluded ? `${left.excluded} excluded` : '', left.no_records ? `${left.no_records} no records` : ''].filter(Boolean).join(' · ');
+  const split = [left.closed ? `${left.closed} closed` : '', left.excluded ? `${left.excluded} excluded` : '', left.no_records ? `${left.no_records} no records` : '', left.no_production ? `${left.no_production} no production` : ''].filter(Boolean).join(' · ');
   const metrics = !summary ? [] : predictive ? [
     { key: '', icon: FaBoxesStacked, label: 'Items tracked', count: formatNumber(summary.items_tracked), caption: 'raw materials', still: true },
     { key: 'low', icon: FaTriangleExclamation, label: 'Low cover', count: formatNumber(summary.low_cover), caption: `under ${formatNumber(summary.low_cover_days)} days`, tone: 'danger' },

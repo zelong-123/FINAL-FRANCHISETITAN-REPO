@@ -51,15 +51,14 @@ export async function writeLedger(db: Db, ids: Ids, batch: Batch, sim: SimResult
       batch.add('profittrack_audit_events', { id: await ids.next('profittrack_audit_events'), location_id: loc, actor_user_id: user, action: 'material.delivered', entity_type: 'material_movement', entity_id: mv, reason, metadata: null, occurred_at: rc.at, ...stamp(rc.at) });
     }
   }
-  // Final balances, finished goods, stock status, and the forecast shape (perishable cap, unmapped link).
+  // Final balances, finished goods, stock status, and the forecast shape (perishable cap).
   const shape = b.spec.forecast;
   for (const m of b.mats) {
     const q = sim.stock.get(m.id) ?? 0;
     await db.query(`update profittrack_material_balances set quantity_milli = $2, value_cents = null, unit_cost_micropesos = null, updated_at = $3 where id = $1`, [m.balanceId, q, new Date(`${LAST_DAY}T21:00:00+08:00`)]);
     const status = evaluate({ unit: m.unit, low_level: m.low, critical_level: m.critical, balance: { quantity_milli: q } }).status;
     const maxCover = shape.maxCover && shape.maxCover.test(m.name) && !b.mats.some((x) => x.id < m.id && shape.maxCover!.test(x.name)) ? 3 : null;
-    const unmapped = shape.unmapped && shape.unmapped.test(m.name) && !b.mats.some((x) => x.id < m.id && shape.unmapped!.test(x.name));
-    await db.query(`update profittrack_materials set stock_status = $2, stock_status_changed_at = $3, max_cover_days = $4 ${unmapped ? ', warehouse_product_id = null' : ''} where id = $1`,
+    await db.query(`update profittrack_materials set stock_status = $2, stock_status_changed_at = $3, max_cover_days = $4 where id = $1`,
       [m.id, status, new Date(`${addDays(LAST_DAY, -1)}T20:30:00+08:00`), maxCover]);
   }
   for (const r of b.recipes) if (r.finishedId) await db.query(`update profittrack_finished_balances set quantity_pieces = $2 where id = $1`, [r.finishedId, sim.finished.get(r.id) ?? 0]);

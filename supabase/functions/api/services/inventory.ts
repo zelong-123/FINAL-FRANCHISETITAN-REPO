@@ -1,5 +1,6 @@
 // App\Services\InventoryService, InventoryAuditService and WarehouseCsvService. (The monthly ForecastService was retired.)
 import type { Db, Row } from '../lib/db.ts';
+import { syncStockStatus } from './materialStock.ts';
 import { abort, fail, insertRow, manilaToday, updateRow, ValidationError } from '../lib/http.ts';
 
 const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
@@ -28,6 +29,26 @@ export async function warehouse(db: Db): Promise<Row> {
 
 interface Adjustment { referenceType?: string | null; referenceId?: number | null; remarks?: string | null }
 
+/** The stock of a branch is its ledger's. A change made on its `inventories` row is written there too, as a
+ * correction with its reason; the row itself then follows (migration 20270102000002). */
+async function changeBranchLedger(tx: Db, inventory: Row, newStock: (milli: number) => number, user: Row | null, remarks: string | null | undefined) {
+  const [b] = await tx.query(
+    `select b.* from profittrack_materials m join franchise_locations l on l.id = m.location_id and l.type = 'franchise' join products p on p.id = m.warehouse_product_id
+       join profittrack_material_balances b on b.material_id = m.id
+     where m.location_id = $1 and m.warehouse_product_id = $2 and m.is_active and lower(trim(m.unit)) = lower(trim(p.unit)) order by m.id limit 1 for update of b`, [inventory.location_id, inventory.product_id]);
+  if (!b) return;
+  const old = Number(b.quantity_milli);
+  const next = Math.max(0, Math.round(newStock(old)));
+  if (next === old) return;
+  const value = b.value_cents === null ? null : old > 0 ? Math.round((Number(b.value_cents) * next) / old) : Number(b.value_cents);
+  await tx.query(`update profittrack_material_balances set quantity_milli = $2, value_cents = $3, updated_at = now() where id = $1`, [b.id, next, value]);
+  await insertRow(tx, 'profittrack_material_movements', {
+    location_id: b.location_id, material_id: b.material_id, type: 'physical_count', quantity_delta_milli: next - old, value_delta_cents: value === null ? null : value - Number(b.value_cents),
+    unit_cost_micropesos: b.unit_cost_micropesos, reason: String(remarks ?? '').trim() || 'Stock correction', recorded_by_user_id: user?.id ?? null, occurred_at: new Date(),
+  });
+  await syncStockStatus(tx, [Number(b.material_id)]);
+}
+
 /** Locks the row, refuses negative stock and writes the transaction, all atomically. */
 export function adjustStock(db: Db, inventoryId: number, delta: number, type: string, user: Row | null, options: Adjustment = {}): Promise<Row> {
   return db.tx(async (tx) => {
@@ -36,6 +57,7 @@ export function adjustStock(db: Db, inventoryId: number, delta: number, type: st
     const before = Number(locked.current_stock);
     const after = round2(before + delta);
     if (after < 0) fail('quantity', 'The transaction would make stock negative.');
+    await changeBranchLedger(tx, locked, (milli) => milli + delta * 1000, user, options.remarks);
     await updateRow(tx, 'inventories', inventoryId, { current_stock: after, last_counted_at: new Date(), updated_by_user_id: user?.id ?? null });
     return insertRow(tx, 'inventory_transactions', {
       inventory_id: inventoryId, type, quantity: delta, balance_before: before, balance_after: after, reference_type: options.referenceType ?? null,
@@ -51,6 +73,7 @@ export function setStock(db: Db, inventoryId: number, newStock: number, user: Ro
     if (!locked) abort(404, 'Record not found.');
     const before = Number(locked.current_stock);
     const after = round2(newStock);
+    await changeBranchLedger(tx, locked, () => after * 1000, user, remarks);
     const delta = round2(after - before);
     await updateRow(tx, 'inventories', inventoryId, { current_stock: after, last_counted_at: new Date(), updated_by_user_id: user?.id ?? null });
     return insertRow(tx, 'inventory_transactions', {

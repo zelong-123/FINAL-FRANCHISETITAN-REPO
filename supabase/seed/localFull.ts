@@ -61,6 +61,21 @@ export async function addAccounts(db: Db, log: (s: string) => void) {
   }
 }
 
+/** Ceejay and John Rey keep their accounts as they are; like on the live site, each one started as an inquiry. */
+async function addMissingInquiries(db: Db) {
+  for (const a of await db.query(`select * from applicants where status = 'active_franchisee' and inquiry_id is null and archived_at is null order by id`)) {
+    const [first, ...rest] = String(a.full_name).split(' ');
+    const [i] = await db.query(
+      `insert into franchise_inquiries (lead_name, first_name, last_name, email, phone, source, preferred_brand_id, status, converted_from_status, residence_location, inquiry_date, encoded_by_user_id, created_at, updated_at, status_changed_at)
+       select $1, $2, $3, $4, $5, 'facebook', $6, 'converted', 'endorsed', $7, ($8::timestamptz - interval '3 days')::date, u.id, $8::timestamptz - interval '3 days', $8, $8
+       from users u join roles r on r.id = u.role_id where r.name = 'marketing' order by u.id limit 1 returning id`,
+      [a.full_name, first, rest.join(' '), a.email, a.phone, a.preferred_brand_id, a.residence_location ? JSON.stringify(a.residence_location) : null, a.application_date ?? a.created_at],
+    );
+    await assignPublicCode(db, 'franchise_inquiries', 'lead_code', 'LD', Number(i.id));
+    await db.query(`update applicants set inquiry_id = $2 where id = $1`, [a.id, i.id]);
+  }
+}
+
 export async function seedLocalFull(pg: PG, db: Db, files: FileStore, link: () => Promise<void>, log: (s: string) => void = () => {}) {
   if (!pg || pg.dataDir) throw new Error('seedLocalFull runs only on the in-memory PGlite database of npm run dev:api.');
   const t = Date.now();
@@ -72,5 +87,6 @@ export async function seedLocalFull(pg: PG, db: Db, files: FileStore, link: () =
   await seedBranchActivity(db, { log: () => {} });
   log('Branch materials and recipes ready');
   await db.tx((tx) => seedDefenseDemo(tx, files, () => {}));
+  await db.tx(addMissingInquiries);
   log(`Defense demo data ready (${Math.round((Date.now() - t) / 1000)} s)`);
 }

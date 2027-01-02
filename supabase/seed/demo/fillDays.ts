@@ -235,7 +235,8 @@ export async function fillMissingDays(db: Db, options: { now?: Date; log?: (line
           const until = k + 1 < slots.length ? slots[k + 1].delivery.getTime() : Infinity;
           const floor = Math.min(before(m, t), ...(moved.get(m.id) ?? []).filter((x) => x.t >= t && x.t < until).map((x) => before(m, x.t + 1)));
           const ahead = (to: number) => use.slice(k, to).reduce((s, u) => s + u, 0);
-          const full = ahead(end + 1) + endAt - extra; // receiving this much ends the period exactly where it should
+          const exact = ahead(end + 1) + endAt - extra;
+          const full = fixed ? exact : Math.ceil(exact / step) * step; // receiving this much ends the period exactly where it should
           let receive = 0;
           if (k === last) receive = Math.max(0, full);
           else if (k < last) {
@@ -245,7 +246,7 @@ export async function fillMissingDays(db: Db, options: { now?: Date; log?: (line
               receive = Math.min(full, Math.ceil(Math.max(0, ahead(next + 1) + average * (2 + 3 * r.next()) - stock) / step) * step);
             }
           }
-          if (floor + extra + receive < use[k]) receive = Math.max(receive, full, use[k] - floor - extra);
+          if (floor + extra + receive < use[k]) receive = Math.max(receive, full, fixed ? use[k] - floor - extra : Math.ceil((use[k] - floor - extra) / step) * step);
           receive = Math.round(receive);
           if (receive > 0) { list.push({ t, q: receive }); extra += receive; deliveries += 1;
             const id = await ids.next('profittrack_material_movements');

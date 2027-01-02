@@ -536,3 +536,28 @@ test('the Dips and spikes view filter never records or audits a class; only the 
     await call('PATCH', `${base}/settings`, { token: admin, body: { cap_spikes_and_dips: true } });
   }
 });
+
+test('a day with only a stock count or a delivery is left out once the branch records production', async () => {
+  const owner = await branchAccount('forecast.counts@test.local', 'Count Only');
+  const [m] = await q(`insert into profittrack_materials (location_id, name, variant, unit, is_active) values ($1, 'Beans', '', 'kg', true) returning id`, [owner.id]);
+  const [r] = await q(`insert into profittrack_recipes (location_id, name, sku, standard_price_cents, is_active, current_version, created_by_user_id, updated_by_user_id) values ($1, 'Latte', 'CO-1', 0, true, 1, $2, $2) returning id`, [owner.id, owner.userId]);
+  const [v] = await q(`insert into profittrack_recipe_versions (location_id, recipe_id, version, yield_pieces, created_by_user_id) values ($1, $2, 1, 1, $3) returning id`, [owner.id, r.id, owner.userId]);
+  const at = (n: number) => `(date '${ago(n)}' + time '10:00') at time zone 'Asia/Manila'`;
+  const produce = async (n: number, voided = false) => {
+    const [op] = await q(`insert into profittrack_operations (location_id, type, idempotency_key, request_fingerprint, recorded_by_user_id, occurred_at) values ($1, 'production', $2, 'x', $3, ${at(n)}) returning id`, [owner.id, `co-${n}`, owner.userId]);
+    const [b] = await q(`insert into profittrack_production_batches (location_id, operation_id, recipe_id, recipe_version_id, quantity_pieces, total_cost_cents, unit_cost_micropesos, voided_at) values ($1, $2, $3, $4, 1, 0, 0, ${voided ? 'now()' : 'null'}) returning id`, [owner.id, op.id, r.id, v.id]);
+    await q(`insert into profittrack_production_consumptions (location_id, batch_id, material_id, quantity_milli, unit_cost_micropesos, total_cost_cents, material_name_snapshot, unit_snapshot) values ($1, $2, $3, 2000, 0, 0, 'Beans', 'kg')`, [owner.id, b.id, m.id]);
+  };
+  for (let n = 30; n >= 1; n -= 1) if (![5, 10, 15, 20].includes(n)) await produce(n);
+  await produce(20, true);
+  await use(Number(m.id), 5, 1, owner); // a count that found 1 kg less
+  await q(`insert into profittrack_material_movements (location_id, material_id, type, quantity_delta_milli, reason, recorded_by_user_id, occurred_at) values ($1, $2, 'receipt', 50000, 'Delivery', $3, ${at(10)})`, [owner.id, m.id, owner.userId]);
+  await q(`insert into profittrack_material_movements (location_id, material_id, type, quantity_delta_milli, reason, recorded_by_user_id, occurred_at) values ($1, $2, 'physical_count', 1000, 'Recount', $3, ${at(20)})`, [owner.id, m.id, owner.userId]);
+  const { json } = await call('GET', `${base}/detail?material_id=${m.id}&location_id=${owner.id}`, { token: admin });
+  const status = (n: number) => json.data.item.days.find((d: any) => d.date === ago(n))?.status;
+  assert.deepEqual([status(5), status(10), status(15), status(20), status(6)], ['no_production', 'no_production', 'no_records', 'no_production', 'open']);
+  assert.equal(json.data.item.avg_daily_use, 2, 'the average is of the days with production');
+  assert.equal(json.data.item.zero_days_percent, 0);
+  assert.equal(json.data.item.days_left_out.no_production, 3);
+  assert.match(json.data.explanation.descriptive, /3 without production/);
+});

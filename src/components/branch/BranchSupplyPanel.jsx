@@ -24,6 +24,7 @@ import { Callout, Chip, UrgencyText } from '../supply/supplyUi';
 import { BTN_GHOST, BTN_SMALL, qty } from '../supply/supplyStyles';
 import EmptyArt from '../EmptyArt';
 import Clearable from '../Clearable';
+import useConfirm from '../ConfirmAction';
 
 const NO_PICK = { product_id: '', quantity: '' };
 const STATUS_FILTERS = [['', 'All requests'], ['open', 'Open'], ['returned', 'Returned'], ['draft', 'Drafts'], ['in_transit', 'On the way'], ['done', 'Received'], ['closed', 'Cancelled or rejected']];
@@ -367,6 +368,13 @@ export default function BranchSupplyPanel({ branchQuery = {}, location = null, p
     }
   };
 
+  const [confirm, question] = useConfirm();
+  const askSubmit = () => confirm({
+    title: editing?.status === 'submitted' ? 'Save the changes?' : editing?.status === 'returned' ? 'Send the request again?' : 'Submit this request?',
+    name: `${lines.length} item${lines.length === 1 ? '' : 's'}${form.urgency === 'normal' ? '' : `, ${form.urgency}`}`, person: false,
+    sub: lines.slice(0, 3).map((l) => `${l.name} ${l.quantity} ${l.unit}`).join(', ') + (lines.length > 3 ? `, +${lines.length - 3} more` : ''),
+    text: 'Admin reviews it next. You can still change it until the review starts.', action: editing?.status === 'submitted' ? 'Yes, save' : 'Yes, submit', run: () => save(true),
+  });
   const urgent = form.urgency !== 'normal';
   const earliest = settings ? (urgent ? settings.earliest_urgent : settings.earliest_normal) : null;
   const targetShown = form.target_delivery_date || earliest;
@@ -378,6 +386,7 @@ export default function BranchSupplyPanel({ branchQuery = {}, location = null, p
 
   return (
     <div className="branch-supply">
+      {question}
       <Notice type="success">{notice}</Notice>
       <Notice type="error">{error}</Notice>
 
@@ -530,7 +539,7 @@ export default function BranchSupplyPanel({ branchQuery = {}, location = null, p
                 {!preview && (
                   <div className="-mx-[16px] -mb-[16px] mt-[2px] flex flex-wrap justify-end gap-[10px] border-t border-line p-[12px_16px] max-[761px]:-mx-[12px] max-[761px]:-mb-[12px] max-[761px]:p-[10px_12px]">
                     {(!editing || editing.status === 'draft') && <button type="button" className={BTN_QUIET_44} disabled={busy || lines.length === 0} onClick={() => save(false)}>Save as draft</button>}
-                    <button type="button" className={BTN_SOLID_44} disabled={busy || lines.length === 0} onClick={() => save(true)}>
+                    <button type="button" className={BTN_SOLID_44} disabled={busy || lines.length === 0} onClick={askSubmit}>
                       {busy ? 'Saving…' : editing?.status === 'returned' ? 'Resubmit request' : editing?.status === 'submitted' ? 'Save changes' : 'Submit request'}
                     </button>
                   </div>

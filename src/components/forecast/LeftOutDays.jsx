@@ -7,6 +7,7 @@ import { Modal, Notice } from '../ApiUi';
 import DatePickerField from '../DatePickerField';
 import { Button } from '../redesign/ui';
 import { addDays, dateRange, mondayOf } from './format';
+import useConfirm from '../ConfirmAction';
 
 const manilaToday = () => new Date(Date.now() + 8 * 3_600_000).toISOString().slice(0, 10);
 const INPUT = 'w-full min-h-[40px] px-[12px] border border-input-line rounded-[9px] bg-input-bg text-text text-[14px]';
@@ -40,6 +41,7 @@ export default function LeftOutDays({ location, onClose, onChanged }) {
       return true;
     } catch (failed) { setError(firstValidationMessage(failed)); return false; } finally { setBusy(false); }
   };
+  const [confirm, question] = useConfirm();
   const save = async (event) => {
     event.preventDefault();
     if (kind === 'closed' && !from) { setError('Choose the day the branch was closed.'); return; }
@@ -51,6 +53,7 @@ export default function LeftOutDays({ location, onClose, onChanged }) {
 
   return (
     <Modal title="Days left out" onClose={onClose} size="wide" footer={<Button className="text-[13.5px]! min-h-[38px]!" onClick={onClose}>Close</Button>}>
+      {question}
       <div className="grid gap-[18px]">
         <p className="m-0 text-[14px] leading-[1.6] text-text-secondary"><strong className="text-text">{location.name}.</strong> These days are not counted in the estimate, and never as zero usage.</p>
         <form onSubmit={save} className="grid gap-[14px]">
@@ -76,7 +79,7 @@ export default function LeftOutDays({ location, onClose, onChanged }) {
             <div key={row.key} className="flex flex-wrap items-center gap-x-[18px] gap-y-[4px] p-[11px_16px] border-t border-line first:border-t-0 text-[14px]">
               <strong className="flex-[0_0_150px] text-text font-[650]">{dateRange(row.from, row.to)}</strong>
               <span className="flex-[1_1_240px] min-w-0"><span className="block text-text">{row.reason}</span><span className="block mt-[1px] text-[13px] text-muted">{row.what}</span></span>
-              <button type="button" disabled={busy} onClick={() => run(() => api.delete(`/estimated-requirement/${row.path}`))} className="ui-focus min-h-[32px] px-[8px] border-0 bg-transparent text-[13.5px] font-[600] text-danger-text cursor-pointer hover:underline disabled:opacity-50">Remove</button>
+              <button type="button" disabled={busy} onClick={() => confirm({ title: 'Count these days again?', name: dateRange(row.from, row.to), sub: row.reason, person: false, text: 'They go back into the estimate of this branch.', action: 'Yes, remove', variant: 'danger', run: () => run(() => api.delete(`/estimated-requirement/${row.path}`)) })} className="ui-focus min-h-[32px] px-[8px] border-0 bg-transparent text-[13.5px] font-[600] text-danger-text cursor-pointer hover:underline disabled:opacity-50">Remove</button>
             </div>
           ))}
         </div>

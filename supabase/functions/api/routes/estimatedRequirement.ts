@@ -8,7 +8,7 @@ import { readInput, validate } from '../lib/validate.ts';
 import { requireFound, role, roleName } from '../lib/middleware.ts';
 import { audit } from '../services/users.ts';
 import {
-  addDays, DAY_STATUS_LABELS, firstActivityDates, FORECAST_DEFAULTS, forecastAudit, forecastPattern, type ForecastSettings, forLocation, horizonDays, isMonday, longDate, phpRound, resolveForecastLocation, settingsFrom, settingsRow,
+  addDays, DAY_STATUS_LABELS, firstActivityDates, FORECAST_DEFAULTS, forecastAudit, forecastPattern, type ForecastSettings, forLocation, horizonDays, isMonday, LEFT_OUT, longDate, phpRound, resolveForecastLocation, settingsFrom, settingsRow,
   visibleLocations, weekEnd, weekLabel, weekStart,
 } from '../services/forecast.ts';
 
@@ -57,7 +57,7 @@ function summary(items: Row[], settings: ForecastSettings, horizon: number, last
   const leftOut = new Map<string, string>();
   for (const item of items) {
     for (const d of item.days as Row[]) {
-      if (item.window_from && d.date >= item.window_from && ['closed', 'excluded', 'no_records'].includes(d.status) && !leftOut.has(d.date)) leftOut.set(d.date, d.status);
+      if (item.window_from && d.date >= item.window_from && LEFT_OUT.includes(d.status) && !leftOut.has(d.date)) leftOut.set(d.date, d.status);
     }
   }
   const count = (status: string) => [...leftOut.values()].filter((s) => s === status).length;
@@ -69,7 +69,7 @@ function summary(items: Row[], settings: ForecastSettings, horizon: number, last
     items_tracked: items.length,
     stale_counts: items.filter((i) => i.count_stale).length, stale_count_days: settings.stale_count_days,
     avg_zero_days_percent: zero.length ? phpRound(zero.reduce((s, v) => s + v, 0) / zero.length, 1) : null,
-    days_excluded: { closed: count('closed'), excluded: count('excluded'), no_records: count('no_records'), total: leftOut.size },
+    days_excluded: { closed: count('closed'), excluded: count('excluded'), no_records: count('no_records'), no_production: count('no_production'), total: leftOut.size },
     low_cover: items.filter((i) => i.status === 'low_cover').length, overstocked: items.filter((i) => i.status === 'overstocked').length,
     reorders_suggested: items.filter((i) => (i.suggested_reorder ?? 0) > 0).length, cover_days: settings.lead_time_days + horizon,
     method_mix: mix, low_cover_days: settings.low_cover_days, overstock_days: settings.overstock_days,
@@ -129,7 +129,7 @@ function explanation(item: Row, settings: ForecastSettings, horizon: number): Ro
   const p = item.unit_precision;
   const leftOut = item.days_left_out;
   const skipped = [leftOut.closed ? `${leftOut.closed} closed day${leftOut.closed === 1 ? '' : 's'}` : null, leftOut.excluded ? `${leftOut.excluded} excluded` : null,
-    leftOut.no_records ? `${leftOut.no_records} with no records` : null].filter(Boolean).join(', ');
+    leftOut.no_records ? `${leftOut.no_records} with no records` : null, leftOut.no_production ? `${leftOut.no_production} without production` : null].filter(Boolean).join(', ');
   const openText = `${item.open_days} open day${item.open_days === 1 ? '' : 's'}`;
   const skippedText = skipped ? `, ${skipped} skipped` : '';
   const descriptive = !item.open_days ? 'No open days with records yet, so there is nothing to summarize.'

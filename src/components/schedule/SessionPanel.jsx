@@ -11,6 +11,7 @@ import PickList from '../PickList';
 import { Button, PANEL_STICKY, usePanelInView, usePanelSlide } from '../redesign/ui';
 import SessionConfirm from './SessionConfirm';
 import { asksToMove, dayLabel, fullDate, nearDay, time, timeNote, timeRange, toApprove, TO_LOG } from './sessionRows';
+import useConfirm from '../ConfirmAction';
 
 /** How an applicant got this place in the session. */
 const PLACED = { new: 'Scheduled', joined: 'Joined', merged: 'Merged', moved: 'Rescheduled' };
@@ -154,7 +155,8 @@ export default function SessionPanel({ session, role, focusApplicant, freshIds, 
   const canAdjust = (p) => staff && (['Awaiting approval', 'Scheduled', 'In session', 'Needs log'].includes(p.live_status) || (p.live_status === 'Log overdue' && isSales) || (OVER.includes(p.live_status) && !p.rebooked));
 
   // ---- Cancel one schedule, until its attendance is logged (Sales: until it ends, then only the attendance): it stays in the list as Cancelled. Remove takes what is over off the list.
-  const canCancelOne = (p) => staff && ['Awaiting approval', 'Scheduled', 'In session', ...(isAdmin ? ['Needs log'] : [])].includes(p.live_status);
+  // An approved schedule of Sales is cancelled only once Admin agrees; until then the button is gone.
+  const canCancelOne = (p) => staff && !p.cancel_request && ['Awaiting approval', 'Scheduled', 'In session', ...(isAdmin ? ['Needs log'] : [])].includes(p.live_status);
   const canRemove = (p) => staff && OVER.includes(p.live_status);
   const [question, setQuestion] = useState(null); // { kind: 'cancel' | 'remove', person, reason }
   const closeQuestion = () => { if (!busy) { setQuestion(null); setError(''); } };
@@ -163,9 +165,10 @@ export default function SessionPanel({ session, role, focusApplicant, freshIds, 
     setBusy(true); setError('');
     try {
       await api.post(`/activities/${person.id}/${kind}`, kind === 'cancel' ? { reason: reason.trim() } : {});
-      setQuestion(null); onDone(kind === 'cancel' ? `${person.full_name}: schedule cancelled.` : `${person.full_name} was removed from the list.`);
+      setQuestion(null); onDone(kind === 'cancel' ? `${person.full_name}: ${asksAdmin(person) ? 'cancellation sent to Admin.' : 'schedule cancelled.'}` : `${person.full_name} was removed from the list.`);
     } catch (e) { setError(firstValidationMessage(e)); } finally { setBusy(false); }
   };
+  const asksAdmin = (p) => isSales && p.live_status !== 'Awaiting approval';
   const ask = (kind, person) => { setError(''); setQuestion({ kind, person, reason: '' }); };
 
   // ---- Requests and approvals.
@@ -176,6 +179,14 @@ export default function SessionPanel({ session, role, focusApplicant, freshIds, 
       const r = await api.post(`/activities/${p.id}/${action}`, action === 'reject' ? { reason: rejecting.reason.trim() } : {});
       setRejecting(null); onDone(`${p.full_name}: ${r.message}`);
     } catch (e) { setError(firstValidationMessage(e)); } finally { setBusy(false); }
+  };
+  const [confirm, confirmation] = useConfirm();
+  const askApprove = (p) => {
+    const at = p.change ?? { start_at: session.starts_at, end_at: session.ends_at };
+    const when = `${session.label}, ${dayLabel(at.start_at)}, ${timeRange(at.start_at, at.end_at)}`;
+    confirm(p.cancel_request
+      ? { title: 'Cancel this schedule?', name: p.full_name, sub: when, text: 'The seat is freed and the applicant is told by email. Sales asked for it.', action: 'Yes, cancel it', back: 'Back', variant: 'danger', run: () => decide(p, 'approve') }
+      : { title: p.change ? 'Approve the new time?' : 'Approve this schedule?', name: p.full_name, sub: when, text: 'It becomes official, and the applicant is told by email.', action: 'Yes, approve', variant: 'approve', run: () => decide(p, 'approve') });
   };
   const [declining, setDeclining] = useState(null); // { id, reason }
   const answer = async (p, action) => {
@@ -249,6 +260,7 @@ export default function SessionPanel({ session, role, focusApplicant, freshIds, 
                 p.live_status === 'Not approved' && p.reject_reason,
                 p.live_status === 'Cancelled' && [p.cancel_reason, p.cancelled_by && `By ${p.cancelled_by}`].filter(Boolean).join('. '),
                 p.kept_reason && !p.change && `New time not approved: ${p.kept_reason}`,
+                p.cancel_declined_reason && `Cancellation not approved: ${p.cancel_declined_reason}`,
               ].filter(Boolean);
               const warnings = [
                 p.missed > 1 && p.live_status !== 'Verified' && `Did not attend ${p.missed} times`,
@@ -316,7 +328,7 @@ export default function SessionPanel({ session, role, focusApplicant, freshIds, 
                         {p.request.message && <span className="break-words">“{p.request.message}”</span>}
                         <span className="text-[12px] text-muted">{p.request.joins ? 'Joins your session at that time. ' : ''}{new Date(p.request.hold_until) > new Date() ? `Held until ${dayLabel(p.request.hold_until)}, ${time(p.request.hold_until)}` : 'No longer held'}{isSales ? '' : '. Sales reviews it first'}</span>
                       </span>
-                      {isSales && declining?.id !== p.id && <span className="flex gap-[8px]"><Button variant="primary" className={SMALL} busy={busy} onClick={() => answer(p, 'approve')}>Send to Admin</Button><Button className={SMALL} disabled={busy} onClick={() => setDeclining({ id: p.id, reason: '' })}>Decline</Button></span>}
+                      {isSales && declining?.id !== p.id && <span className="flex gap-[8px]"><Button variant="primary" className={SMALL} busy={busy} onClick={() => confirm({ title: 'Send this new time to Admin?', name: p.full_name, sub: `${dayLabel(p.request.start_at)}, ${timeRange(p.request.start_at, p.request.end_at)}`, text: 'The current schedule stays official until Admin approves the new one.', action: 'Yes, send', run: () => answer(p, 'approve') })}>Send to Admin</Button><Button className={SMALL} disabled={busy} onClick={() => setDeclining({ id: p.id, reason: '' })}>Decline</Button></span>}
                     </div>
                   )}
                   {isSales && asksToMove(p) && declining?.id === p.id && (
@@ -326,18 +338,21 @@ export default function SessionPanel({ session, role, focusApplicant, freshIds, 
                   {toApprove(p) && (
                     <div className="mt-[10px] pl-[46px] grid gap-[10px]">
                       <span className="grid gap-[2px] text-[12.5px] text-text-secondary">
-                        {p.change
+                        {p.cancel_request
+                          ? <span>{p.cancel_request.by ?? 'Sales'} asks to <b className="font-semibold text-[#f87171]">cancel this schedule</b></span>
+                          : p.change
                           ? <span>{p.change.source === 'applicant' ? 'Asked by the applicant' : 'New time by Sales'}: <b className="font-semibold text-text">{dayLabel(p.change.start_at)}, {timeRange(p.change.start_at, p.change.end_at)}</b></span>
                           : <span>Set by {p.set_by ?? 'Sales'}</span>}
+                        {p.cancel_request && <span className="break-words">Reason: {p.cancel_request.reason}</span>}
                         {p.change?.message && <span className="break-words">“{p.change.message}”</span>}
-                        {(p.change ? p.change.agreed_via : p.agreed_via) && <span className="text-[12px] text-muted">Agreed via {p.change ? p.change.agreed_via : p.agreed_via}</span>}
-                        <span className="text-[12px] text-muted">{p.change ? 'The current schedule stays until this is approved.' : isAdmin ? 'The applicant is emailed once approved.' : 'Waiting for Admin to approve.'}</span>
+                        {!p.cancel_request && (p.change ? p.change.agreed_via : p.agreed_via) && <span className="text-[12px] text-muted">Agreed via {p.change ? p.change.agreed_via : p.agreed_via}</span>}
+                        <span className="text-[12px] text-muted">{p.cancel_request ? `The schedule stays official until ${isAdmin ? 'you approve' : 'Admin approves'} this.` : p.change ? 'The current schedule stays until this is approved.' : isAdmin ? 'The applicant is emailed once approved.' : 'Waiting for Admin to approve.'}</span>
                       </span>
-                      {isAdmin && rejecting?.id !== p.id && <span className="flex gap-[8px]"><Button variant="approve" className={SMALL} busy={busy} onClick={() => decide(p, 'approve')}>Approve</Button><Button className={SMALL} disabled={busy} onClick={() => setRejecting({ id: p.id, reason: '' })}>Reject</Button></span>}
+                      {isAdmin && rejecting?.id !== p.id && <span className="flex gap-[8px]"><Button variant={p.cancel_request ? 'danger' : 'approve'} className={SMALL} busy={busy} onClick={() => askApprove(p)}>{p.cancel_request ? 'Approve cancellation' : 'Approve'}</Button><Button className={SMALL} disabled={busy} onClick={() => setRejecting({ id: p.id, reason: '' })}>{p.cancel_request ? 'Keep schedule' : 'Reject'}</Button></span>}
                     </div>
                   )}
                   {isAdmin && toApprove(p) && rejecting?.id === p.id && (
-                    <Answer value={rejecting.reason} onChange={(text) => setRejecting({ id: p.id, reason: text })} label="Reason for not approving" placeholder={p.change?.source === 'applicant' ? 'Reason, for Sales and the applicant' : 'Reason, for Sales'} go="Return to Sales" busy={busy} onGo={() => decide(p, 'reject')} onCancel={() => setRejecting(null)} />
+                    <Answer value={rejecting.reason} onChange={(text) => setRejecting({ id: p.id, reason: text })} label="Reason for not approving" placeholder={p.change?.source === 'applicant' ? 'Reason, for Sales and the applicant' : 'Reason, for Sales'} go={p.cancel_request ? 'Keep schedule' : 'Return to Sales'} busy={busy} onGo={() => decide(p, 'reject')} onCancel={() => setRejecting(null)} />
                   )}
                 </li>
               );
@@ -363,7 +378,8 @@ export default function SessionPanel({ session, role, focusApplicant, freshIds, 
       </div>
 
       {asking && <ConfirmAttendance asking={asking} session={session} busy={busy} onBack={() => { if (!busy) setAsking(null); }} onConfirm={confirmed} />}
-      {question && <ScheduleQuestion {...question} session={session} busy={busy} error={error} onReason={(reason) => setQuestion((x) => ({ ...x, reason }))} onBack={closeQuestion} onGo={answerQuestion} />}
+      {confirmation}
+      {question && <ScheduleQuestion {...question} asksAdmin={asksAdmin(question.person)} session={session} busy={busy} error={error} onReason={(reason) => setQuestion((x) => ({ ...x, reason }))} onBack={closeQuestion} onGo={answerQuestion} />}
       {cancelling && (
         <SessionConfirm confirm={{ kind: 'cancel' }} pick={[]} remarks={remarks} setRemarks={setRemarks} busy={busy} error={error} canCancel onClose={closeCancel} onRun={cancel}
           session={{ start_at: session.starts_at, end_at: session.ends_at, activity_label: session.label, handler: { full_name: session.handler }, venue: session.venue }}
@@ -406,16 +422,16 @@ function SessionHeader({ session, onClose, onCancel }) {
 }
 
 /** Cancel or Remove, asked once more so a wrong click changes nothing. */
-function ScheduleQuestion({ kind, person, reason, session, busy, error, onReason, onBack, onGo }) {
+function ScheduleQuestion({ kind, person, asksAdmin, reason, session, busy, error, onReason, onBack, onGo }) {
   const cancel = kind === 'cancel';
   return (
-    <Modal title={cancel ? 'Cancel this schedule?' : 'Remove from the list?'} scheduleHead flush size="small" className="w-[min(500px,100%)]!" onClose={onBack}>
+    <Modal title={cancel ? (asksAdmin ? 'Ask Admin to cancel this schedule?' : 'Cancel this schedule?') : 'Remove from the list?'} scheduleHead flush size="small" className="w-[min(500px,100%)]!" onClose={onBack}>
       <div className="flex-[0_1_auto] min-h-0 overflow-y-auto grid gap-[18px] p-[22px_28px_24px] max-[640px]:p-4">
         <div className="flex items-center gap-[12px]">
           <ProfileIcon />
           <span className="min-w-0 grid gap-[3px]"><span className="text-[14px] font-semibold text-text">{person.full_name}</span><span className="text-[13px] text-text-secondary">{session.label}, {nearDay(session.starts_at)}, {timeRange(session.starts_at, session.ends_at)}</span></span>
         </div>
-        <p className="m-0 text-[13.5px] leading-[1.55] text-text-secondary">{cancel
+        <p className="m-0 text-[13.5px] leading-[1.55] text-text-secondary">{cancel && asksAdmin ? 'Admin has to approve this. Until then the schedule stays official and the seat is kept.' : cancel
           ? `The seat is freed${new Date(session.starts_at) > new Date() ? ' and the applicant is told by email' : ''}. The schedule stays in the list as Cancelled until you remove it.`
           : 'It leaves this list for Sales and Admin. The applicant and the history stay, and another schedule can still be set.'}</p>
         {cancel && (
@@ -427,7 +443,7 @@ function ScheduleQuestion({ kind, person, reason, session, busy, error, onReason
       </div>
       <div className="flex-none flex justify-end gap-[10px] p-[16px_28px] max-[640px]:p-4 border-t border-line">
         <Button disabled={busy} onClick={onBack}>{cancel ? 'Keep schedule' : 'Keep in list'}</Button>
-        <Button variant={cancel ? 'danger' : 'primary'} busy={busy} disabled={cancel && reason.trim().length < 5} onClick={onGo}>{cancel ? 'Cancel schedule' : 'Remove'}</Button>
+        <Button variant={cancel ? 'danger' : 'primary'} busy={busy} disabled={cancel && reason.trim().length < 5} onClick={onGo}>{cancel ? (asksAdmin ? 'Send to Admin' : 'Cancel schedule') : 'Remove'}</Button>
       </div>
     </Modal>
   );

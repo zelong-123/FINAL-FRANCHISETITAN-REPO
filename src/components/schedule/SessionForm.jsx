@@ -17,6 +17,7 @@ import useScheduleConfig from '../../lib/useScheduleConfig';
 import { useSessionAvailability } from '../../lib/useAvailability';
 import { monthOfDate } from '../../lib/smartSchedule';
 import { SmartStartPicker } from './SmartSchedule';
+import useConfirm from '../ConfirmAction';
 
 /*
  * Schedule form for the Master Schedule — create a session, edit one, or
@@ -191,6 +192,17 @@ export default function SessionForm({ mode = 'create', session = null, applicant
     }
   };
 
+  const [confirm, question] = useConfirm();
+  const askSave = (decision = {}, joins = null) => {
+    const n = mode === 'create' ? form.applicant_ids.length : 0;
+    confirm({
+      title: joins ? 'Add to this session?' : mode === 'create' ? 'Save this session?' : mode === 'edit' ? 'Save the new schedule?' : 'Reschedule this applicant?',
+      name: applicant ? applicant?.full_name : `${activityLabel(form.activity_type)}${n ? `, ${n} applicant${n === 1 ? '' : 's'}` : ''}`, person: Boolean(applicant),
+      sub: joins ? `At ${joins}` : `${form.date}, ${form.start} to ${form.end}`,
+      text: isAdmin ? 'It is official right away, and the applicants are told by email.' : 'It goes to Admin first. The applicants are told by email once it is approved.',
+      action: 'Yes, save', run: () => save(decision),
+    });
+  };
   const applySuggestion = (slot) => {
     const start = splitManila(slot.start_at);
     const end = splitManila(slot.end_at);
@@ -236,14 +248,14 @@ export default function SessionForm({ mode = 'create', session = null, applicant
       <>
         {isAdmin && mode === 'create' && mergeTargets.map((target) => (
           <button key={target.session_id} type="button" className="primary-button [-webkit-tap-highlight-color:transparent] min-h-[42px] inline-flex items-center justify-center gap-2 p-[0_16px] border border-transparent rounded-[12px] text-[#fff] [background:linear-gradient(135deg,_var(--accent),_var(--accent-2))] [box-shadow:0_12px_28px_color-mix(in_srgb,_var(--accent)_20%,_transparent)] text-[12px] font-[760] tracking-[.01em] [transition:transform_.18s_ease,_box-shadow_.18s_ease,_filter_.18s_ease] [&:hover:not(:disabled)]:[transform:translateY(-2px)] [&:hover:not(:disabled)]:[box-shadow:0_17px_34px_color-mix(in_srgb,_var(--accent)_27%,_transparent)] [&:hover:not(:disabled)]:[filter:saturate(1.08)] later:[&:active:not(:disabled)]:[transform:translateY(0)]" disabled={baseDisabled}
-            onClick={() => void save({ join_session_id: target.session_id })}>
+            onClick={() => askSave({ join_session_id: target.session_id }, target.time)}>
             Add to existing session · {target.time}
           </button>
         ))}
         <button type="button" className={isAdmin && mode === 'create' ? 'ghost-button later:min-h-[38px] inline-flex items-center justify-center later:gap-[7px] later:p-[0_14px] border later:border-line-strong later:rounded-[10px] later:text-text-secondary later:[background:transparent] later:text-[13px] later:font-[650] later:[transition:color_.16s_ease,_background_.16s_ease,_border-color_.16s_ease] later:[&:hover:not(:disabled)]:text-text later:[&:hover:not(:disabled)]:border-accent later:[&:hover:not(:disabled)]:[background:var(--hover)] focus-visible:[outline:2px_solid_var(--accent)] focus-visible:[outline-offset:2px] [.branch-production-line_&]:min-h-[40px]' : 'primary-button [-webkit-tap-highlight-color:transparent] min-h-[42px] inline-flex items-center justify-center gap-2 p-[0_16px] border border-transparent rounded-[12px] text-[#fff] [background:linear-gradient(135deg,_var(--accent),_var(--accent-2))] [box-shadow:0_12px_28px_color-mix(in_srgb,_var(--accent)_20%,_transparent)] text-[12px] font-[760] tracking-[.01em] [transition:transform_.18s_ease,_box-shadow_.18s_ease,_filter_.18s_ease] [&:hover:not(:disabled)]:[transform:translateY(-2px)] [&:hover:not(:disabled)]:[box-shadow:0_17px_34px_color-mix(in_srgb,_var(--accent)_27%,_transparent)] [&:hover:not(:disabled)]:[filter:saturate(1.08)] later:[&:active:not(:disabled)]:[transform:translateY(0)]'}
           disabled={baseDisabled || !evaluation.separate_allowed || (evaluation.warnings?.length > 0 && (!isAdmin || !overrideRemarks.trim()))}
           title={evaluation.separate_allowed ? undefined : (evaluation.separate_blockers || []).join(' ')}
-          onClick={() => void save({ create_separate: true })}>
+          onClick={() => askSave({ create_separate: true })}>
           Create separate session
         </button>
       </>
@@ -253,7 +265,7 @@ export default function SessionForm({ mode = 'create', session = null, applicant
     // The same Sales user is busy at this time, but that session has seats: Admin adds the applicants to it.
     const joinButtons = isAdmin && mode === 'create' ? mergeTargets.map((target) => (
       <button key={target.session_id} type="button" className="ghost-button min-h-[38px] inline-flex items-center justify-center gap-[7px] p-[0_14px] border border-line-strong rounded-[11px] text-text [background:transparent] text-[12px] font-[700]" disabled={saving || checking}
-        onClick={() => void save({ join_session_id: target.session_id })}>
+        onClick={() => askSave({ join_session_id: target.session_id }, target.time)}>
         Add to existing session · {target.time}
       </button>
     )) : null;
@@ -261,7 +273,7 @@ export default function SessionForm({ mode = 'create', session = null, applicant
       <>
       {joinButtons}
       <button type="button" className="primary-button [-webkit-tap-highlight-color:transparent] min-h-[42px] inline-flex items-center justify-center gap-2 p-[0_16px] border border-transparent rounded-[12px] text-[#fff] [background:linear-gradient(135deg,_var(--accent),_var(--accent-2))] [box-shadow:0_12px_28px_color-mix(in_srgb,_var(--accent)_20%,_transparent)] text-[12px] font-[760] tracking-[.01em] [transition:transform_.18s_ease,_box-shadow_.18s_ease,_filter_.18s_ease] [&:hover:not(:disabled)]:[transform:translateY(-2px)] [&:hover:not(:disabled)]:[box-shadow:0_17px_34px_color-mix(in_srgb,_var(--accent)_27%,_transparent)] [&:hover:not(:disabled)]:[filter:saturate(1.08)] later:[&:active:not(:disabled)]:[transform:translateY(0)]" disabled={baseDisabled || status === 'blocked' || warningBlocked}
-        onClick={() => void save()}>
+        onClick={() => askSave()}>
         {saving ? 'Saving…' : mode === 'create' ? 'Save session' : 'Save changes'}
       </button>
       </>
@@ -284,6 +296,7 @@ export default function SessionForm({ mode = 'create', session = null, applicant
         </SkeletonShape></div>
       )}
     >
+      {question}
       <SkeletonShape when={opening} label="Loading the form">
       <div className="ms-form grid grid-cols-[repeat(2,_minmax(0,_1fr))] gap-[12px_14px] later-2:[&_.full]:col-span-full max-[681px]:later:grid-cols-[minmax(0,_1fr)]">
         <Field label="Activity" required>

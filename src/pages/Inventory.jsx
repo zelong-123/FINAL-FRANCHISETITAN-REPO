@@ -13,6 +13,7 @@ import SlidingPagination from '../components/SlidingPagination';
 import StockStatus from '../components/StockStatus';
 import { useAuth } from '../context/AuthContext';
 import Clearable from '../components/Clearable';
+import useConfirm from '../components/ConfirmAction';
 
 const PAGE_SIZE = 10;
 
@@ -569,6 +570,7 @@ function AddProductModal({ role, brands, defaultBrandId, onClose, onSaved }) {
   };
 
   // Delete is allowed only while the category has no products (the API blocks it otherwise).
+  const [confirm, question] = useConfirm();
   const deleteCategory = async (category) => {
     setError('');
     setDeletingCategoryId(category.id);
@@ -689,7 +691,7 @@ function AddProductModal({ role, brands, defaultBrandId, onClose, onSaved }) {
               <small>{brandCategories.length}</small>
               <FaChevronDown className="ml-auto text-muted text-[12px] [transition:transform_.16s_ease] [.inventory-categories[open]_&]:[transform:rotate(180deg)]" aria-hidden="true" />
             </summary>
-            <ul className="grid gap-[6px] m-0 p-0 [list-style:none] [&_li]:flex [&_li]:items-center [&_li]:gap-2 [&_li]:min-h-[34px] [&_li]:p-[0_4px_0_10px] [&_li]:border [&_li]:border-line [&_li]:rounded-[8px] [&_li]:[background:var(--surface-subtle)] [&_li]:text-[11px] [&_li>span]:flex-[1_1_auto] [&_li>span]:min-w-0 [&_li>span]:overflow-hidden [&_li>span]:text-ellipsis [&_li>span]:whitespace-nowrap [&_li>span]:text-text [&_li>small]:flex-[0_0_auto] [&_li>small]:text-muted later:[&_li>small]:text-[10px] [.inventory-categories_&]:max-h-[220px] [.inventory-categories_&]:overflow-y-auto [.inventory-categories_&]:p-[0_14px] [.inventory-categories_&_li]:min-h-[40px] [.inventory-categories_&_li]:p-[4px_6px_4px_12px] [.inventory-categories_&_li]:text-[13px] [.inventory-categories_&_li>small]:text-[12px]">
+            {question}<ul className="grid gap-[6px] m-0 p-0 [list-style:none] [&_li]:flex [&_li]:items-center [&_li]:gap-2 [&_li]:min-h-[34px] [&_li]:p-[0_4px_0_10px] [&_li]:border [&_li]:border-line [&_li]:rounded-[8px] [&_li]:[background:var(--surface-subtle)] [&_li]:text-[11px] [&_li>span]:flex-[1_1_auto] [&_li>span]:min-w-0 [&_li>span]:overflow-hidden [&_li>span]:text-ellipsis [&_li>span]:whitespace-nowrap [&_li>span]:text-text [&_li>small]:flex-[0_0_auto] [&_li>small]:text-muted later:[&_li>small]:text-[10px] [.inventory-categories_&]:max-h-[220px] [.inventory-categories_&]:overflow-y-auto [.inventory-categories_&]:p-[0_14px] [.inventory-categories_&_li]:min-h-[40px] [.inventory-categories_&_li]:p-[4px_6px_4px_12px] [.inventory-categories_&_li]:text-[13px] [.inventory-categories_&_li>small]:text-[12px]">
               {brandCategories.map((category) => {
                 const used = Number(category.products_count || 0);
                 return (
@@ -700,7 +702,7 @@ function AddProductModal({ role, brands, defaultBrandId, onClose, onSaved }) {
                       <button
                         type="button"
                         className="min-h-[38px] inline-flex items-center justify-center gap-[7px] p-[0_14px] rounded-[10px] text-[13px] font-[650] [transition:color_.16s_ease,_background_.16s_ease,_border-color_.16s_ease] [&.small]:min-h-[32px] [&.small]:p-[0_10px] [&.small]:text-[12px] border later:border-[color:color-mix(in_srgb,_var(--danger)_38%,_transparent)] later:text-danger-text later:[background:color-mix(in_srgb,_var(--danger)_8%,_transparent)] [&:hover:not(:disabled)]:border-[color:color-mix(in_srgb,_var(--danger)_65%,_transparent)] [&:hover:not(:disabled)]:[background:color-mix(in_srgb,_var(--danger)_18%,_transparent)] focus-visible:[outline:2px_solid_var(--accent)] focus-visible:[outline-offset:2px] small [&.ghost-button]:min-h-[32px] [&.ghost-button]:p-[0_10px] [&.ghost-button]:text-[12px]"
-                        onClick={() => void deleteCategory(category)}
+                        onClick={() => confirm({ title: 'Delete this category?', name: category.name, person: false, text: 'Only a category without products can be deleted.', action: 'Yes, delete', variant: 'danger', run: () => deleteCategory(category) })}
                         disabled={used > 0 || deletingCategoryId === category.id}
                         title={used > 0 ? 'In use: a category can be deleted only while no product uses it.' : 'Delete category'}
                       >

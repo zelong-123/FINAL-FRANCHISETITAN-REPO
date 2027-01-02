@@ -11,12 +11,13 @@ import { acquireDayLocks, iso8601, longDateTime, MINUTE } from './rules.ts';
 import { moveSeat } from './sessions.ts';
 import { recomputeStatus, syncActivity, updateActivity } from './sync.ts';
 import { notifyRoles } from '../notifications.ts';
-import { tellChange } from './news.ts';
+import { noteCancelled, tellChange } from './news.ts';
 import { notifyAssignedSales } from '../accountability.ts';
 import { activityLabel } from '../pipeline.ts';
 
 export const AGREED_VIA = ['Messenger', 'Viber', 'Call', 'SMS', 'In person'];
 export const NOT_IN_TIME = 'Not approved before the scheduled time.';
+export const CANCEL_NOT_IN_TIME = 'Admin did not decide before the session ended.';
 
 /** How the schedule was agreed with the applicant: optional, one of the list when given. */
 export function agreedVia(value: unknown): string | null {
@@ -40,7 +41,7 @@ export async function askChange(tx: Db, activity: Row, next: { start: Date; end:
      values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) returning *`,
     [activity.id, by.notice_id ?? null, by.source, next.start, next.end, next.session_id ?? null, by.agreed_via ?? null, by.message ?? null, next.start, by.actor.id],
   );
-  await tx.query(`update activity_schedules set news_kind = 'change', news_at = now(), news_by_user_id = $2 where id = $1`, [activity.id, by.actor.id]);
+  await tx.query(`update activity_schedules set news_kind = 'change', news_at = now(), news_by_user_id = $2, cancel_requested_at = null where id = $1`, [activity.id, by.actor.id]);
   if (by.source === 'sales') await tellChange(tx, null, activity, 'change', Number(by.actor.id), next.start);
   return row;
 }
@@ -55,6 +56,42 @@ export async function proposeChange(tx: Db, activity: Row, window: Row, actor: R
   const twin = await twinSession(tx, { ...activity, ...window }, Number(activity.id));
   await assertActivityAllowed(tx, { ...activity, ...window, ...(twin ? { session_key: `session-${twin.id}` } : {}) }, actor);
   return askChange(tx, activity, { start: window.starts_at, end: window.ends_at, session_id: twin?.id ?? null }, { source: 'sales', actor, agreed_via: agreed });
+}
+
+const officialRow = async (tx: Db, id: number) => (await tx.query(`select * from activity_schedules where id = $1 for update`, [id]))[0];
+
+/** Sales wants an approved schedule cancelled: it stays official, with its seat, until Admin decides. */
+export async function askCancel(tx: Db, activityId: number, actor: Row, reason: string): Promise<Row> {
+  const activity = await officialRow(tx, activityId);
+  if (activity.cancel_requested_at) fail('status', 'This cancellation already waits for Admin.');
+  await dropChange(tx, activity.id);
+  const [row] = await tx.query(
+    `update activity_schedules set cancel_requested_at = now(), cancel_requested_by_user_id = $2, cancel_request_reason = $3, cancel_declined_reason = null,
+       news_kind = 'cancel_ask', news_at = now(), news_by_user_id = $2 where id = $1 returning *`, [activity.id, actor.id, reason]);
+  const [a] = await tx.query(`select * from applicants where id = $1`, [activity.applicant_id]);
+  await logEvent(tx, a, 'schedule_cancel_requested', actor.id, { activity_id: activity.id, starts_at: iso8601(activity.starts_at) }, reason);
+  await notifyRoles(tx, ['admin'], 'schedule_pending_approval', 'Cancellation to approve',
+    `${activityLabel(activity.activity_type)} for ${a.full_name} (${a.applicant_code}), ${longDateTime(new Date(activity.starts_at))}. Reason: ${reason}`, { activity_id: activity.id, applicant_id: a.id }, actor);
+  return row;
+}
+
+/** Admin's answer. Yes: cancelled now, in the name and with the reason of the one who asked. No: nothing changes. */
+export async function decideCancel(tx: Db, activityId: number, actor: Row, approve: boolean, reason: string | null): Promise<Row> {
+  const activity = await officialRow(tx, activityId);
+  if (!activity?.cancel_requested_at) fail('approval_status', 'This cancellation no longer waits for you.');
+  const [a] = await tx.query(`select * from applicants where id = $1`, [activity.applicant_id]);
+  if (!approve) {
+    const [row] = await tx.query(
+      `update activity_schedules set cancel_requested_at = null, cancel_declined_reason = $3, news_kind = 'cancel_kept', news_at = now(), news_by_user_id = $2 where id = $1 returning *`, [activity.id, actor.id, reason]);
+    await logEvent(tx, a, 'schedule_cancel_declined', actor.id, { activity_id: activity.id }, reason);
+    await tellNotCancelled(tx, activity, `${reason} The schedule stays official.`, actor);
+    return row;
+  }
+  await saveActivity(tx, activity, { status: 'cancelled', cancelled_at: new Date(), proposed_changes: null }, actor);
+  await noteCancelled(tx, activity, Number(actor.id), activity.cancel_request_reason);
+  const [row] = await tx.query(`update activity_schedules set cancelled_by_user_id = $2 where id = $1 returning *`, [activity.id, activity.cancel_requested_by_user_id ?? actor.id]);
+  await logEvent(tx, a, 'schedule_cancelled', actor.id, { activity_id: activity.id, activity_type: activity.activity_type, starts_at: iso8601(activity.starts_at), requested_by: activity.cancel_requested_by_user_id }, activity.cancel_request_reason);
+  return row;
 }
 
 /** Admin decides on a new time. Returns the change; the caller tells the people concerned. */
@@ -130,9 +167,17 @@ export async function tellSales(db: Db, activity: Row, approved: boolean, text: 
   await notifyAssignedSales(db, a, approved ? 'schedule_approved' : 'schedule_not_approved', approved ? 'Schedule approved' : 'Schedule not approved',
     `${activityLabel(activity.activity_type)} for ${a.full_name} (${a.applicant_code}): ${text}`, { activity_id: activity.id }, actor);
 }
+async function tellNotCancelled(db: Db, activity: Row, text: string, actor: Row | null = null): Promise<void> {
+  const a = await personOf(db, activity.applicant_id);
+  await notifyAssignedSales(db, a, 'schedule_not_approved', 'Cancellation not approved', `${activityLabel(activity.activity_type)} for ${a.full_name} (${a.applicant_code}): ${text}`, { activity_id: activity.id }, actor);
+}
 /** Runs before schedules are read or written. */
 export async function closeOverdueApprovals(db: Db): Promise<void> {
   for (const row of await expireUnapproved(db)) await tellSales(db, row, false, `${NOT_IN_TIME} Set another schedule.`);
+  // The session ended and Admin had not decided on its cancellation: what is left is its attendance.
+  const late = await db.query(
+    `update activity_schedules set cancel_requested_at = null, cancel_declined_reason = $1 where cancel_requested_at is not null and (status not in ('pending', 'confirmed') or coalesce(ends_at, starts_at) <= now()) returning *`, [CANCEL_NOT_IN_TIME]);
+  for (const row of late) if (['pending', 'confirmed'].includes(row.status)) await tellNotCancelled(db, row, `${CANCEL_NOT_IN_TIME} Log the attendance.`);
 }
 
 /** Moves by Sales after the approved time has passed (nobody came, not logged yet): approved again by Admin. */
