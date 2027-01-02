@@ -68,14 +68,15 @@ export const LATE_EXAMPLES: Record<string, number> = { 'Ramon Del Rosario': 9, '
  * believable number of days in its stage (1 to 5, so nobody turns late on the day after), and the examples above get theirs, so the list shows
  * a few late ones among many on time. Only `stage_entered_at` changes, never earlier than the day the
  * applicant was created; an applicant already within its range is left alone, so running it twice
- * changes nothing. Where two people share an example's name, the older record is the example. */
+ * changes nothing. Real people keep their real days. Where two people share an example's name, the older record is the example. */
 export async function setDemoStageDays(db: Db): Promise<Row[]> {
   const names = Object.keys(LATE_EXAMPLES);
   const rows: Row[] = await db.query(
     `select a.id, a.full_name, a.stage, a.created_at, coalesce(a.stage_entered_at, a.created_at) as entered, floor(extract(epoch from (now() - coalesce(a.stage_entered_at, a.created_at))) / 86400)::int as days,
        (a.full_name = any($1::text[]) and a.id = (select min(x.id) from applicants x where x.full_name = a.full_name and x.archived_at is null)) as example
      from applicants a
-     where a.archived_at is null and coalesce(a.status, '') <> 'rejected' and a.stage is not null and a.stage <> 'active' order by a.id`,
+     where a.archived_at is null and coalesce(a.status, '') <> 'rejected' and a.stage is not null and a.stage <> 'active'
+       and (a.email is null or a.email ilike '%example.com') order by a.id`,
     [`{${names.map((n) => `"${n}"`).join(',')}}`],
   );
   const changed: Row[] = [];

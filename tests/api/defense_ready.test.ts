@@ -86,6 +86,19 @@ test('one Orientation and one Training move to the exact time of the redefense',
   assert.equal((await q(`select count(*)::int as n from activity_schedules a join schedule_session_participants p on p.activity_schedule_id = a.id join schedule_sessions s on s.id = p.session_id where a.starts_at <> s.start_at`))[0].n, 0);
 });
 
+test('on the day, Sales completes the session and Admin approves the stage', async () => {
+  const sales = await login('sales@franchisetitan.local');
+  for (const [name, type, next] of [['Ulysses Padilla', 'orientation', 'application'], ['Franco Delgado', 'training', 'activation']]) {
+    const [act] = await q(`select s.id, s.applicant_id, a.preferred_brand_id from activity_schedules s join applicants a on a.id = s.applicant_id where a.full_name = $1 and s.activity_type = $2 and s.status = 'confirmed'`, [name, type]);
+    await q(`update activity_schedules set starts_at = now() - interval '30 minutes', ends_at = now() + interval '90 minutes' where id = $1`, [act.id]);
+    const logged = await api('POST', `/activities/${act.id}/log`, sales, { attended: 'yes', ...(type === 'orientation' ? { selected_brand_id: act.preferred_brand_id } : {}) });
+    assert.equal(logged.status, 200, JSON.stringify(logged.body));
+    const approved = await api('POST', `/pipeline/applicants/${act.applicant_id}/review`, admin, { decision: 'approve' });
+    assert.equal(approved.status, 200, JSON.stringify(approved.body));
+    assert.equal((await q(`select stage from applicants where id = $1`, [act.applicant_id]))[0].stage, next);
+  }
+});
+
 test('sessions that are over and never logged: attended, the latest of each kind left for Admin', async () => {
   const later = new Date(`${addDays(days.at(-1)!, 7)}T10:00:00+08:00`);
   const rows = await settlePast(x, later);
