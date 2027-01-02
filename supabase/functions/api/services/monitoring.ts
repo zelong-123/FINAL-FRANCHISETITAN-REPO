@@ -58,7 +58,7 @@ export function applyDateRange(f: Filter, q: Row, columns: Record<string, string
   for (const [key, value] of [['from', from], ['to', to]]) if (value && (!DAY.test(value) || Number.isNaN(Date.parse(value)))) fail(key, 'Use a valid date (YYYY-MM-DD).');
   if (from && to && from > to) fail('to', 'The To date cannot be before the From date.');
   const day = `(${column} at time zone 'Asia/Manila')::date`;
-  const plainDate = column.endsWith('application_date') || column.endsWith('inquiry_date');
+  const plainDate = column.endsWith('application_date') || column.endsWith('inquiry_date') || column.endsWith('::date');
   const expr = plainDate ? column : day;
   if (from) f.add(`${expr} >= ?::date`, from);
   if (to) f.add(`${expr} <= ?::date`, to);

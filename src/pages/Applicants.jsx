@@ -33,7 +33,7 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { can } from '../lib/roleAccess';
 import { formatDate, localDateInputValue, manilaDateTimeLabel, titleCase } from '../lib/format';
-import { ArchiveTable, RecordFilters, RecordGrid, RecordTable, RecordTools } from '../components/applicants/RecordLists';
+import { ArchiveTable, FranchiseeTable, RecordFilters, RecordGrid, RecordTable, RecordTools } from '../components/applicants/RecordLists';
 import RecordCode from '../components/RecordCode';
 import { loiHalves, qualificationFill } from '../lib/stepperProgress';
 import { brandColor } from '../lib/brandColors';
@@ -1463,14 +1463,6 @@ function RequirementStatus({ status }) {
  */
 /** Current residence (from the inquiry) and the preferred franchise location, which Sales or Admin may add later. */
 // Locations column reads as a place ('Makati City'), not a count: one branch per franchisee.
-function franchiseeLocationLabel(franchisee) {
-  const list = (franchisee?.locations || []).filter(Boolean);
-  if (!list.length) return '—';
-  const labelOf = (loc) => loc.city || loc.province || loc.name || '—';
-  const [first, ...rest] = list;
-  return rest.length ? `${labelOf(first)} +${rest.length}` : labelOf(first);
-}
-
 function ApplicantLocations({ editing, canEdit, busy, onSave }) {
   const [draft, setDraft] = useState(null);
   return (
@@ -2753,8 +2745,10 @@ export default function Applicants() {
   const [status, setStatus] = useState('');
   const [detailFolder, setDetailFolder] = useState('active');
   // Date range and the other server-side filters (Pipeline, Archive, Application Detail).
-  const [filters, setFilters] = useState({ from: '', to: '', date_basis: 'applied', brand_id: '', assigned_sales_user_id: '' });
-  const filterParams = Object.fromEntries(Object.entries(filters).filter(([key, value]) => value && !(key === 'date_basis' && !filters.from && !filters.to)));
+  const [filters, setFilters] = useState({ from: '', to: '', date_basis: 'applied', brand_id: '', assigned_sales_user_id: '', city: '' });
+  // Location is a filter of Franchisees only, whose dates are always the approval date.
+  const filterParams = Object.fromEntries(Object.entries(filters).filter(([key, value]) => value
+    && !(key === 'date_basis' && (tab === 'franchisees' || (!filters.from && !filters.to))) && !(key === 'city' && tab !== 'franchisees')));
   const filterKey = JSON.stringify(filterParams);
   const [exporting, setExporting] = useState(false);
   const [detailView, setDetailView] = useState(readDetailView);
@@ -2832,7 +2826,7 @@ export default function Applicants() {
         }),
       api.get('/brands'),
       tab === 'franchisees'
-        ? api.get('/applicants/active-franchisees', { page, per_page: PAGE_SIZE, search })
+        ? api.get('/applicants/active-franchisees', { page, per_page: PAGE_SIZE, search, ...filterParams })
         : Promise.resolve({ data: [] }),
       tab === 'detail'
         ? api.get('/applicants/application-detail', { page, per_page: DETAIL_PAGE_SIZE, search, folder: detailFolder, status, ...filterParams })
@@ -2885,24 +2879,28 @@ export default function Applicants() {
     setActionError('');
     try {
       const detail = tab === 'detail';
-      const path = detail ? '/applicants/application-detail' : '/applicants';
-      const base = detail ? { search, folder: detailFolder, status, ...filterParams } : { search, ...splitStatusFilter(status), ...filterParams, ...(tab === 'archived' ? { archived: 1 } : {}) };
+      const owners = tab === 'franchisees';
+      const path = owners ? '/applicants/active-franchisees' : detail ? '/applicants/application-detail' : '/applicants';
+      const base = owners ? { search, ...filterParams } : detail ? { search, folder: detailFolder, status, ...filterParams } : { search, ...splitStatusFilter(status), ...filterParams, ...(tab === 'archived' ? { archived: 1 } : {}) };
       const all = [];
       for (let p = 1; p <= 100; p += 1) {
         const result = await api.get(path, { ...base, page: p, per_page: 100 });
         all.push(...(result.data || []));
         if (!result.meta || p >= Number(result.meta.last_page || 1)) break;
       }
-      const headers = ['Applicant ID', 'Name', 'Email', 'Phone', 'Brand', 'Stage', 'Days in stage', 'Overdue', 'Assigned Sales', 'Date applied', 'Approved', 'Rejected'];
-      const rows = all.map((a) => [
+      const headers = owners ? ['Applicant ID', 'Business', 'Owner', 'Email', 'Phone', 'Brand', 'Location', 'Assigned Sales', 'Approved'] : ['Applicant ID', 'Name', 'Email', 'Phone', 'Brand', 'Stage', 'Days in stage', 'Overdue', 'Assigned Sales', 'Date applied', 'Approved', 'Rejected'];
+      const rows = all.map((a) => owners ? [
+        a.applicant?.applicant_code || '', a.business_name || '', a.applicant?.full_name || '', a.applicant?.email || '', a.applicant?.phone || '', a.applicant?.preferred_brand?.name || '',
+        (a.locations || []).map((l) => l.city || l.province || l.name).filter(Boolean).join(', '), a.assigned_sales?.full_name || 'Unassigned', a.approval_date ? formatDate(a.approval_date) : '',
+      ] : [
         a.applicant_code || '', a.full_name || '', a.email || '', a.phone || '', a.preferred_brand?.name || a.brand || '',
         a.status_label || titleCase(String(a.status || '').replace(/_/g, ' ')), a.days_in_stage ?? '', a.overdue ? 'Yes' : 'No',
         a.assigned_sales?.full_name || 'Unassigned', a.application_date ? formatDate(a.application_date) : '',
         a.approved_at ? formatDate(a.approved_at) : '', a.rejected_at ? formatDate(a.rejected_at) : '',
       ]);
-      const range = filters.from || filters.to ? `${filters.from || '…'} to ${filters.to || '…'} (${filters.date_basis})` : 'All dates';
-      const name = `applicants-${tab}-${new Date().toISOString().slice(0, 10)}`;
-      if (kind === 'pdf') downloadPdf(name, headers, rows, 'Applicants', `${range} · ${rows.length} record(s)`);
+      const range = filters.from || filters.to ? `${filters.from || '…'} to ${filters.to || '…'} (${owners ? 'approved' : filters.date_basis})` : 'All dates';
+      const name = `${owners ? 'franchisees' : `applicants-${tab}`}`;
+      if (kind === 'pdf') downloadPdf(name, headers, rows, owners ? 'Franchisees' : 'Applicants', `${range} · ${rows.length} record(s)`);
       else downloadCsv(name, headers, rows);
     } catch (error) {
       setActionError(firstValidationMessage(error));
@@ -3610,10 +3608,9 @@ export default function Applicants() {
   useEffect(() => { if (!waiting && tabRows.length) tabShapes.set(shapeKey, tabRows); }, [remote.data, waiting]); // eslint-disable-line react-hooks/exhaustive-deps
   const shown = waiting ? tabShapes.get(shapeKey) ?? SAMPLE_ROWS[tab] ?? SAMPLE_ROWS.archived : tabRows;
   const rows = tab === 'franchisees' || tab === 'detail' ? [] : shown;
-  const franchisees = tab === 'franchisees' ? shown : [];
-  // Archive and Application Detail share their filters and the look of their list.
-  const lists = tab === 'archived' || tab === 'detail';
-  const listMeta = tab === 'detail' ? remote.data?.detailMeta : remote.data?.meta;
+  // Franchisees, Archive and Application Detail share their filters and the look of their list.
+  const lists = ['franchisees', 'archived', 'detail'].includes(tab);
+  const listMeta = tab === 'franchisees' ? remote.data?.franchiseeMeta : tab === 'detail' ? remote.data?.detailMeta : remote.data?.meta;
   const LoadingShape = waiting ? SkeletonView : React.Fragment;
   const activeStatuses = tab === 'pipeline' ? statuses : [];
 
@@ -3991,7 +3988,7 @@ export default function Applicants() {
       <Notice type="error">{actionError || remote.error}</Notice>
 
       {lists && (
-        <RecordFilters search={search} onSearch={(value) => { setPage(1); setSearch(value); }} filters={filters} onFilters={(next) => { setPage(1); setFilters(next); }}
+        <RecordFilters places={tab === 'franchisees' ? remote.data?.franchiseeMeta?.places || [] : null} search={search} onSearch={(value) => { setPage(1); setSearch(value); }} filters={filters} onFilters={(next) => { setPage(1); setFilters(next); }}
           brands={remote.data?.brands || []} sales={salesChoices} mine={role === 'sales' ? user?.id : null} exporting={exporting} onExport={(kind) => void exportFiltered(kind)} />
       )}
       {tab === 'pipeline' && (
@@ -4091,59 +4088,7 @@ export default function Applicants() {
         )}
       </div>}
 
-      {tab === 'franchisees' ? (
-        <section className="data-panel overflow-hidden mb-[18px] border border-line rounded-[19px] [background:color-mix(in_srgb,_var(--panel)_96%,_transparent)] [box-shadow:var(--shadow-sm)] [transition:border-color_.2s_ease,_box-shadow_.2s_ease] hover:border-line-strong hover:[box-shadow:var(--shadow-md)] [.branch-detail-grid_&]:m-0 [.branch-portal-financial>&]:p-[18px] [.branch-portal-financial>section&]:p-[18px] [.branch-portal-financial_&>h2]:m-[0_0_8px] [.branch-portal-financial_&>h2]:text-text [.branch-portal-financial_&>h2]:text-[14px] [.branch-portal-financial_&>h2]:tracking-[-.02em] [.branch-portal-financial_&>p]:m-[0_0_14px] [.branch-portal-financial_&>p]:text-muted [.branch-portal-financial_&>p]:text-[10px] [.branch-portal-financial_&>p]:leading-[1.65]">
-          {!franchisees.length ? (
-            (search.trim()
-              ? <EmptyState art="search" label="No *franchisees* found" detail="Nothing matches your search." />
-              : <EmptyState art="people" label="No *active franchisees* yet" detail="Approved applicants appear here once their branch is activated." />)
-          ) : (
-            <LoadingShape><div className="table-wrap franchisees-table overflow-x-auto [.data-panel_&_table_tbody_tr[data-applicant-id]_td]:[vertical-align:middle]! later:[.data-panel_&_table_tbody_tr[data-applicant-id]_td]:pt-[14px]! later:[.data-panel_&_table_tbody_tr[data-applicant-id]_td]:pb-[14px]! later-2:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(3)]:text-[0.875rem]! later-2:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(3)]:font-[400]! [.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(3)]:leading-[1.35]! later-2:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(3)_small]:text-[0.8125rem]! [.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(3)_small]:font-[500]! later:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(3)_small]:mt-[3px]! later-2:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(4)]:text-[0.875rem]! later-2:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(4)]:font-[400]! later-3:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(5)]:text-[0.8125rem]! later-3:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(5)]:font-[450]! max-[721px]:later:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(1)_strong]:text-[1rem]! max-[721px]:later-4:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(2)]:text-[0.9375rem]! max-[721px]:later-4:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(3)]:text-[0.9375rem]! max-[721px]:later-4:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(4)]:text-[0.9375rem]! max-[721px]:later-2:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(1)_small]:text-[0.8125rem]! max-[721px]:later-2:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(2)_small]:text-[0.8125rem]! [.data-panel_&_table_tbody_tr.ap-row-readable]:cursor-pointer [.data-panel_&_table_tbody_tr.ap-row-readable]:[transition:background_.15s_ease] [.data-panel_&_table_tbody_tr.ap-row-readable:hover]:[background:rgba(123,_136,_255,_.06)] [.data-panel_&_table_tbody_tr.ap-row-readable.is-selected]:[background:rgba(123,_136,_255,_.12)] [.data-panel_&_table_tbody_tr.ap-row-readable_button]:cursor-pointer">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Business</th><th>Owner</th><th>Brand</th><th>Location</th><th>Approved</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {franchisees.map((franchisee) => (
-                    <tr key={franchisee.id ?? `applicant-${franchisee.applicant_id}`}>
-                      <td>
-                        <strong className="[.data-panel_.table-wrap_table_tbody_td_&]:block [.data-panel_.table-wrap_table_tbody_td_&]:text-text! [.data-panel_.table-wrap_table_tbody_td_&]:text-[1rem]! [.data-panel_.table-wrap_table_tbody_td_&]:font-[600]! [.data-panel_.table-wrap_table_tbody_td_&]:leading-[1.3]! [.data-panel_.table-wrap_table_tbody_td_&]:tracking-[-.005em] [.data-panel_.table-wrap_table_tbody_td_&]:[overflow-wrap:anywhere] [.table-wrap_table_tbody_td_&]:block [.table-wrap_table_tbody_td_&]:text-text! [.table-wrap_table_tbody_td_&]:text-[1rem]! [.table-wrap_table_tbody_td_&]:font-[600]! [.table-wrap_table_tbody_td_&]:leading-[1.3]! [.table-wrap_table_tbody_td_&]:tracking-[-.005em] [.table-wrap_table_tbody_td_&]:[overflow-wrap:anywhere]">{franchisee.business_name}</strong>
-                        <small><FaStore aria-hidden="true" /> <RecordCode code={franchisee.applicant?.applicant_code} label="Applicant ID" /></small>
-                      </td>
-
-                      <td>
-                        {franchisee.applicant?.full_name || '—'}
-                        <small>{franchisee.applicant?.email || '—'}</small>
-                        {!franchisee.has_portal_account && role === 'admin' && (
-                          <button
-                            type="button"
-                            className="franchisee-create-account"
-                            onClick={() => navigate('/users', { state: { createFranchiseeFor: {
-                              applicantId: franchisee.applicant_id,
-                              full_name: franchisee.applicant?.full_name || '',
-                              email: franchisee.applicant?.email || '',
-                              phone: franchisee.applicant?.phone || '',
-                              preferred_brand: franchisee.applicant?.preferred_brand || null,
-                              preferred_brand_id: franchisee.applicant?.preferred_brand?.id || null,
-                              status: 'active_franchisee',
-                            } } })}
-                          >Create Account</button>
-                        )}
-                      </td>
-                      <td>{franchisee.applicant?.preferred_brand?.name || '—'}</td>
-                      <td>{franchiseeLocationLabel(franchisee)}</td>
-                      <td>{formatDate(franchisee.approval_date)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div></LoadingShape>
-          )}
-          <ApplicantPagination meta={remote.data?.franchiseeMeta} page={page} onPage={setPage} noun="franchisees" />
-        </section>
-      ) : lists ? (
+      {lists ? (
         <section className="border border-line rounded-[13px] bg-panel overflow-hidden">
           {tab === 'detail' && <RecordTools folder={detailFolder} counts={remote.data?.detailMeta?.folder_counts} onFolder={switchDetailFolder} view={detailView} onView={changeDetailView} />}
           {/* A failed request is an error, never an empty list: the empty state only shows after an answer with nothing in it. */}
@@ -4151,20 +4096,26 @@ export default function Applicants() {
             <EmptyState label="Could not load these records." detail="See the message above, then refresh to try again." />
           ) : !shown.length ? (
             <div key={`${tab}-${detailFolder}-none`} className="ui-fade">{search.trim() || Object.keys(filterParams).length
-              ? <EmptyState art={search.trim() ? 'search' : 'people'} label={search.trim() ? 'No *records* found' : 'No *records* match your filters'} detail={search.trim() ? 'Check the spelling, or try an ID, email or phone number.' : 'Try another brand, Sales user or date.'} />
+              ? <EmptyState art={search.trim() ? 'search' : 'people'} label={search.trim() ? 'No *records* found' : 'No *records* match your filters'} detail={search.trim() ? 'Check the spelling, or try an ID, email or phone number.' : tab === 'franchisees' ? 'Try another location, brand, Sales user or date.' : 'Try another brand, Sales user or date.'} />
+              : tab === 'franchisees' ? <EmptyState art="people" label="No *active franchisees* yet" detail="Approved applicants appear here once their branch is activated." />
               : tab === 'archived' ? <EmptyState art="people" label="No *archived applicants*" detail="Archived applicants are kept here and can be restored in Admin settings." />
                 : <EmptyState art="people" {...DETAIL_EMPTY[detailFolder]} />}</div>
           ) : (
             // Each new list comes in row by row, once.
             <PageTurn paged={STILL} enter={waiting ? '' : `${shapeKey}:${detailView}:${page}`}>
               <SkeletonShape when={waiting} label="Loading records">
-                {tab === 'archived' ? <div className="overflow-x-auto"><ArchiveTable rows={shown} waiting={waiting} onOpen={(id) => navigate(`/admin-settings?tab=applicants&applicant=${id}`)} /></div>
+                {tab === 'franchisees' ? (
+                  <FranchiseeTable rows={shown} onOpen={(id) => navigate(`/applicants/${id}/detail`)} onCreateAccount={role === 'admin' ? (f) => navigate('/users', { state: { createFranchiseeFor: {
+                    applicantId: f.applicant_id, full_name: f.applicant?.full_name || '', email: f.applicant?.email || '', phone: f.applicant?.phone || '',
+                    preferred_brand: f.applicant?.preferred_brand || null, preferred_brand_id: f.applicant?.preferred_brand?.id || null, status: 'active_franchisee',
+                  } } }) : undefined} />
+                ) : tab === 'archived' ? <div className="overflow-x-auto"><ArchiveTable rows={shown} waiting={waiting} onOpen={(id) => navigate(`/admin-settings?tab=applicants&applicant=${id}`)} /></div>
                   : detailView === 'list' ? <RecordTable folder={detailFolder} rows={shown} onOpen={(id) => navigate(`/applicants/${id}/detail`)} />
                     : <RecordGrid folder={detailFolder} rows={shown} onOpen={(id) => navigate(`/applicants/${id}/detail`)} />}
               </SkeletonShape>
             </PageTurn>
           )}
-          {listMeta && <Pager label={tab === 'archived' ? 'applicants' : 'records'} paged={{ page: Number(listMeta.current_page), pages: Number(listMeta.last_page), total: Number(listMeta.total), perPage: Number(listMeta.per_page), setPage }} />}
+          {listMeta && <Pager label={tab === 'franchisees' ? 'franchisees' : tab === 'archived' ? 'applicants' : 'records'} paged={{ page: Number(listMeta.current_page), pages: Number(listMeta.last_page), total: Number(listMeta.total), perPage: Number(listMeta.per_page), setPage }} />}
         </section>
       ) : (
         <section className="data-panel overflow-hidden mb-[18px] border border-line rounded-[13px] [background:color-mix(in_srgb,_var(--panel)_96%,_transparent)] [box-shadow:var(--shadow-sm)] [transition:border-color_.2s_ease,_box-shadow_.2s_ease] hover:border-line-strong hover:[box-shadow:var(--shadow-md)] [.branch-detail-grid_&]:m-0 [.branch-portal-financial>&]:p-[18px] [.branch-portal-financial>section&]:p-[18px] [.branch-portal-financial_&>h2]:m-[0_0_8px] [.branch-portal-financial_&>h2]:text-text [.branch-portal-financial_&>h2]:text-[14px] [.branch-portal-financial_&>h2]:tracking-[-.02em] [.branch-portal-financial_&>p]:m-[0_0_14px] [.branch-portal-financial_&>p]:text-muted [.branch-portal-financial_&>p]:text-[10px] [.branch-portal-financial_&>p]:leading-[1.65]">

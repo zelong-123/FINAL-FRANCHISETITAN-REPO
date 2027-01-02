@@ -1,4 +1,4 @@
-// Applicants › Archive and › Application Detail: their filters, the archive table, and the records as cards or a list.
+// Applicants › Franchisees, › Archive and › Application Detail: their filters, their tables, and the records as cards or a list.
 // The look: User management (archive) and Branches (records). The page fetches; these only draw.
 import React, { useState } from 'react';
 import { FaCalendarCheck, FaCalendarXmark, FaChevronDown, FaChevronRight, FaClockRotateLeft, FaGrip, FaListUl, FaMagnifyingGlass, FaStore, FaUserTie } from 'react-icons/fa6';
@@ -14,10 +14,11 @@ import RecordCode from '../RecordCode';
 import { ROW_BUTTON, StageBar, StatusPill } from '../redesign/ui';
 import RowMenu from '../RowMenu';
 
-/* ---------------------------------------------------------------- filters: one row, for both pages */
+/* ---------------------------------------------------------------- filters: one row, for the three pages */
 const BASIS = [['applied', 'Date applied'], ['approved', 'Approved'], ['rejected', 'Rejected'], ['updated', 'Last updated']];
 
-export function RecordFilters({ search, onSearch, filters, onFilters, brands, sales, mine, exporting, onExport }) {
+/** `places`: the Franchisees page, which filters by branch location and always by its approval date. */
+export function RecordFilters({ places, search, onSearch, filters, onFilters, brands, sales, mine, exporting, onExport }) {
   const [preset, setPreset] = useState('custom');
   const set = (changes) => onFilters({ ...filters, ...changes });
   const dated = Boolean(filters.from || filters.to);
@@ -31,16 +32,63 @@ export function RecordFilters({ search, onSearch, filters, onFilters, brands, sa
   return (
     <div className="flex flex-wrap gap-2">
       <label className={`flex-[1_1_240px] ${FILTER_BOX}`}><FaMagnifyingGlass aria-hidden="true" />
-        <input value={search} onChange={(event) => onSearch(event.target.value)} placeholder="Search by name, ID, email or phone" aria-label="Search applicants" className="flex-1 min-w-0 border-0 bg-transparent text-text text-[14px] outline-none placeholder:text-placeholder" />
+        <input value={search} onChange={(event) => onSearch(event.target.value)} placeholder={places ? 'Search by business, owner, ID, email or phone' : 'Search by name, ID, email or phone'} aria-label={places ? 'Search franchisees' : 'Search applicants'} className="flex-1 min-w-0 border-0 bg-transparent text-text text-[14px] outline-none placeholder:text-placeholder" />
         <ClearButton show={search} onClear={() => onSearch('')} what="search" />
       </label>
       <ChartDates title="the records" anyDate value={dated ? { from: filters.from, to: filters.to, preset } : null} className="min-h-[40px]! rounded-[10px]! border-input-line! bg-input-bg"
         onChange={(range) => { setPreset(range?.preset ?? 'custom'); set(range ? { from: range.from, to: range.to } : { from: '', to: '', date_basis: 'applied' }); }} />
       {/* Which date the range is about: only matters once there is a range. */}
-      {dated && pick('date_basis', 'Date basis', BASIS.map(([key, label]) => <option key={key} value={key}>{label}</option>), 'applied')}
+      {dated && !places && pick('date_basis', 'Date basis', BASIS.map(([key, label]) => <option key={key} value={key}>{label}</option>), 'applied')}
       {pick('brand_id', 'Brand', <><option value="">All brands</option>{brands.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</>)}
+      {places && pick('city', 'Location', <><option value="">All locations</option>{places.map((p) => <option key={p} value={p}>{p}</option>)}</>)}
       {pick('assigned_sales_user_id', 'Assigned Sales', <><option value="">All Sales</option>{mine && <option value={mine}>Assigned to me</option>}{sales.map((u) => <option key={u.id} value={u.id}>{u.full_name}</option>)}<option value="unassigned">Unassigned</option></>)}
       <RowMenu label={exporting ? 'Exporting…' : 'Export'} name="these records" className={`${ROW_BUTTON} min-h-[40px]! text-[12.5px]!`} items={[{ label: 'Spreadsheet (CSV)', run: () => onExport('csv') }, { label: 'PDF', run: () => onExport('pdf') }]} />
+    </div>
+  );
+}
+
+/* ---------------------------------------------------------------- franchisees */
+const FRANCHISEE_COLS = 'grid-cols-[minmax(290px,2.5fr)_minmax(190px,1.6fr)_minmax(130px,1.1fr)_minmax(110px,.9fr)_minmax(104px,.8fr)_24px]';
+const branchPlaces = (f) => (f.locations || []).filter(Boolean).map((l) => l.city || l.province || l.name).filter(Boolean);
+
+export function FranchiseeTable({ rows, onOpen, onCreateAccount }) {
+  return (
+    <div className="overflow-x-auto">
+      <div role="table" aria-label="Franchisees" className="min-w-[960px]">
+        <div role="row" className={`grid ${FRANCHISEE_COLS} gap-x-5 items-center px-5 min-h-[40px] border-b border-line bg-panel-2 text-[11.5px] font-bold uppercase tracking-[.06em] text-muted`}>
+          {['Business', 'Owner', 'Location', 'Sales', 'Approved'].map((head) => <span key={head} role="columnheader">{head}</span>)}<span />
+        </div>
+        {rows.map((f) => {
+          const owner = f.applicant || {};
+          const places = branchPlaces(f);
+          const open = () => onOpen(f.applicant_id);
+          return (
+            <div key={f.applicant_id ?? f.id} role="row" tabIndex={0} data-enter="" aria-label={`Open ${f.business_name}`} onClick={open}
+              onKeyDown={(event) => { if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); open(); } }}
+              className={`ui-focus group grid ${FRANCHISEE_COLS} gap-x-5 items-center px-5 min-h-[66px] py-[9px] border-b border-line last:border-b-0 text-[13.5px] text-text cursor-pointer transition-colors duration-150 hover:bg-hover`}>
+              <span role="cell" className="flex items-center gap-[13px] min-w-0">
+                <span className="flex-none transition-transform duration-200 ease-out group-hover:scale-[1.08]">{logoOf({ brand: owner.preferred_brand?.name }, 'w-[46px] h-[34px]')}</span>
+                <span className="flex flex-col gap-[2px] min-w-0">
+                  <b title={f.business_name} className="text-[14.5px] font-semibold truncate">{f.business_name}</b>
+                  <span className="flex items-center gap-[10px] text-[11.5px]" onClick={(event) => { if (event.target.closest('button')) event.stopPropagation(); }}>
+                    <RecordCode code={owner.applicant_code} label="Applicant ID" />
+                    {f.franchise_status && f.franchise_status !== 'active' && <span className="text-warning-text">{titleCase(String(f.franchise_status).replaceAll('_', ' '))}</span>}
+                  </span>
+                </span>
+              </span>
+              <span role="cell" className="flex flex-col items-start gap-[1px] min-w-0">
+                <span className="max-w-full truncate">{owner.full_name || '—'}</span>
+                <span className="max-w-full text-[12.5px] text-muted truncate">{owner.email || 'No email'}</span>
+                {!f.has_portal_account && onCreateAccount && <button type="button" className="ui-focus mt-[2px] p-0 border-0 bg-transparent text-[12.5px] font-medium text-accent-text cursor-pointer hover:underline" onClick={(event) => { event.stopPropagation(); onCreateAccount(f); }}>Create account</button>}
+              </span>
+              <span role="cell" title={places.join(', ') || undefined} className="text-text-secondary truncate">{places[0] || '—'}{places.length > 1 && <span className="text-muted"> +{places.length - 1}</span>}</span>
+              <span role="cell" className="text-text-secondary truncate">{f.assigned_sales?.full_name || 'Unassigned'}</span>
+              <span role="cell" className="text-text-secondary">{f.approval_date ? formatDate(f.approval_date) : '—'}</span>
+              <FaChevronRight aria-hidden="true" className="justify-self-end text-[11px] text-muted transition-transform duration-200 group-hover:translate-x-[3px] group-hover:text-text" />
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 }

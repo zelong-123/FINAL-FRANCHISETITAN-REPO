@@ -238,6 +238,10 @@ applicantRoutes.post('/applicants/:applicant/follow-ups', viewers, async (c) => 
   }, 'Follow-up logged.', 201);
 });
 
+/** The approval date the Franchisees list shows, and a branch's place by name. The list filters and sorts by the same values it shows. */
+const FRANCHISE_APPROVED = `coalesce((select x.approval_date from franchisees x where x.applicant_id = a.id limit 1), (a.approved_at at time zone 'Asia/Manila')::date, a.application_date)::date`;
+const BRANCH_PLACE = `coalesce(nullif(l.city, ''), nullif(l.province, ''), l.name)`;
+
 applicantRoutes.get('/applicants/active-franchisees', viewers, async (c) => {
   const { db } = c.get('deps');
   if (roleName(c) === 'franchisee') abort(403, 'You cannot access this list.');
@@ -245,33 +249,46 @@ applicantRoutes.get('/applicants/active-franchisees', viewers, async (c) => {
   const f = new Filter();
   f.add(`a.archived_at is null and a.status = 'active_franchisee'`);
   if (q.status) f.add(`(exists (select 1 from franchisees x where x.applicant_id = a.id and x.franchise_status = ?)${q.status === 'active' ? ' or not exists (select 1 from franchisees x where x.applicant_id = a.id)' : ''})`, q.status);
+  applyDateRange(f, { from: q.from, to: q.to }, { approved: FRANCHISE_APPROVED }, 'approved');
+  if (q.brand_id) f.add('a.preferred_brand_id = ?', intParam(q.brand_id));
+  if (q.assigned_sales_user_id === 'unassigned') f.add('a.assigned_sales_user_id is null');
+  else if (q.assigned_sales_user_id) f.add('a.assigned_sales_user_id = ?', intParam(q.assigned_sales_user_id));
+  if (q.city) f.add(`exists (select 1 from franchisees x join franchise_locations l on l.franchisee_id = x.id where x.applicant_id = a.id and ${BRANCH_PLACE} = ?)`, q.city);
   if (q.search) {
     const t = `%${q.search}%`;
     f.add(`(a.full_name ilike ? or a.applicant_code ilike ? or (select fi.lead_code from franchise_inquiries fi where fi.id = a.inquiry_id) ilike ?
-      or exists (select 1 from franchisees x where x.applicant_id = a.id and x.business_name ilike ?) or a.email ilike ?)`, t, t, t, t, t);
+      or exists (select 1 from franchisees x where x.applicant_id = a.id and x.business_name ilike ?) or a.email ilike ? or a.phone ilike ?)`, t, t, t, t, t, t);
   }
-  return paginate(c, db, {
+  // Every place that has a franchisee, for the Location filter.
+  const places = await db.query(
+    `select distinct ${BRANCH_PLACE} as name from applicants a join franchisees x on x.applicant_id = a.id join franchise_locations l on l.franchisee_id = x.id
+     where a.archived_at is null and a.status = 'active_franchisee' order by 1`,
+  );
+  const page = await paginate(c, db, {
     columns: `a.*, (select jsonb_build_object('id', b.id, 'name', b.name) from brands b where b.id = a.preferred_brand_id) as brand,
-      (select fi.lead_code from franchise_inquiries fi where fi.id = a.inquiry_id) as lead_code,
+      (select fi.lead_code from franchise_inquiries fi where fi.id = a.inquiry_id) as lead_code, ${NAME('a.assigned_sales_user_id')} as assigned_sales, ${FRANCHISE_APPROVED} as shown_approval,
       (select jsonb_build_object('id', u.id, 'full_name', u.full_name, 'email', u.email, 'role_id', u.role_id, 'role', (select to_jsonb(r) from roles r where r.id = u.role_id)) from users u where u.id = a.user_id) as portal_user,
       (select to_jsonb(x) || jsonb_build_object('locations', coalesce((select jsonb_agg(jsonb_build_object('id', l.id, 'franchisee_id', l.franchisee_id, 'name', l.name, 'city', l.city, 'province', l.province, 'is_active', l.is_active) order by l.id) from franchise_locations l where l.franchisee_id = x.id), '[]'::jsonb))
        from franchisees x where x.applicant_id = a.id limit 1) as franchisee`,
-    from: 'applicants a', where: f.clauses, params: f.params, orderBy: 'a.approved_at desc nulls last, a.id desc', perPage: perPage(c, 20),
+    from: 'applicants a', where: f.clauses, params: f.params, orderBy: 'shown_approval desc nulls last, a.id desc', perPage: perPage(c, 20),
     map: (a) => ({
       id: a.franchisee?.id ?? null,
       applicant_id: a.id,
       business_name: a.franchisee?.business_name ?? a.full_name,
       franchise_status: a.franchisee?.franchise_status ?? 'active',
-      approval_date: a.franchisee?.approval_date ?? a.approved_at ?? a.application_date,
+      approval_date: a.shown_approval,
       applicant: {
         id: a.id, applicant_code: a.applicant_code, lead: a.inquiry_id && a.lead_code ? { id: a.inquiry_id, lead_code: a.lead_code } : null,
         full_name: a.full_name, email: a.email, phone: a.phone, status: a.status, preferred_brand: a.brand,
       },
+      assigned_sales: a.assigned_sales ?? null,
       user: a.user_id ? a.portal_user : null,
       has_portal_account: a.user_id !== null && a.portal_user?.role?.name === 'franchisee',
       locations: a.franchisee?.locations ?? [],
     }),
   });
+  const body = await page.json();
+  return c.json({ ...body, meta: { ...body.meta, places: places.map((p: Row) => p.name).filter(Boolean) } });
 });
 
 applicantRoutes.get('/applicants/application-detail', viewers, async (c) => {
