@@ -12,7 +12,7 @@ const WIDTH = 268;
  * `anyDate`: without its own dates the chart shows every date, not the page's.
  * `onAll(range)`: the same dates for the whole page. Left out on a page that is only a list: one Apply button, and no end date means today.
  */
-export default function ChartDates({ title, page, value, onChange, onAll, anyDate = false, className = '' }) {
+export default function ChartDates({ title, page, value, onChange, onAll, anyDate = false, noun = 'chart', className = '' }) {
   const shown = value ?? (anyDate ? null : page);
   const [open, setOpen] = useState(false);
   const [at, setAt] = useState(null);
@@ -87,7 +87,7 @@ export default function ChartDates({ title, page, value, onChange, onAll, anyDat
               ))}
             </div>
             {problem && <p role="alert" className="m-0 text-[12.5px] text-danger-text">{problem}</p>}
-            <button type="submit" className="ui-btn ui-btn-primary min-h-[34px]! text-[13px]! justify-center">{onAll ? 'Use for this chart' : 'Apply'}</button>
+            <button type="submit" className="ui-btn ui-btn-primary min-h-[34px]! text-[13px]! justify-center">{onAll ? `Use for this ${noun}` : 'Apply'}</button>
             {onAll && <button type="button" className="ui-btn ui-btn-secondary min-h-[34px]! text-[13px]! justify-center" onClick={() => { const range = own(); if (range) { onAll(range); close(); } }}>Use for the whole page</button>}
           </form>
         </div>, document.body)}

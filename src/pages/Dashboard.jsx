@@ -11,7 +11,7 @@ import {
   FaTruckFast,
   FaUserGroup,
 } from 'react-icons/fa6';
-import { api } from '../lib/api';
+import { api, firstValidationMessage } from '../lib/api';
 import useRemote from '../lib/useRemote';
 import { formatDate, formatNumber, titleCase } from '../lib/format';
 import { kpiConversionRate } from '../lib/conversion';
@@ -362,8 +362,12 @@ function TransactionBadge({ type }) {
 
 const TRANSACTIONS_PER_PAGE = 7;
 
-function TransactionsPanel({ from, to }) {
+/** `range`: the dates of the dashboard, when it has any. The panel can have its own. */
+function TransactionsPanel({ range, dates, onDates, onAll }) {
+  const { from, to } = dates ?? range ?? {};
   const [page, setPage] = useState(1);
+  const [exporting, setExporting] = useState(false);
+  const [note, setNote] = useState('');
   useEffect(() => { setPage(1); }, [from, to]);
   // /inventory-transactions is a paginated endpoint: the payload itself is
   // { data: [...], meta }, so the whole payload must be kept — unwrapping it
@@ -379,7 +383,7 @@ function TransactionsPanel({ from, to }) {
 
   const rows = data?.data || [];
   const headers = ['When', 'Type', 'Product', 'Location', 'Change', 'Balance after', 'Recorded by'];
-  const exportRows = rows.map((row) => {
+  const forExport = (list) => list.map((row) => {
     const change = Number(row.quantity || 0);
     return [
       formatDate(row.transaction_date, true),
@@ -391,6 +395,22 @@ function TransactionsPanel({ from, to }) {
       row.recorded_by?.full_name || '—',
     ];
   });
+  // Every record in these dates, not only the page on screen; the newest 5,000 when there are more, and it says so.
+  const save = async (write) => {
+    setExporting(true);
+    setNote('');
+    try {
+      const all = [];
+      for (let p = 1; p <= 50; p += 1) {
+        const result = await api.get('/inventory-transactions', { per_page: 100, page: p, ...(from ? { from, to } : {}) });
+        all.push(...(result.data || []));
+        if (p >= Number(result.meta?.last_page || 1)) break;
+      }
+      write(forExport(all));
+      const total = Number(data?.meta?.total ?? all.length);
+      if (total > all.length) setNote(`Saved the newest ${formatNumber(all.length)} of ${formatNumber(total)} records. Choose shorter dates for the rest.`);
+    } catch (problem) { setNote(firstValidationMessage(problem)); } finally { setExporting(false); }
+  };
 
   return (
     <PanelShell
@@ -398,12 +418,15 @@ function TransactionsPanel({ from, to }) {
       title="Transaction records"
       subtitle="Receipts, dispatches, delivery confirmations, branch deductions, and adjustments"
       actions={(
-        <ExportButtons
-          rows={rows}
-          label="transactions"
-          onCsv={() => downloadCsv('transaction-records', headers, exportRows)}
-          onPdf={() => downloadPdf('transaction-records', headers, exportRows, 'Transaction records', from ? `Range ${formatDate(from)} — ${formatDate(to)}` : 'Latest records')}
-        />
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <ExportButtons
+            rows={exporting ? [] : rows}
+            label="transactions"
+            onCsv={() => void save((list) => downloadCsv('transaction-records', headers, list))}
+            onPdf={() => void save((list) => downloadPdf('transaction-records', headers, list, 'Transaction records', from ? `${formatDate(from)} to ${formatDate(to)}` : 'Every date'))}
+          />
+          <ChartDates title="Transaction records" noun="table" page={range} anyDate={!range} value={dates} onChange={onDates} onAll={range ? onAll : undefined} />
+        </div>
       )}
     >
       <PanelBody
@@ -411,6 +434,7 @@ function TransactionsPanel({ from, to }) {
         error={error}
         empty={rows.length ? null : <EmptyState art="products" label="No *transactions* to show" detail="Stock movements in these dates will show up here." />}
       >
+        {note && <p role="status" className="m-0 p-[10px_18px] border-b border-line text-[13px] text-text-secondary">{note}</p>}
         <div className="table-wrap overflow-x-auto [.data-panel_&_table_tbody_tr[data-applicant-id]_td]:[vertical-align:middle]! later:[.data-panel_&_table_tbody_tr[data-applicant-id]_td]:pt-[14px]! later:[.data-panel_&_table_tbody_tr[data-applicant-id]_td]:pb-[14px]! later-2:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(3)]:text-[0.875rem]! later-2:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(3)]:font-[400]! [.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(3)]:leading-[1.35]! later-2:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(3)_small]:text-[0.8125rem]! [.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(3)_small]:font-[500]! later:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(3)_small]:mt-[3px]! later-2:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(4)]:text-[0.875rem]! later-2:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(4)]:font-[400]! later-3:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(5)]:text-[0.8125rem]! later-3:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(5)]:font-[450]! max-[721px]:later:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(1)_strong]:text-[1rem]! max-[721px]:later-4:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(2)]:text-[0.9375rem]! max-[721px]:later-4:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(3)]:text-[0.9375rem]! max-[721px]:later-4:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(4)]:text-[0.9375rem]! max-[721px]:later-2:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(1)_small]:text-[0.8125rem]! max-[721px]:later-2:[.data-panel_&_table_tbody_tr[data-applicant-id]_td:nth-child(2)_small]:text-[0.8125rem]! [.data-panel_&_table_tbody_tr.ap-row-readable]:cursor-pointer [.data-panel_&_table_tbody_tr.ap-row-readable]:[transition:background_.15s_ease] [.data-panel_&_table_tbody_tr.ap-row-readable:hover]:[background:rgba(123,_136,_255,_.06)] [.data-panel_&_table_tbody_tr.ap-row-readable.is-selected]:[background:rgba(123,_136,_255,_.12)] [.data-panel_&_table_tbody_tr.ap-row-readable_button]:cursor-pointer">
           <table>
             <thead><tr><th>When</th><th>Type</th><th>Product</th><th>Location</th><th>Change</th><th>Balance after</th><th>Recorded by</th></tr></thead>
@@ -419,9 +443,9 @@ function TransactionsPanel({ from, to }) {
                 const change = Number(row.quantity || 0);
                 return (
                   <tr key={row.id}>
-                    <td>{formatDate(row.transaction_date, true)}</td>
+                    <td className="whitespace-nowrap">{formatDate(row.transaction_date, true)}</td>
                     <td><TransactionBadge type={row.type} /></td>
-                    <td><strong>{row.inventory?.product?.name || '—'}</strong></td>
+                    <td><strong className="text-[13.5px]! font-semibold!">{row.inventory?.product?.name || '—'}</strong></td>
                     <td>{row.inventory?.location?.name || '—'}</td>
                     <td style={{ color: change >= 0 ? 'var(--success-text, #16a34a)' : 'var(--danger-text, #dc2626)', fontWeight: 700 }}>
                       {change >= 0 ? `+${formatNumber(change)}` : `−${formatNumber(Math.abs(change))}`}
@@ -708,7 +732,7 @@ function DashboardBody({ role, panels }) {
           </LeadPanel>
         );
       case 'transactions':
-        return <TransactionsPanel key="transactions" from={activeRange?.from} to={activeRange?.to} />;
+        return <TransactionsPanel key="transactions" range={activeRange} dates={chartDates.transactions ?? null} onDates={leadPanel('transactions').onDates} onAll={leadPanel('transactions').onAll} />;
       case 'stageTracker':
         return <SupplyStageTracker key="tracker" data={pipeline.data} loading={pipeline.loading} error={pipeline.error} />;
       case 'stageChevrons':

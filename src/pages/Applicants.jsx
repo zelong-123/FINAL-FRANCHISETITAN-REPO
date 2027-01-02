@@ -20,7 +20,7 @@ import { FollowUpChip, FollowUpDialogs, FollowUpSummary } from '../components/ap
 import { FOLLOW_UP_FILTER_PREFIX, FOLLOW_UP_SECTION_ID, FOLLOW_UP_STATES, splitStatusFilter } from '../lib/followUpState';
 import ApplicationDetailReport from '../components/applicants/ApplicationDetailReport';
 import useRemote from '../lib/useRemote';
-import SkeletonView from '../components/SkeletonView';
+import SkeletonView, { SkeletonShape } from '../components/SkeletonView';
 import { SAMPLE_ROWS } from '../components/applicants/skeletonRows';
 import {
   EmptyState,
@@ -33,13 +33,12 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { can } from '../lib/roleAccess';
 import { formatDate, localDateInputValue, manilaDateTimeLabel, titleCase } from '../lib/format';
-import { RecordFolderGrid, RecordFolderTable } from '../components/applicants/RecordFolders';
+import { ArchiveTable, RecordFilters, RecordGrid, RecordTable, RecordTools } from '../components/applicants/RecordLists';
 import RecordCode from '../components/RecordCode';
-import { RECORD_FOLDERS } from '../lib/recordFolders';
 import { loiHalves, qualificationFill } from '../lib/stepperProgress';
 import { brandColor } from '../lib/brandColors';
 import SectionTabs from '../components/redesign/SectionTabs';
-import { PageTitle } from '../components/redesign/ui';
+import { PageTitle, PageTurn, Pager } from '../components/redesign/ui';
 import Clearable, { ClearButton } from '../components/Clearable';
 import { lockScroll } from '../lib/scrollLock';
 
@@ -84,6 +83,9 @@ const REVISE_STAGES = [
 // so the pipeline never grows into a long scroll.
 /** The last rows each tab showed: its loading view takes their exact shape. */
 const tabShapes = new Map();
+/** A list whose pages come from the server: no slide of its own. */
+const STILL = { turn: { n: 0, way: '' } };
+
 const PAGE_SIZE = 7;
 const PAGE_WINDOW = 4; // page numbers visible at a time
 // Application Detail folders: a multiple of the 5- and 3-column grid widths,
@@ -3609,7 +3611,9 @@ export default function Applicants() {
   const shown = waiting ? tabShapes.get(shapeKey) ?? SAMPLE_ROWS[tab] ?? SAMPLE_ROWS.archived : tabRows;
   const rows = tab === 'franchisees' || tab === 'detail' ? [] : shown;
   const franchisees = tab === 'franchisees' ? shown : [];
-  const detailRows = tab === 'detail' ? shown : [];
+  // Archive and Application Detail share their filters and the look of their list.
+  const lists = tab === 'archived' || tab === 'detail';
+  const listMeta = tab === 'detail' ? remote.data?.detailMeta : remote.data?.meta;
   const LoadingShape = waiting ? SkeletonView : React.Fragment;
   const activeStatuses = tab === 'pipeline' ? statuses : [];
 
@@ -3986,7 +3990,11 @@ export default function Applicants() {
       <Notice type="success">{success}</Notice>
       <Notice type="error">{actionError || remote.error}</Notice>
 
-      {tab !== 'franchisees' && (
+      {lists && (
+        <RecordFilters search={search} onSearch={(value) => { setPage(1); setSearch(value); }} filters={filters} onFilters={(next) => { setPage(1); setFilters(next); }}
+          brands={remote.data?.brands || []} sales={salesChoices} mine={role === 'sales' ? user?.id : null} exporting={exporting} onExport={(kind) => void exportFiltered(kind)} />
+      )}
+      {tab === 'pipeline' && (
         <div className="flex flex-wrap items-end gap-[10px] text-[14px] [&_label]:grid [&_label]:gap-1 [&_label]:text-muted [&_label]:text-[12px] [&_label]:font-[700] [&_input]:h-[40px] [&_select]:h-[40px] [&_input]:p-[0_10px] [&_select]:p-[0_10px] [&_input]:border [&_select]:border [&_input]:border-input-line [&_select]:border-input-line [&_input]:rounded-[10px] [&_select]:rounded-[10px] [&_input]:[background:var(--input-bg)] [&_select]:[background:var(--input-bg)] [&_input]:text-text [&_select]:text-text" aria-label="Date range and filters">
           {/* Calendar-only fields: the date comes from the popup, and the in-field X
              empties it, so a separate "Clear filters" button is not needed. */}
@@ -4051,7 +4059,7 @@ export default function Applicants() {
       )}
 
       {/* Search and status: the same look as Applicant monitoring (no surrounding box). */}
-      <div className="flex flex-wrap gap-2">
+      {!lists && <div className="flex flex-wrap gap-2">
         <label className="flex-[1_1_260px] flex items-center gap-2 min-h-[40px] px-3 border border-input-line rounded-[10px] bg-input-bg text-muted text-[13px]">Search
           <input
             value={search}
@@ -4081,7 +4089,7 @@ export default function Applicants() {
             <ClearButton show={status} onClear={() => { setPage(1); setStatus(''); }} what="status" />
           </label>
         )}
-      </div>
+      </div>}
 
       {tab === 'franchisees' ? (
         <section className="data-panel overflow-hidden mb-[18px] border border-line rounded-[19px] [background:color-mix(in_srgb,_var(--panel)_96%,_transparent)] [box-shadow:var(--shadow-sm)] [transition:border-color_.2s_ease,_box-shadow_.2s_ease] hover:border-line-strong hover:[box-shadow:var(--shadow-md)] [.branch-detail-grid_&]:m-0 [.branch-portal-financial>&]:p-[18px] [.branch-portal-financial>section&]:p-[18px] [.branch-portal-financial_&>h2]:m-[0_0_8px] [.branch-portal-financial_&>h2]:text-text [.branch-portal-financial_&>h2]:text-[14px] [.branch-portal-financial_&>h2]:tracking-[-.02em] [.branch-portal-financial_&>p]:m-[0_0_14px] [.branch-portal-financial_&>p]:text-muted [.branch-portal-financial_&>p]:text-[10px] [.branch-portal-financial_&>p]:leading-[1.65]">
@@ -4135,64 +4143,28 @@ export default function Applicants() {
           )}
           <ApplicantPagination meta={remote.data?.franchiseeMeta} page={page} onPage={setPage} noun="franchisees" />
         </section>
-      ) : tab === 'detail' ? (
-        // No outer panel: the folder tabs, the Grid/List toggle and the records sit straight on the
-        // page canvas, separated by one even vertical rhythm (16px) so nothing looks boxed twice.
-        <section className="ap-detail-panel flex flex-col gap-4 min-w-0 mt-1 mb-0">
-          <div className="flex flex-wrap items-center justify-between gap-[10px]">
-            <div className="inline-flex flex-wrap gap-1 p-[3px] border border-[#2a3041] rounded-[10px] [background:#111726] [&_button]:inline-flex [&_button]:items-center later:[&_button]:gap-[6px] later-2:[&_button]:p-[6px_11px] later-3:[&_button]:border-0 later-4:[&_button]:rounded-[7px] later-3:[&_button]:[background:transparent] later-3:[&_button]:text-[#9ba5bd] [&_button]:[font-family:inherit] later-4:[&_button]:[font-weight:inherit] [&_button]:[font-style:inherit] later-2:[&_button]:[line-height:inherit] later-5:[&_button]:text-[11.5px] later:[&_button]:cursor-pointer [&_button:hover]:text-[#fff] later-2:[&_button.active]:[background:#232b40] [&_button.active]:text-[#fff] later-3:[&_button:focus-visible]:[outline:2px_solid_#8175ff] later-3:[&_button:focus-visible]:[outline-offset:1px]" role="tablist" aria-label="Record folders">
-              {RECORD_FOLDERS.map((item) => {
-                const count = remote.data?.detailMeta?.folder_counts?.[item.key];
-                return (
-                  <button
-                    key={item.key}
-                    type="button"
-                    role="tab"
-                    aria-selected={detailFolder === item.key}
-                    className={detailFolder === item.key ? 'active [&.branch-selector-card]:border-[color:color-mix(in_srgb,_var(--accent)_46%,_var(--border))] [&.branch-selector-card]:[background:linear-gradient(145deg,_color-mix(in_srgb,_var(--accent)_7%,_var(--panel)),_var(--panel))] [&.branch-selector-card]:[box-shadow:0_0_0_3px_color-mix(in_srgb,_var(--accent)_8%,_transparent),_var(--shadow-md)] [&.duration-preset]:text-accent-text [&.duration-preset]:border-[color:color-mix(in_srgb,_var(--accent)_42%,_transparent)] [&.duration-preset]:[background:var(--active)] [&.inventory-chip]:text-[#fff] [&.inventory-chip]:border-transparent [&.inventory-chip]:[background:linear-gradient(135deg,_var(--accent),_var(--accent-2))] [&.inventory-chip]:[box-shadow:0_8px_18px_color-mix(in_srgb,_var(--accent)_26%,_transparent)] [.ap-tabs_&.ap-tab]:[background:rgba(123,_136,_255,_.18)] [.ap-tabs_&.ap-tab]:text-[#aeb6ff] [.ap-tabs_&.ap-tab]:border-transparent [.ap-tabs_&.ap-tab]:[box-shadow:none]' : ''}
-                    onClick={() => switchDetailFolder(item.key)}
-                  >
-                    {item.label}
-                    {count !== undefined && <span className="min-w-[20px] p-[1px_6px] rounded-[999px] [background:rgba(129,_117,_255,_.18)] text-[#c9c2ff] text-[10px] [font-variant-numeric:tabular-nums] text-center">{count}</span>}
-                  </button>
-                );
-              })}
-            </div>
-            <div className="ml-auto inline-flex flex-wrap gap-1 p-[3px] border border-[#2a3041] rounded-[10px] [background:#111726] [&_button]:inline-flex [&_button]:items-center later:[&_button]:gap-[6px] later-2:[&_button]:p-[6px_11px] later-3:[&_button]:border-0 later-4:[&_button]:rounded-[7px] later-3:[&_button]:[background:transparent] later-3:[&_button]:text-[#9ba5bd] [&_button]:[font-family:inherit] later-4:[&_button]:[font-weight:inherit] [&_button]:[font-style:inherit] later-2:[&_button]:[line-height:inherit] later-5:[&_button]:text-[11.5px] later:[&_button]:cursor-pointer [&_button:hover]:text-[#fff] later-2:[&_button.active]:[background:#232b40] [&_button.active]:text-[#fff] later-3:[&_button:focus-visible]:[outline:2px_solid_#8175ff] later-3:[&_button:focus-visible]:[outline-offset:1px]" role="group" aria-label="Record view">
-              <button type="button" className={detailView === 'grid' ? 'active [&.branch-selector-card]:border-[color:color-mix(in_srgb,_var(--accent)_46%,_var(--border))] [&.branch-selector-card]:[background:linear-gradient(145deg,_color-mix(in_srgb,_var(--accent)_7%,_var(--panel)),_var(--panel))] [&.branch-selector-card]:[box-shadow:0_0_0_3px_color-mix(in_srgb,_var(--accent)_8%,_transparent),_var(--shadow-md)] [&.duration-preset]:text-accent-text [&.duration-preset]:border-[color:color-mix(in_srgb,_var(--accent)_42%,_transparent)] [&.duration-preset]:[background:var(--active)] [&.inventory-chip]:text-[#fff] [&.inventory-chip]:border-transparent [&.inventory-chip]:[background:linear-gradient(135deg,_var(--accent),_var(--accent-2))] [&.inventory-chip]:[box-shadow:0_8px_18px_color-mix(in_srgb,_var(--accent)_26%,_transparent)] [.ap-tabs_&.ap-tab]:[background:rgba(123,_136,_255,_.18)] [.ap-tabs_&.ap-tab]:text-[#aeb6ff] [.ap-tabs_&.ap-tab]:border-transparent [.ap-tabs_&.ap-tab]:[box-shadow:none]' : ''} aria-pressed={detailView === 'grid'} onClick={() => changeDetailView('grid')}>
-                <FaTableCellsLarge aria-hidden="true" /> Grid
-              </button>
-              <button type="button" className={detailView === 'list' ? 'active [&.branch-selector-card]:border-[color:color-mix(in_srgb,_var(--accent)_46%,_var(--border))] [&.branch-selector-card]:[background:linear-gradient(145deg,_color-mix(in_srgb,_var(--accent)_7%,_var(--panel)),_var(--panel))] [&.branch-selector-card]:[box-shadow:0_0_0_3px_color-mix(in_srgb,_var(--accent)_8%,_transparent),_var(--shadow-md)] [&.duration-preset]:text-accent-text [&.duration-preset]:border-[color:color-mix(in_srgb,_var(--accent)_42%,_transparent)] [&.duration-preset]:[background:var(--active)] [&.inventory-chip]:text-[#fff] [&.inventory-chip]:border-transparent [&.inventory-chip]:[background:linear-gradient(135deg,_var(--accent),_var(--accent-2))] [&.inventory-chip]:[box-shadow:0_8px_18px_color-mix(in_srgb,_var(--accent)_26%,_transparent)] [.ap-tabs_&.ap-tab]:[background:rgba(123,_136,_255,_.18)] [.ap-tabs_&.ap-tab]:text-[#aeb6ff] [.ap-tabs_&.ap-tab]:border-transparent [.ap-tabs_&.ap-tab]:[box-shadow:none]' : ''} aria-pressed={detailView === 'list'} onClick={() => changeDetailView('list')}>
-                <FaList aria-hidden="true" /> List
-              </button>
-            </div>
-          </div>
-          {/* A failed request is an error, never an empty folder: the empty
-              state only shows after a successful, genuinely empty load. */}
+      ) : lists ? (
+        <section className="border border-line rounded-[13px] bg-panel overflow-hidden">
+          {tab === 'detail' && <RecordTools folder={detailFolder} counts={remote.data?.detailMeta?.folder_counts} onFolder={switchDetailFolder} view={detailView} onView={changeDetailView} />}
+          {/* A failed request is an error, never an empty list: the empty state only shows after an answer with nothing in it. */}
           {remote.error && !waiting ? (
-            <EmptyState
-              label="Could not load application records."
-              detail="The list failed to load — see the error above, then refresh to try again."
-            />
-          ) : !detailRows.length ? (
-            (search.trim() || status || Object.keys(filterParams).length
-              ? <EmptyState art={search.trim() ? 'search' : 'people'} label={search.trim() ? 'No *records* found' : 'No *records* match your filters'} detail={search.trim() ? 'Check the spelling, or try an ID, email or phone number.' : 'Try another status, brand or date.'} />
-              : <EmptyState art="people" {...DETAIL_EMPTY[detailFolder]} />)
-          ) : detailView === 'list' ? (
-            <LoadingShape><RecordFolderTable folder={detailFolder} rows={detailRows} onOpen={(id) => navigate(`/applicants/${id}/detail`)} /></LoadingShape>
+            <EmptyState label="Could not load these records." detail="See the message above, then refresh to try again." />
+          ) : !shown.length ? (
+            <div key={`${tab}-${detailFolder}-none`} className="ui-fade">{search.trim() || Object.keys(filterParams).length
+              ? <EmptyState art={search.trim() ? 'search' : 'people'} label={search.trim() ? 'No *records* found' : 'No *records* match your filters'} detail={search.trim() ? 'Check the spelling, or try an ID, email or phone number.' : 'Try another brand, Sales user or date.'} />
+              : tab === 'archived' ? <EmptyState art="people" label="No *archived applicants*" detail="Archived applicants are kept here and can be restored in Admin settings." />
+                : <EmptyState art="people" {...DETAIL_EMPTY[detailFolder]} />}</div>
           ) : (
-            <LoadingShape><RecordFolderGrid folder={detailFolder} rows={detailRows} onOpen={(id) => navigate(`/applicants/${id}/detail`)} /></LoadingShape>
+            // Each new list comes in row by row, once.
+            <PageTurn paged={STILL} enter={waiting ? '' : `${shapeKey}:${detailView}:${page}`}>
+              <SkeletonShape when={waiting} label="Loading records">
+                {tab === 'archived' ? <div className="overflow-x-auto"><ArchiveTable rows={shown} waiting={waiting} onOpen={(id) => navigate(`/admin-settings?tab=applicants&applicant=${id}`)} /></div>
+                  : detailView === 'list' ? <RecordTable folder={detailFolder} rows={shown} onOpen={(id) => navigate(`/applicants/${id}/detail`)} />
+                    : <RecordGrid folder={detailFolder} rows={shown} onOpen={(id) => navigate(`/applicants/${id}/detail`)} />}
+              </SkeletonShape>
+            </PageTurn>
           )}
-          {/* The pagination normally draws its own in-panel divider; on the open canvas it loses
-              that line and the side padding so it lines up with the cards. */}
-          <div className="[&>nav]:p-[0_0_6px]! [&>nav]:border-t-0!">
-            <ApplicantPagination
-              meta={remote.data?.detailMeta}
-              page={page}
-              onPage={setPage}
-              noun="records"
-            />
-          </div>
+          {listMeta && <Pager label={tab === 'archived' ? 'applicants' : 'records'} paged={{ page: Number(listMeta.current_page), pages: Number(listMeta.last_page), total: Number(listMeta.total), perPage: Number(listMeta.per_page), setPage }} />}
         </section>
       ) : (
         <section className="data-panel overflow-hidden mb-[18px] border border-line rounded-[13px] [background:color-mix(in_srgb,_var(--panel)_96%,_transparent)] [box-shadow:var(--shadow-sm)] [transition:border-color_.2s_ease,_box-shadow_.2s_ease] hover:border-line-strong hover:[box-shadow:var(--shadow-md)] [.branch-detail-grid_&]:m-0 [.branch-portal-financial>&]:p-[18px] [.branch-portal-financial>section&]:p-[18px] [.branch-portal-financial_&>h2]:m-[0_0_8px] [.branch-portal-financial_&>h2]:text-text [.branch-portal-financial_&>h2]:text-[14px] [.branch-portal-financial_&>h2]:tracking-[-.02em] [.branch-portal-financial_&>p]:m-[0_0_14px] [.branch-portal-financial_&>p]:text-muted [.branch-portal-financial_&>p]:text-[10px] [.branch-portal-financial_&>p]:leading-[1.65]">
